@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>LumReels — dựng video dọc từ mẫu</title>
+<link rel="stylesheet" href="/fonts/fonts.css" />
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>LumReels</div>
+  <p class="tag">Chọn mẫu, dán nội dung, AI dựng cảnh, ra MP4 dọc 1080×1920.</p>
+</header>
+
+<main class="layout">
+  <section class="pick" aria-labelledby="h-pick">
+    <div class="sec-head">
+      <h2 id="h-pick"><span class="step">1</span>Chọn mẫu</h2>
+      <span class="count" id="tplCount"></span>
+    </div>
+    <div class="filters">
+      <label class="search">
+        <span class="sr">Tìm mẫu theo tên</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="Tìm theo tên, thể loại…" autocomplete="off" />
+      </label>
+      <div class="chips" role="radiogroup" aria-label="Lọc theo nhóm">
+        <button class="chip on" data-cat="" role="radio" aria-checked="true">Tất cả</button>
+        <button class="chip" data-cat="faceless" role="radio" aria-checked="false">Faceless</button>
+        <button class="chip" data-cat="ads" role="radio" aria-checked="false">Quảng cáo</button>
+        <button class="chip" data-cat="multi-style" role="radio" aria-checked="false">Đa phong cách</button>
+      </div>
+      <label class="toggle"><input type="checkbox" id="readyOnly" /> Chỉ mẫu dùng được</label>
+    </div>
+    <div id="grid" class="grid" aria-live="polite"></div>
+  </section>
+
+  <aside class="compose" aria-labelledby="h-compose">
+    <div class="sticky">
+      <h2 id="h-compose"><span class="step">2</span>Nội dung</h2>
+      <div id="picked" class="picked empty">Chưa chọn mẫu. Bấm 1 mẫu sáng màu bên trái.</div>
+      <label class="field" for="content">Nội dung video</label>
+      <textarea id="content" rows="7" maxlength="4000" placeholder="Ví dụ: Mỗi tháng bỏ 3 triệu vào quỹ chỉ số, lãi giả định 10%/năm, sau 20 năm có bao nhiêu? Kênh: Lumfin. CTA: Theo dõi để biết thêm mẹo tiền"></textarea>
+      <div class="hint"><span id="chars">0</span>/4000 ký tự · ghi luôn tên kênh và CTA nếu có</div>
+      <div class="row">
+        <div>
+          <label class="field" for="duration">Thời lượng</label>
+          <select id="duration"><option value="8" selected>8 giây</option><option value="6">6 giây</option><option value="12">12 giây</option><option value="16">16 giây</option></select>
+        </div>
+        <div>
+          <label class="field" for="mode">Ai dựng cảnh</label>
+          <select id="mode">
+            <option value="auto">Tự động</option>
+            <option value="api">Claude API</option>
+            <option value="claude">Claude Code</option>
+            <option value="manual">Agent ngoài</option>
+          </select>
+        </div>
+      </div>
+      <label class="field" for="runAt">Hẹn giờ dựng <span class="opt">(bỏ trống = dựng ngay)</span></label>
+      <div class="when">
+        <input id="runAt" type="datetime-local" step="60" />
+        <button type="button" id="clearAt" class="mini" aria-label="Bỏ hẹn giờ">Bỏ hẹn</button>
+      </div>
+      <div class="hint" id="modeHint"></div>
+      <p class="err" id="formErr" role="alert"></p>
+      <button id="go" class="go" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>
+        <span>Dựng video</span>
+      </button>
+    </div>
+  </aside>
+
+  <section class="jobs" aria-labelledby="h-jobs">
+    <div class="sec-head"><h2 id="h-jobs">Video đã dựng</h2></div>
+    <div id="jobs" class="job-list"></div>
+  </section>
+</main>
+
+<dialog id="viewer" aria-label="Video minh hoạ của mẫu">
+  <div class="dlg-head"><strong id="vTitle"></strong><button class="x" id="vClose" aria-label="Đóng">×</button></div>
+  <video id="vVideo" controls playsinline preload="metadata"></video>
+  <p class="dlg-desc" id="vDesc"></p>
+</dialog>
+
+<script src="/app.js"></script>
+</body>
+</html>

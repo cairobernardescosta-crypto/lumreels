@@ -1,0 +1,228 @@
+// Server API + UI. Chỉ bind 127.0.0.1:4400. Không framework.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  ROOT, JOBS, TEMPLATES, loadCatalog, templateName, hasGuidance, createJob, runJob, renderJob, readJob, listJobs, readLog, markStale,
+  dueJobs, resolveMode, submitScene, previewJob,
+} from '../generator/jobs.mjs';
+import { findClaude } from '../generator/claude.mjs';
+import { config } from '../generator/config.mjs';
+
+const HOST = '127.0.0.1';
+const PORT = Number(process.env.PORT) || 4400;
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+const DEFAULT_MODE = process.env.VIDEOAI_MODE || 'auto';
+const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.m4a': 'audio/mp4', '.woff2': 'font/woff2', '.md': 'text/markdown; charset=utf-8',
+};
+
+// ---- hàng đợi: mỗi lúc chỉ 1 job chạy (render nặng) ----
+const queue = [];
+let busy = false;
+const queuedIds = new Set();
+/** Xếp 1 job vào hàng (không xếp trùng). */
+function enqueueJob(id, fn) {
+  if (queuedIds.has(id)) return;
+  queuedIds.add(id);
+  enqueue(async () => { try { await fn(); } finally { queuedIds.delete(id); } });
+}
+function enqueue(fn) {
+  queue.push(fn);
+  pump();
+}
+async function pump() {
+  if (busy) return;
+  const fn = queue.shift();
+  if (!fn) return;
+  busy = true;
+  try { await fn(); } catch (e) { console.error('[queue]', e); }
+  busy = false;
+  pump();
+}
+
+function send(res, code, body, type = 'application/json; charset=utf-8') {
+  const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(data);
+}
+
+/** Phục vụ file tĩnh trong baseDir (chặn ../), hỗ trợ Range cho video. */
+function serveFile(req, res, baseDir, rel) {
+  const file = path.resolve(baseDir, '.' + path.sep + rel);
+  if (!file.startsWith(path.resolve(baseDir) + path.sep)) return send(res, 403, { error: 'forbidden' });
+  let st;
+  try { st = fs.statSync(file); } catch { return send(res, 404, { error: 'không thấy file' }); }
+  if (!st.isFile()) return send(res, 404, { error: 'không thấy file' });
+  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  const range = req.headers.range && /bytes=(\d*)-(\d*)/.exec(req.headers.range);
+  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' };
+  if (range) {
+    const start = range[1] ? Number(range[1]) : 0;
+    const end = range[2] ? Math.min(Number(range[2]), st.size - 1) : st.size - 1;
+    if (start >= st.size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+    res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': end - start + 1 });
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': st.size });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(file).pipe(res);
+}
+
+function readBody(req, limit = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('body quá lớn')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { reject(new Error('JSON không hợp lệ')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+// Ảnh/video minh hoạ mỗi mẫu, theo thứ tự ưu tiên:
+//  1. video demo do chính LumReels dựng (site/dist/media/<id>.mp4 + .webp, sinh bởi site/build.mjs)
+//  2. video tham chiếu riêng trên máy (templates/ref/<id>/, tools/fetch_refs.py — không có trong repo)
+//  3. poster SVG tự dựng (/poster/<id>.svg) từ tên + nhóm của mẫu
+const DEMO = path.join(ROOT, 'site', 'dist', 'media');
+// LUMREELS_NO_REF=1: bỏ qua templates/ref (giả lập máy vừa clone repo; dùng khi chụp ảnh docs).
+const USE_REF = process.env.LUMREELS_NO_REF !== '1';
+function templateList() {
+  return loadCatalog().map((t) => {
+    const ref = path.join(TEMPLATES, 'ref', t.id);
+    const refThumb = USE_REF && ['f_08.jpg', 'f_09.jpg', 'f_07.jpg'].find((f) => fs.existsSync(path.join(ref, 'frames', f)));
+    const demo = fs.existsSync(path.join(DEMO, `${t.id}.mp4`));
+    const demoPoster = fs.existsSync(path.join(DEMO, `${t.id}.webp`));
+    const refVideo = USE_REF && fs.existsSync(path.join(ref, 'video.mp4'));
+    return {
+      id: t.id, name: t.name, blurb: t.blurb || '', category: t.category, genre: t.genre, technique: t.technique,
+      difficulty: t.difficulty, narration: t.narration,
+      hasGuidance: hasGuidance(t.id),
+      thumb: demoPoster ? `/demo/${t.id}.webp` : refThumb ? `/ref/${t.id}/frames/${refThumb}` : `/poster/${t.id}.svg`,
+      video: demo ? `/demo/${t.id}.mp4` : refVideo ? `/ref/${t.id}/video.mp4` : null,
+      videoKind: demo ? 'demo' : refVideo ? 'ref' : null,
+    };
+  });
+}
+
+/** Poster SVG cho mẫu chưa có video demo: nền gradient theo id, tên phong cách, nhóm. */
+const CAT_LABEL = { faceless: 'Faceless', ads: 'Quảng cáo', 'multi-style': 'Đa phong cách' };
+function posterSvg(t) {
+  const n = Number(t.id) || 0;
+  const h1 = (n * 47) % 360, h2 = (h1 + 40 + (n % 5) * 12) % 360;
+  const x = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // ngắt tên thành tối đa 4 dòng ~12 ký tự
+  const words = String(t.name).split(/\s+/); const lines = [''];
+  for (const w of words) { if ((lines.at(-1) + ' ' + w).trim().length > 12 && lines.at(-1)) lines.push(w); else lines[lines.length - 1] = (lines.at(-1) + ' ' + w).trim(); }
+  const shown = lines.slice(0, 4);
+  const tech = (t.technique || []).includes('three') ? '3D' : (t.technique || []).includes('webgl-shader') ? 'Shader' : '2D';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 960" width="540" height="960">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h1} 45% 22%)"/><stop offset="1" stop-color="hsl(${h2} 55% 12%)"/></linearGradient></defs>
+<rect width="540" height="960" fill="url(#g)"/>
+<circle cx="${380 + (n % 7) * 10}" cy="${260 + (n % 4) * 30}" r="170" fill="hsl(${h2} 70% 60% / .18)"/>
+<rect x="44" y="300" width="72" height="8" rx="4" fill="hsl(${h1} 80% 70%)"/>
+<text x="44" y="270" font-family="'Be Vietnam Pro',sans-serif" font-size="30" font-weight="600" fill="#fff" fill-opacity=".7">#${x(t.id)}</text>
+${shown.map((l, i) => `<text x="44" y="${390 + i * 74}" font-family="'Be Vietnam Pro',sans-serif" font-size="60" font-weight="800" fill="#fff">${x(l)}</text>`).join('\n')}
+<text x="44" y="880" font-family="'Be Vietnam Pro',sans-serif" font-size="28" font-weight="500" fill="#fff" fill-opacity=".75">${x(CAT_LABEL[t.category] || t.category)} · ${tech}</text>
+</svg>`;
+}
+
+function jobView(job, withLog = false) {
+  const dir = path.join(JOBS, job.id);
+  const has = (f) => fs.existsSync(path.join(dir, f));
+  const v = {
+    ...job,
+    templateTitle: templateName(job.templateId) || job.templateTitle,
+    queued: queue.length,
+    links: {
+      mp4: has('out.mp4') && job.status === 'done' ? `/jobs/${job.id}/out.mp4` : null,
+      preview: has('preview.jpg') ? `/jobs/${job.id}/preview.jpg` : null,
+      prompt: `/jobs/${job.id}/PROMPT.md`,
+      brief: has('brief.json') ? `/jobs/${job.id}/brief.json` : null,
+    },
+    paths: { dir, prompt: path.join(dir, 'PROMPT.md'), scene: path.join(dir, 'scene', 'index.html') },
+  };
+  if (withLog) v.log = readLog(job.id, 120);
+  return v;
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${HOST}`);
+  const p = decodeURIComponent(url.pathname);
+  // Chống DNS rebinding: chỉ nhận Host là 127.0.0.1/localhost đúng cổng.
+  if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) return send(res, 421, { error: 'host không hợp lệ' });
+  try {
+    // ---- API ----
+    if (p === '/api/templates' && req.method === 'GET') return send(res, 200, templateList());
+    if (p === '/api/config' && req.method === 'GET') {
+      return send(res, 200, { defaultMode: DEFAULT_MODE, autoResolves: resolveMode('auto'), claudeAvailable: !!findClaude(), apiAvailable: config.hasApiKey(), outputDir: !!config.outputDir() });
+    }
+    if (p === '/api/jobs' && req.method === 'GET') return send(res, 200, listJobs().map((j) => jobView(j)));
+    if (p === '/api/jobs' && req.method === 'POST') {
+      const body = await readBody(req);
+      const job = createJob({ templateId: body.templateId, content: body.content, durationS: body.durationS, aspect: body.aspect, mode: body.mode || DEFAULT_MODE, runAt: body.runAt, source: body.source || 'web' });
+      if (job.status === 'scheduled') { /* bộ hẹn giờ sẽ chạy khi tới giờ */ }
+      else if (resolveMode(job.mode) === 'manual') await runJob(job.id); // chỉ chuyển sang waiting_agent
+      else enqueueJob(job.id, () => runJob(job.id));
+      return send(res, 201, jobView(readJob(job.id), true));
+    }
+    let ms = /^\/api\/jobs\/([\w-]+)\/scene$/.exec(p);
+    if (ms && req.method === 'POST') {
+      const body = await readBody(req, 2_500_000);
+      const r = submitScene(ms[1], body.html, body.brief);
+      return send(res, r.ok ? 200 : 422, r);
+    }
+    ms = /^\/api\/jobs\/([\w-]+)\/preview$/.exec(p);
+    if (ms && req.method === 'POST') {
+      const r = await previewJob(ms[1]);
+      return send(res, r.ok ? 200 : 422, { ok: r.ok, errors: r.errors, preview: r.ok ? `/jobs/${ms[1]}/preview.jpg` : null });
+    }
+    let m = /^\/api\/jobs\/([\w-]+)$/.exec(p);
+    if (m && req.method === 'GET') {
+      const job = readJob(m[1]);
+      return job ? send(res, 200, jobView(job, true)) : send(res, 404, { error: 'không thấy job' });
+    }
+    m = /^\/api\/jobs\/([\w-]+)\/render$/.exec(p);
+    if (m && req.method === 'POST') {
+      const job = readJob(m[1]);
+      if (!job) return send(res, 404, { error: 'không thấy job' });
+      enqueueJob(job.id, () => renderJob(job.id));
+      return send(res, 202, jobView(job, true));
+    }
+    if (p.startsWith('/api/')) return send(res, 404, { error: 'không có API này' });
+
+    // ---- file ----
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method' });
+    if (p.startsWith('/ref/') && USE_REF) return serveFile(req, res, path.join(TEMPLATES, 'ref'), p.slice(5));
+    m = /^\/demo\/(\d{3}\.(?:mp4|webp))$/.exec(p);
+    if (m) return serveFile(req, res, DEMO, m[1]);
+    m = /^\/poster\/(\d{3})\.svg$/.exec(p);
+    if (m) {
+      const t = loadCatalog().find((x) => x.id === m[1]);
+      return t ? send(res, 200, posterSvg(t), 'image/svg+xml; charset=utf-8') : send(res, 404, { error: 'không thấy mẫu' });
+    }
+    m = /^\/jobs\/([\w-]+)\/(out\.mp4|preview\.jpg|PROMPT\.md|brief\.json)$/.exec(p);
+    if (m) return serveFile(req, res, path.join(JOBS, m[1]), m[2]);
+    if (p.startsWith('/fonts/')) return serveFile(req, res, path.join(ROOT, 'engine', 'fonts'), p.slice(7));
+    return serveFile(req, res, PUBLIC, p === '/' ? 'index.html' : p.slice(1));
+  } catch (e) {
+    return send(res, 400, { error: e.message });
+  }
+});
+
+markStale();
+// Job queued còn sót (server tắt trước khi kịp chạy) → chạy lại.
+for (const j of listJobs()) if (j.status === 'queued' && resolveMode(j.mode) !== 'manual') enqueueJob(j.id, () => runJob(j.id));
+// Bộ hẹn giờ: 15 giây kiểm 1 lần, job tới giờ thì xếp hàng chạy.
+function tick() { for (const j of dueJobs()) enqueueJob(j.id, () => runJob(j.id, { force: true })); }
+setInterval(tick, 15000);
+tick();
+
+server.listen(PORT, HOST, () => {
+  console.log(`LumReels: http://${HOST}:${PORT}  (chế độ mặc định: ${DEFAULT_MODE} → ${resolveMode(DEFAULT_MODE)}; OUTPUT_DIR ${config.outputDir() ? 'có' : 'chưa đặt'})`);
+});

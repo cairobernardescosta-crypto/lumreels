@@ -1,0 +1,197 @@
+#!/usr/bin/env node
+// MCP server (stdio) cho LumReels: Claude Desktop / Claude Code / Codex CLI gọi trực tiếp.
+// Dùng chung generator/jobs.mjs với CLI và REST — không nhân đôi logic.
+// stdout là kênh giao thức MCP: mọi log phải ra stderr.
+console.log = (...a) => console.error(...a);
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import {
+  ROOT, loadCatalog, templateName, hasGuidance, guidancePath, createJob, runJob, renderJob, previewJob, submitScene,
+  readJob, listJobs, readLog, jobPaths, jobDir, resolveMode, jobActive,
+} from '../generator/jobs.mjs';
+
+const AUTHORING = path.join(ROOT, 'engine', 'AUTHORING.md');
+const text = (t) => ({ type: 'text', text: t });
+const json = (o) => text(JSON.stringify(o, null, 2));
+const fail = (msg) => ({ isError: true, content: [text(msg)] });
+
+function jobSummary(j) {
+  if (!j) return null;
+  const p = jobPaths(j.id);
+  return {
+    jobId: j.id, status: j.status, templateId: j.templateId, templateTitle: templateName(j.templateId) || j.templateTitle, mode: j.mode, engine: j.engine,
+    runAt: j.runAt || null, error: j.error || null, content: j.content.slice(0, 200), createdAt: j.createdAt, updatedAt: j.updatedAt,
+    output: j.output || null, usage: j.usage ? { costUSD: j.usage.costUSD, inputTokens: j.usage.inputTokens, outputTokens: j.usage.outputTokens } : null,
+    files: { mp4: fs.existsSync(p.mp4) ? p.mp4 : null, preview: fs.existsSync(p.preview) ? p.preview : null, scene: p.sceneHtml },
+  };
+}
+/** Chạy `node cli.mjs <args>` ở tiến trình TÁCH RIÊNG: client MCP đóng thì render vẫn chạy tiếp. */
+function spawnDetached(args) {
+  const p = spawn(process.execPath, [path.join(ROOT, 'cli.mjs'), ...args], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
+  p.unref();
+}
+/** Chờ job rời các trạng thái đang chạy, tối đa ms. Trả job (có thể vẫn đang chạy nếu quá giờ). */
+async function waitJob(id, ms, startStatus) {
+  const t0 = Date.now();
+  await new Promise((r) => setTimeout(r, 1500));
+  for (;;) {
+    const j = readJob(id);
+    if (j && ['done', 'error', 'waiting_agent'].includes(j.status) && (j.updatedAt || '') > startStatus) return j;
+    if (Date.now() - t0 > ms) return j;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+const previews = new Map(); // jobId → Promise preview đang chạy
+const server = new McpServer({ name: 'lumreels', version: '0.2.0' });
+
+server.registerTool('list_templates', {
+  title: 'Danh sách mẫu video',
+  description: 'Liệt kê mẫu video dọc 9:16 (id, tên, nhóm, mô tả ngắn, độ khó 1–5, kỹ thuật). Lọc theo nhóm (faceless|ads|multi-style) hoặc từ khoá.',
+  inputSchema: { category: z.enum(['faceless', 'ads', 'multi-style']).optional(), query: z.string().max(100).optional() },
+}, async ({ category, query }) => {
+  const q = (query || '').toLowerCase();
+  const list = loadCatalog()
+    .filter((t) => (!category || t.category === category) && (!q || `${t.id} ${t.name} ${t.genre} ${t.blurb || ''}`.toLowerCase().includes(q)))
+    .map((t) => ({ id: t.id, name: t.name, category: t.category, genre: t.genre, desc: t.blurb || '', ready: hasGuidance(t.id),
+      difficulty: t.difficulty, technique: t.technique, narration: t.narration }));
+  return { content: [json({ count: list.length, templates: list })] };
+});
+
+server.registerTool('get_template', {
+  title: 'Guidance của 1 mẫu',
+  description: 'Trả guidance đầy đủ của mẫu (phong cách, ô nội dung, dòng thời gian, Tự kiểm) + contract AUTHORING để agent tự viết cảnh HTML.',
+  inputSchema: { id: z.string().regex(/^\d{1,3}$/) },
+}, async ({ id }) => {
+  const tid = id.padStart(3, '0');
+  if (!hasGuidance(tid)) return fail(`Mẫu ${tid} không có hoặc chưa có guidance`);
+  return { content: [text(`# GUIDANCE mẫu ${tid}\n\n${fs.readFileSync(guidancePath(tid), 'utf8')}\n\n---\n# AUTHORING (contract viết cảnh)\n\n${fs.readFileSync(AUTHORING, 'utf8')}`)] };
+});
+
+server.registerTool('create_video', {
+  title: 'Tạo video',
+  description: [
+    'Tạo 1 job video từ mẫu + nội dung. mode "auto": app tự sinh cảnh (Claude API → Claude Code) rồi render, trả jobId ngay; theo dõi bằng get_job.',
+    'mode "agent": trả về PROMPT; chính mày viết scene/index.html theo PROMPT rồi gọi submit_scene → preview_job → render_job.',
+    'runAt (ISO, vd 2026-11-28T07:00:00+07:00): hẹn giờ; job ở trạng thái scheduled, chạy khi tới giờ (cần server app đang bật hoặc Task Scheduler gọi run-due).',
+  ].join(' '),
+  inputSchema: {
+    templateId: z.string().regex(/^\d{1,3}$/),
+    content: z.string().min(5).max(4000),
+    mode: z.enum(['auto', 'agent']).default('auto'),
+    durationS: z.number().min(3).max(60).optional(),
+    runAt: z.string().optional(),
+  },
+}, async ({ templateId, content, mode, durationS, runAt }) => {
+  let job;
+  try {
+    job = createJob({ templateId, content, durationS, mode: mode === 'agent' ? 'manual' : 'auto', runAt, source: 'mcp' });
+  } catch (e) { return fail(e.message); }
+  const p = jobPaths(job.id);
+  if (job.status === 'scheduled') {
+    const note = 'Sẽ chạy khi tới giờ nếu server app đang bật (npm start) hoặc Task Scheduler gọi `node cli.mjs run-due`.';
+    if (mode === 'agent') {
+      return { content: [
+        json({ jobId: job.id, status: 'scheduled', runAt: job.runAt, note, next: 'Viết cảnh theo PROMPT dưới và submit_scene TRƯỚC giờ hẹn; tới giờ app tự render và chép ra OUTPUT_DIR.' }),
+        text(fs.readFileSync(p.prompt, 'utf8')),
+      ] };
+    }
+    return { content: [json({ jobId: job.id, status: 'scheduled', runAt: job.runAt, note })] };
+  }
+  if (mode === 'agent' || resolveMode('auto') === 'manual') {
+    const done = await runJob(job.id);
+    return { content: [
+      json({ jobId: job.id, status: done.status, next: 'Viết TOÀN BỘ scene/index.html theo PROMPT dưới, gọi submit_scene({jobId, html, brief}), rồi preview_job để tự nhìn và sửa (≤2 vòng), cuối cùng render_job.', promptFile: p.prompt }),
+      text(fs.readFileSync(p.prompt, 'utf8')),
+    ] };
+  }
+  spawnDetached(['run', job.id]); // tiến trình riêng: tắt client vẫn chạy tiếp
+  return { content: [json({ jobId: job.id, status: 'queued', engine: resolveMode('auto'), note: 'Đang tự sinh cảnh + render (1–5 phút) ở tiến trình nền. Gọi get_job để xem trạng thái.' })] };
+});
+
+server.registerTool('submit_scene', {
+  title: 'Nộp cảnh HTML',
+  description: 'Ghi jobs/<jobId>/scene/index.html (chỉ trong thư mục job). Kiểm tĩnh như engine (không gọi mạng, không Math.random/Date.now, đủ VideoScene.define…). Lỗi → giữ bản cũ và trả danh sách lỗi.',
+  inputSchema: { jobId: z.string().regex(/^[\w-]{1,80}$/), html: z.string().min(50).max(2_000_000), brief: z.union([z.string(), z.record(z.string(), z.any())]).optional() },
+}, async ({ jobId, html, brief }) => {
+  try {
+    const r = submitScene(jobId, html, brief);
+    return r.ok ? { content: [json({ ok: true, warnings: r.warnings, meta: r.meta, next: 'Gọi preview_job để xem lưới 16 khung.' })] }
+      : { isError: true, content: [json({ ok: false, errors: r.errors, warnings: r.warnings })] };
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('preview_job', {
+  title: 'Xem preview',
+  description: 'Dựng preview.jpg (lưới 4×4 = 16 khung cách đều, khoảng 10–15 giây) và trả ẢNH để mày tự nhìn; kèm ảnh lưới của video tham chiếu nếu máy có (include_reference).',
+  inputSchema: { jobId: z.string().regex(/^[\w-]{1,80}$/), include_reference: z.boolean().default(true) },
+}, async ({ jobId, include_reference }) => {
+  try {
+    // Máy bận thì preview phải xếp hàng: chờ tối đa 100 giây (dưới mức timeout hay gặp của client),
+    // chưa xong thì báo gọi lại; lần gọi sau dùng tiếp đúng lượt preview đang chạy.
+    let pending = previews.get(jobId);
+    if (!pending) {
+      pending = previewJob(jobId).finally(() => setTimeout(() => previews.delete(jobId), 60_000));
+      previews.set(jobId, pending);
+    }
+    const r = await Promise.race([pending, new Promise((res) => setTimeout(() => res(null), 100_000))]);
+    if (!r) return { content: [json({ ok: false, pending: true, note: 'Preview đang xếp hàng (máy đang render nhiều video). Gọi lại preview_job sau 30–60 giây.' })] };
+    previews.delete(jobId);
+    if (!r.ok) return { isError: true, content: [json({ ok: false, errors: r.errors })] };
+    const p = jobPaths(jobId);
+    const content = [text('preview.jpg — cảnh của job (đọc trái→phải, trên→dưới):'),
+      { type: 'image', data: fs.readFileSync(p.preview).toString('base64'), mimeType: 'image/jpeg' }];
+    const ref = path.join(jobDir(jobId), 'ref-sheet.jpg');
+    if (include_reference && fs.existsSync(ref)) {
+      content.push(text('ref-sheet.jpg — video tham chiếu cùng dạng lưới:'), { type: 'image', data: fs.readFileSync(ref).toString('base64'), mimeType: 'image/jpeg' });
+    }
+    content.push(text('Đối chiếu §12 Tự kiểm trong guidance. Sửa thì submit_scene lại; ổn thì render_job.'));
+    return { content };
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('render_job', {
+  title: 'Render MP4',
+  description: 'Preview + render MP4 1080×1920 30fps (khoảng 30–60 giây), rồi chép ra OUTPUT_DIR nếu có. Chờ tối đa ~110 giây; lâu hơn thì trả trạng thái và mày gọi get_job.',
+  inputSchema: { jobId: z.string().regex(/^[\w-]{1,80}$/) },
+}, async ({ jobId }) => {
+  try {
+    const before = readJob(jobId);
+    if (!before) return fail('Không thấy job ' + jobId);
+    if (['previewing', 'rendering', 'generating'].includes(before.status) && jobActive(jobId)) {
+      return { content: [json({ ...jobSummary(before), note: 'Job đang chạy, gọi get_job sau.' })] };
+    }
+    spawnDetached(['render', jobId]); // tiến trình riêng: tắt client vẫn render tiếp
+    const done = await waitJob(jobId, 110_000, before.updatedAt || '');
+    const j = jobSummary(done);
+    if (done?.status === 'error') return { isError: true, content: [json(j)] };
+    if (done?.status !== 'done') j.note = 'Render vẫn đang chạy ở tiến trình nền (máy bận). Gọi get_job sau 1 phút.';
+    return { content: [json(j)] };
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('get_job', {
+  title: 'Trạng thái job',
+  description: 'Trạng thái, lỗi, đường dẫn MP4/preview, chi phí API và 30 dòng log cuối của 1 job.',
+  inputSchema: { jobId: z.string().regex(/^[\w-]{1,80}$/) },
+}, async ({ jobId }) => {
+  try {
+    const j = readJob(jobId);
+    if (!j) return fail('Không thấy job ' + jobId);
+    return { content: [json({ ...jobSummary(j), log: readLog(jobId, 30) })] };
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('list_jobs', {
+  title: 'Danh sách job',
+  description: 'Các job gần nhất (mới trước).',
+  inputSchema: { limit: z.number().int().min(1).max(100).default(20) },
+}, async ({ limit }) => ({ content: [json(listJobs().slice(0, limit).map(jobSummary))] }));
+
+await server.connect(new StdioServerTransport());
+console.error('[lumreels mcp] sẵn sàng (stdio)');

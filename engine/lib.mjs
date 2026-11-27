@@ -1,0 +1,195 @@
+// Dùng chung cho preview.mjs / render.mjs. Engine: HyperFrames (npm "hyperframes") gọi bằng CLI cục bộ.
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+export const ENGINE = path.dirname(fileURLToPath(import.meta.url));
+export const ROOT = path.dirname(ENGINE);
+const HF_BIN = path.join(ROOT, 'node_modules', 'hyperframes', 'bin', 'hyperframes.mjs');
+
+// Không telemetry, không tự kiểm tra cập nhật lúc render.
+// Khoá render toàn máy của HyperFrames (HYPERFRAMES_RENDER_LOCK) bị kẹt trên Windows khi nhiều tiến trình chạy cùng lúc
+// (2026-11-27: 14 tiến trình snapshot chờ mãi, thư mục khoá trống) → tắt nó, thay bằng hàng chờ riêng (acquireSlot) giới hạn
+// số HyperFrames chạy song song (LUMREELS_HF_SLOTS, mặc định 3).
+export function hfEnv() {
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY; // HyperFrames không cần khoá Claude
+  return {
+    ...env,
+    HYPERFRAMES_NO_TELEMETRY: '1',
+    HYPERFRAMES_NO_UPDATE_CHECK: '1',
+    HYPERFRAMES_SKIP_SKILLS: '1',
+    HYPERFRAMES_RENDER_LOCK: 'off',
+    DO_NOT_TRACK: '1',
+  };
+}
+export const HF_ENV = hfEnv();
+
+const SLOT_DIR = path.join(os.tmpdir(), 'lumreels-hf-slots');
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+/** Giành 1 chỗ chạy HyperFrames (dùng chung giữa mọi tiến trình trên máy). Trả hàm nhả chỗ. */
+export async function acquireSlot({ max = Number(process.env.LUMREELS_HF_SLOTS) || 3, onWait } = {}) {
+  fs.mkdirSync(SLOT_DIR, { recursive: true });
+  let warned = false;
+  for (;;) {
+    for (let i = 0; i < max; i++) {
+      const f = path.join(SLOT_DIR, `slot-${i}`);
+      try {
+        fs.writeFileSync(f, String(process.pid), { flag: 'wx' });
+        return () => { try { if (fs.readFileSync(f, 'utf8') === String(process.pid)) fs.rmSync(f); } catch { /* đã nhả */ } };
+      } catch {
+        try {
+          const pid = Number(fs.readFileSync(f, 'utf8'));
+          const age = Date.now() - fs.statSync(f).mtimeMs;
+          if (!pid || !pidAlive(pid) || age > 20 * 60 * 1000) fs.rmSync(f, { force: true }); // chỗ của tiến trình đã chết / kẹt > 20 phút
+        } catch { /* file vừa bị nhả */ }
+      }
+    }
+    if (!warned && onWait) { onWait(); warned = true; }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+/** Chép engine/{vendor,fonts,runtime} vào <scene>/lib để cảnh import offline bằng đường dẫn ./lib/... */
+export function syncLib(sceneDir) {
+  const lib = path.join(sceneDir, 'lib');
+  for (const sub of ['vendor', 'fonts', 'runtime']) {
+    fs.cpSync(path.join(ENGINE, sub), path.join(lib, sub), { recursive: true, force: true });
+  }
+  return lib;
+}
+
+/** Kiểm nhanh index.html theo AUTHORING.md. Trả {errors, warnings, meta}. */
+export function lintScene(sceneDir) {
+  const errors = [];
+  const warnings = [];
+  const file = path.join(sceneDir, 'index.html');
+  if (!fs.existsSync(file)) return { errors: [`Không thấy ${file}`], warnings, meta: null };
+  const html = fs.readFileSync(file, 'utf8');
+  const remote = html.match(/(?:src|href)\s*=\s*["']\s*(?:https?:)?\/\/[^"']+/gi) || [];
+  const remoteCss = html.match(/@import\s+url\(\s*["']?(?:https?:)?\/\//gi) || [];
+  const fetches = html.match(/\bfetch\s*\(\s*["'`]https?:/gi) || [];
+  for (const r of [...remote, ...remoteCss, ...fetches]) errors.push(`Gọi mạng lúc render bị cấm: ${r.slice(0, 80)}`);
+  if (/Math\.random\s*\(/.test(html)) errors.push('Dùng Math.random() → không tất định. Dùng VideoScene.rng(seed).');
+  if (/Date\.now\s*\(|performance\.now\s*\(|new Date\s*\(\s*\)/.test(html)) errors.push('Dùng đồng hồ thật (Date.now/performance.now) → không seek được. Mọi thứ phải là hàm của t.');
+  if (/requestAnimationFrame\s*\(/.test(html)) warnings.push('Có requestAnimationFrame: đừng tự chạy vòng lặp animation, chỉ vẽ trong render(t).');
+  if (!/VideoScene\.define\s*\(/.test(html)) errors.push('Thiếu VideoScene.define({ duration, fps, render(t) }).');
+  if (!/lib\/runtime\/scene\.js/.test(html)) errors.push('Thiếu <script src="./lib/runtime/scene.js">.');
+  if (!/lib\/vendor\/gsap\.min\.js/.test(html)) errors.push('Thiếu <script src="./lib/vendor/gsap.min.js"> (cầu nối HyperFrames cần GSAP).');
+  const rootTag = html.match(/<div[^>]*id=["']root["'][^>]*>/i);
+  let meta = null;
+  if (!rootTag) errors.push('Thiếu <div id="root" ...> với data-duration/data-width/data-height.');
+  else {
+    const attr = (n) => (rootTag[0].match(new RegExp(`data-${n}=["']([^"']+)["']`)) || [])[1];
+    meta = { duration: Number(attr('duration')), width: Number(attr('width')), height: Number(attr('height')), fps: Number(attr('fps') || 30) };
+    if (!(meta.duration > 0)) errors.push('#root thiếu data-duration (giây).');
+    if (!meta.width || !meta.height) errors.push('#root thiếu data-width / data-height.');
+    if (!rootTag[0].includes('data-composition-id')) errors.push('#root thiếu data-composition-id="main".');
+  }
+  const fonts = lintFonts(html);
+  errors.push(...fonts.errors);
+  warnings.push(...fonts.warnings);
+  return { errors, warnings, meta };
+}
+
+// ---------- font ----------
+const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'emoji', 'math', 'inherit', 'initial', 'unset', 'revert']);
+/** Danh sách font engine có (engine/fonts/fonts.json do setup.mjs sinh). */
+export function availableFonts() {
+  try { return JSON.parse(fs.readFileSync(path.join(ENGINE, 'fonts', 'fonts.json'), 'utf8')); } catch { return []; }
+}
+function splitFamilies(list) {
+  return list.split(',').map((s) => s.trim().replace(/^["']|["']$/g, '').trim()).filter(Boolean);
+}
+/** Kiểm tĩnh: mọi font-family khai báo (CSS, style inline, ctx.font, fontFamily trong JS, biến CSS) phải có trong fonts.css. */
+export function lintFonts(html) {
+  const errors = [];
+  const warnings = [];
+  const have = new Set(availableFonts().map((f) => f.family.toLowerCase()));
+  if (!have.size) return { errors, warnings: ['Chưa có engine/fonts/fonts.json (chạy npm install) — bỏ qua kiểm font'] };
+  const used = new Set();
+  const add = (list) => { for (const f of splitFamilies(list)) if (!/^var\(/.test(f) && !/[${}]/.test(f)) used.add(f); };
+  // CSS: font-family: …; và JS: fontFamily = '…' / style.fontFamily
+  for (const m of html.matchAll(/font-family\s*:\s*([^;}{<>\n]+)/gi)) add(m[1]);
+  for (const m of html.matchAll(/fontFamily\s*[:=]\s*(["'`])([^"'`]+)\1/g)) add(m[2]);
+  // Shorthand / ctx.font: lấy các tên có ngoặc kép, hoặc cụm sau cỡ chữ (… 120px Oswald, sans-serif)
+  for (const m of html.matchAll(/(?:\bfont\s*:|\.font\s*=)\s*([^;\n]+)/g)) {
+    const v = m[1];
+    for (const q of v.matchAll(/(["'])([A-Za-z][A-Za-z0-9 ]*[A-Za-z0-9])\1/g)) {
+      if (/\d|\b(px|em)\b/.test(v) && !/^(px|em|rem|pt|bold|normal|italic)$/i.test(q[2])) used.add(q[2].trim());
+    }
+    const after = v.match(/\d(?:px|em|rem|pt|%)(?:\s*\/\s*[\d.]+\w*)?\s+([A-Za-z][^"'`;]*?)(?:["'`;]|$)/);
+    if (after && !/var\(/.test(after[1])) add(after[1]);
+  }
+  // Biến CSS chứa danh sách font (vd --display: 'Oswald', sans-serif)
+  for (const m of html.matchAll(/--[\w-]+\s*:\s*([^;}{]+)/g)) {
+    if (/\b(serif|sans-serif|monospace|cursive)\b/.test(m[1]) || /^\s*["'][A-Z]/.test(m[1])) add(m[1]);
+  }
+  const bad = [...used].filter((f) => !GENERIC_FAMILIES.has(f.toLowerCase()) && !have.has(f.toLowerCase()));
+  for (const f of bad) errors.push(`Font ngoài danh sách: "${f}" — không có trong engine/fonts (sẽ rơi về font hệ thống). Xem bảng ánh xạ AUTHORING §4.`);
+  if (/₫|&#8363;|&#x20ab;|\\u20ab/i.test(html)) {
+    warnings.push('Có ký hiệu "₫": nhiều font vẽ sai hoặc lệch dòng → viết "đ" (vd 3.000.000đ) hoặc "VNĐ" (AUTHORING §5).');
+  }
+  for (const m of html.matchAll(/font-size\s*:\s*(\d+(?:\.\d+)?)px/g)) {
+    if (Number(m[1]) < 28) { warnings.push(`Có font-size ${m[1]}px < 28px: chữ quá nhỏ trên khung 1080 (tối thiểu 28px, chữ chính ≥ 40px).`); break; }
+  }
+  if (/-webkit-text-stroke/.test(html) && !/paint-order\s*:\s*stroke/.test(html)) {
+    warnings.push('Có -webkit-text-stroke mà không có paint-order: stroke fill → viền ăn vào trong nét chữ. Thêm paint-order: stroke fill (AUTHORING §5).');
+  }
+  return { errors, warnings, used: [...used] };
+}
+
+/** Chạy CLI HyperFrames: chờ chỗ trống (acquireSlot), có giới hạn thời gian (mặc định 10 phút) để không treo vô hạn. */
+export async function runHF(args, { cwd, onLine, timeoutMs = 10 * 60 * 1000 } = {}) {
+  const release = await acquireSlot({ onWait: () => onLine?.('chờ chỗ chạy HyperFrames (đang có nhiều render cùng lúc)…') });
+  try {
+    return await new Promise((resolve) => {
+      const p = spawn(process.execPath, [HF_BIN, ...args], { cwd, env: hfEnv(), windowsHide: true });
+      let out = '';
+      const timer = setTimeout(() => { out += `\n[lumreels] HyperFrames quá ${Math.round(timeoutMs / 1000)}s, dừng\n`; p.kill(); }, timeoutMs);
+      const feed = (d) => {
+        const s = d.toString();
+        out += s;
+        if (onLine) for (const l of s.split(/\r?\n/)) if (l.trim()) onLine(l);
+      };
+      p.stdout.on('data', feed);
+      p.stderr.on('data', feed);
+      p.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out: out + String(e) }); });
+      p.on('close', (code) => { clearTimeout(timer); resolve({ code, out }); });
+    });
+  } finally {
+    release();
+  }
+}
+
+export function run(cmd, args, opts = {}) {
+  return new Promise((resolve) => {
+    const p = spawn(cmd, args, { windowsHide: true, ...opts });
+    let out = '';
+    p.stdout?.on('data', (d) => (out += d));
+    p.stderr?.on('data', (d) => (out += d));
+    p.on('error', (e) => resolve({ code: -1, out: String(e) }));
+    p.on('close', (code) => resolve({ code, out }));
+  });
+}
+
+export function parseArgs(argv) {
+  const pos = [];
+  const opt = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('-')) {
+      const k = a.replace(/^-+/, '');
+      const v = argv[i + 1] && !argv[i + 1].startsWith('-') ? argv[++i] : true;
+      opt[k] = v;
+    } else pos.push(a);
+  }
+  return { pos, opt };
+}
+
+export async function probe(file) {
+  const r = await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,width,height,r_frame_rate,nb_frames,pix_fmt:format=duration', '-of', 'json', file]);
+  try { return JSON.parse(r.out); } catch { return null; }
+}

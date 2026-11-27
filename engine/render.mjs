@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+// node engine/render.mjs <sceneDir> -o out.mp4 [--audio nhac.mp3] [--quality draft|looks|delivery]
+// MP4 H.264 1080x1920 30fps qua HyperFrames. --audio: ghép 1 file âm thanh (giọng đọc/nhạc) sau khi render hình.
+// Có <sceneDir>/audio.json thì tự trộn nhạc + sfx + lời (engine/audio/) và ghép; bản không tiếng giữ ở out.silent.mp4.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { syncLib, lintScene, runHF, run, parseArgs, probe } from './lib.mjs';
+import { fontCheck } from './fontcheck.mjs';
+import { loadAudioSpec, addAudio } from './audio/mix.mjs';
+
+export async function render(sceneDir, outFile, { audio, quality = 'looks', log = console.log } = {}) {
+  sceneDir = path.resolve(sceneDir);
+  outFile = path.resolve(outFile || path.join(sceneDir, 'out.mp4'));
+  syncLib(sceneDir);
+  const lint = lintScene(sceneDir);
+  for (const w of lint.warnings) log('CẢNH BÁO: ' + w);
+  if (lint.errors.length) {
+    for (const e of lint.errors) log('LỖI: ' + e);
+    return { ok: false, errors: lint.errors };
+  }
+  const { width, height } = lint.meta;
+  if (width !== 1080 || height !== 1920) log(`CẢNH BÁO: kích thước ${width}x${height}, mặc định là 1080x1920`);
+  // scene/audio.json (nhạc + sfx + lời tự tổng hợp) → render hình ra out.silent.mp4 rồi trộn + ghép vào out.mp4.
+  // --audio file (ghép thẳng 1 file) được ưu tiên hơn audio.json.
+  let audioSpec = null;
+  if (!audio) {
+    try { audioSpec = loadAudioSpec(sceneDir); } catch (e) { log('LỖI: ' + e.message); return { ok: false, errors: [e.message] }; }
+  }
+  const silent = audio ? outFile.replace(/\.mp4$/i, '.video.mp4') : audioSpec ? outFile.replace(/\.mp4$/i, '.silent.mp4') : outFile;
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  let lastPct = -1;
+  const fcP = process.env.VIDEOAI_FONTCHECK !== '0' ? fontCheck(sceneDir, { log }) : Promise.resolve(null);
+  const r = await runHF(['render', sceneDir, '-o', silent, '-f', '30', '-q', quality], {
+    cwd: sceneDir,
+    onLine: (l) => {
+      const m = l.match(/^@hf-progress (.*)$/);
+      if (m) {
+        try {
+          const p = JSON.parse(m[1]);
+          const bucket = Math.floor(p.pct / 10);
+          if (bucket !== lastPct) { lastPct = bucket; log(`render ${p.pct}% ${p.code}${p.total ? ` ${p.done}/${p.total}` : ''}`); }
+        } catch {}
+      } else if (/error|lỗi|fail/i.test(l) && !l.includes('[INFO]')) log(l);
+    },
+  });
+  const fc = await fcP;
+  if (r.code !== 0 || !fs.existsSync(silent)) {
+    log(r.out.slice(-3000));
+    return { ok: false, errors: ['HyperFrames render lỗi (mã ' + r.code + ')'] };
+  }
+  if (audio) {
+    // Chỗ gắn audio: giữ nguyên hình, AAC 192k, cắt theo độ dài hình.
+    const a = await run('ffmpeg', ['-y', '-v', 'error', '-i', silent, '-i', path.resolve(audio), '-map', '0:v:0', '-map', '1:a:0',
+      '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', outFile]);
+    if (a.code !== 0) return { ok: false, errors: ['ghép audio lỗi: ' + a.out.slice(-500)] };
+    fs.rmSync(silent, { force: true });
+  }
+  let audioRes = null;
+  if (audioSpec) {
+    try { audioRes = await addAudio(sceneDir, silent, outFile, { log }); }
+    catch (e) { log('CẢNH BÁO: trộn âm thanh lỗi, giữ video không tiếng: ' + e.message); fs.copyFileSync(silent, outFile); audioRes = { ok: false, error: e.message }; }
+  }
+  const info = await probe(outFile);
+  const v = info?.streams?.find((s) => s.codec_name === 'h264') || info?.streams?.[0];
+  log(`out: ${outFile}  ${v?.codec_name} ${v?.width}x${v?.height} ${v?.r_frame_rate} ${(+info?.format?.duration).toFixed(2)}s`);
+  return { ok: true, file: outFile, probe: info, fonts: fc ? fc.issues : null, audio: audioRes };
+}
+
+if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
+  const { pos, opt } = parseArgs(process.argv.slice(2));
+  if (!pos[0]) { console.error('Dùng: node engine/render.mjs <sceneDir> -o out.mp4 [--audio file] [--quality draft|looks|delivery]'); process.exit(2); }
+  const t0 = Date.now();
+  const res = await render(pos[0], opt.o || opt.out, { audio: opt.audio, quality: opt.quality || 'looks' });
+  console.log(`${res.ok ? 'OK' : 'FAIL'} sau ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  process.exit(res.ok ? 0 : 1);
+}

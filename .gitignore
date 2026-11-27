@@ -1,0 +1,40 @@
+# phụ thuộc + thứ sinh lúc cài (npm install → engine/setup.mjs)
+node_modules/
+engine/vendor/
+engine/fonts/
+engine/audio/samples/*.wav
+
+# dữ liệu chạy
+jobs/
+_out_test/
+**/.hyperframes/
+**/scene/lib/
+*.log
+
+# bí mật
+.env
+.env.*
+
+# tài liệu tham chiếu riêng (video tham chiếu, manifest nguồn, log gỡ dấu) — không đưa lên repo
+templates/ref/
+templates/private/
+templates/sources/
+
+# thử nghiệm nội bộ (lô dựng thử, runner, brief agent)
+tests/
+
+# site: bản build + video demo (tạo bằng node site/build.mjs) và script đẩy lên máy chủ riêng
+site/dist/
+site/shots/
+site/.build-cache.json
+site/.og-source
+site/.publish.lock/
+site/deploy.sh
+site/publish.sh
+
+# cấu hình máy/agent
+.claude/
+
+# python
+__pycache__/
+*.pyc
