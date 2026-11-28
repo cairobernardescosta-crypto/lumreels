@@ -3,6 +3,7 @@
   "id": "sach-gon",
   "name": "Sạch và gọn",
   "version": 1,
+  "order": 1,
   "pause": 0.35,
   "cutFillers": true,
   "captions": { "style": "sach-gon", "maxWords": 3, "position": "lower", "font": "Be Vietnam Pro", "highlightsPerMinute": 6 },

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnClaude, findClaude } from '../generator/claude.mjs';
 import { MODEL_IDS } from '../generator/config.mjs';
 import { ROOT } from './env.mjs';
-import { EDL_VERSION, OUT, REMOVE_REASONS } from './edl.mjs';
+import { EDL_VERSION, OUT, REMOVE_REASONS, toOutput, outputDuration } from './edl.mjs';
 
 export const STYLES_DIR = path.join(ROOT, 'edit-styles');
 const LLM_TIMEOUT_MS = 6 * 60 * 1000;
@@ -62,7 +62,7 @@ function transcriptText(words) {
   return lines.join('\n');
 }
 
-export function buildPrompt({ words, style, content, duration, errors, previous }) {
+export function buildPrompt({ words, style, content, names, duration, errors, previous }) {
   const sfx = style.sfxNames.join(', ');
   return `Mày là biên tập viên video ngắn tiếng Việt. Video người dùng tự quay, nói trước máy, dài ${duration.toFixed(1)} giây.
 Nhiệm vụ: đọc lời chép (có số thứ tự từng chữ) và quyết theo THẺ KIỂU EDIT: bỏ đoạn nào, nhấn chữ nào, zoom và đặt tiếng động ở chữ nào, sửa chữ máy nghe sai.
@@ -73,6 +73,9 @@ ${style.guide}
 
 # Lời dặn của người dùng
 ${content?.trim() || '(không có)'}
+
+# Tên riêng / thuật ngữ đúng (người dùng khai)
+${namesText(names)}
 
 # Lời chép (máy nghe, có thể sai chính tả; [i] là số thứ tự chữ; chữ có dấu "?" là chữ máy nghe lại lần 2 nhưng không chắc, thường nằm ở chỗ nói lại hoặc nói vấp)
 ${transcriptText(words)}
@@ -93,6 +96,14 @@ Luật:
 - "highlights", "zooms", "sfx", "fixes" chỉ dùng chữ KHÔNG bị bỏ. Zoom theo mật độ của thẻ kiểu (${style.zoom.perMinute[0]}–${style.zoom.perMinute[1]} lần mỗi phút, cách nhau ≥ ${style.zoom.minGap} giây).
 - "fixes" (text "" = ẩn chữ đó khỏi phụ đề, vẫn giữ tiếng): CHỈ sửa chữ mà máy nghe sai rõ ràng: chữ vô nghĩa trong câu, hoặc tên riêng/thuật ngữ người dùng đã dặn. Chữ đang hợp nghĩa (dù mày nghĩ người nói muốn chữ khác) thì GIỮ NGUYÊN — sửa sai còn tệ hơn không sửa. Mỗi mục 1 chữ → 1 chữ đúng (có thể vài tiếng).
 ${errors ? `\n# LẦN TRƯỚC SAI, SỬA LẠI\nJSON lần trước:\n${previous}\nLỗi:\n${errors.map((e) => '- ' + e).join('\n')}\n` : ''}`;
+}
+
+export const parseNames = (names) => (Array.isArray(names) ? names : String(names || '').split(/[,;\n]/))
+  .map((x) => String(x).trim()).filter(Boolean).slice(0, 40);
+function namesText(names) {
+  const list = parseNames(names);
+  return list.length ? list.map((x) => '- ' + x).join('\n') + '\nChữ máy nghe gần giống các tên này thì sửa thành đúng tên. Ngoài các tên này, chỉ sửa chữ vô nghĩa rõ ràng.'
+    : '(không có) — đừng tự đoán tên riêng.';
 }
 
 // ---- gọi Claude (không tool) -----------------------------------------------------------------------------------
@@ -185,12 +196,12 @@ export function fallbackProposal(words, style) {
 }
 
 /** LLM lập đề xuất; sai thì gửi lỗi cho LLM sửa đúng 1 vòng; vẫn sai thì bỏ mục hỏng. */
-export async function propose({ words, style, content, duration, llm = 'on', log = console.log }) {
+export async function propose({ words, style, content, names, duration, llm = 'on', log = console.log }) {
   if (llm === 'off') return { proposal: fallbackProposal(words, style), rounds: 0, warnings: ['LLM tắt'], costUSD: 0 };
   const warnings = [];
   let text = ''; let cost = 0; let prev = null;
   for (let round = 1; round <= 2; round++) {
-    const prompt = buildPrompt({ words, style, content, duration, errors: prev?.errors, previous: prev ? text.slice(0, 6000) : '' });
+    const prompt = buildPrompt({ words, style, content, names, duration, errors: prev?.errors, previous: prev ? text.slice(0, 6000) : '' });
     let checked;
     try {
       const r = await callClaude(prompt, { log });
@@ -286,4 +297,153 @@ export function compileEdl({ id, ingestRes, analysis, words, proposal, style, mu
     audio: { crossfadeMs: 20, keepSourceAudio: true },
     notes: proposal.notes || '',
   };
+}
+
+// ---- sửa bằng lời (revise) ------------------------------------------------------------------------------------
+// Người dùng nói "bỏ đoạn 12s", "zoom ít lại", "bỏ 3 giây đầu"… → LLM trả: đề xuất mới (cùng dạng propose),
+// các khoảng cần cắt theo GIÂY CỦA VIDEO HIỆN TẠI, và vài núm chỉnh kiểu. Code đổi giây bản ra → giây nguồn (theo keep
+// hiện tại), nới mép cắt cho trọn chữ, dựng lại EDL. KHÔNG phân tích lại video.
+
+/** Khoảng giây bản ra [a,b) → các khoảng giây nguồn (trong keep); mép rơi giữa chữ thì nới ra trọn chữ. */
+export function outputCutToSource(keep, a, b, words) {
+  const res = [];
+  let acc = 0;
+  for (const k of keep) {
+    const d = k.end - k.start;
+    const lo = Math.max(a, acc); const hi = Math.min(b, acc + d);
+    if (hi > lo) res.push({ start: k.start + (lo - acc), end: k.start + (hi - acc) });
+    acc += d;
+  }
+  for (const c of res) {
+    for (const w of words) {
+      if (w.s < c.start && w.e > c.start) c.start = Math.max(0, w.s - 0.02);
+      if (w.s < c.end && w.e > c.end) c.end = w.e + 0.02;
+    }
+  }
+  return res;
+}
+
+/** Trừ các khoảng nguồn khỏi EDL (keep), lọc phụ đề/zoom/sfx rơi vào chỗ bỏ. */
+export function applyExtraCuts(edl, cuts) {
+  if (!cuts?.length) return edl;
+  let keep = edl.keep.map((k) => ({ ...k }));
+  for (const c of cuts) {
+    const next = [];
+    for (const k of keep) {
+      if (c.end <= k.start || c.start >= k.end) { next.push(k); continue; }
+      if (c.start > k.start) next.push({ start: k.start, end: +c.start.toFixed(3) });
+      if (c.end < k.end) next.push({ start: +c.end.toFixed(3), end: k.end });
+    }
+    keep = next.filter((k) => k.end - k.start >= 1 / 30);
+  }
+  const inK = (t) => keep.some((k) => t >= k.start - 1e-6 && t <= k.end + 1e-6);
+  const words = edl.captions.words.filter((w) => inK((w.start + w.end) / 2));
+  const ids = new Set(words.map((w) => w.i));
+  return {
+    ...edl, keep,
+    removed: [...edl.removed, ...cuts.map((c) => ({ start: +c.start.toFixed(3), end: +c.end.toFixed(3), reason: 'by-hand', words: '' }))].sort((x, y) => x.start - y.start),
+    zooms: edl.zooms.filter((z) => inK(z.at)),
+    sfx: edl.sfx.filter((x) => inK(x.at)),
+    captions: { ...edl.captions, words, highlights: edl.captions.highlights.filter((i) => ids.has(i)) },
+  };
+}
+
+/** Núm chỉnh kiểu mà lời sửa được phép đổi (kẹp vào khoảng an toàn). */
+export function applyOverrides(style, ov = {}) {
+  const { guide, hesitations, sfxNames, ...rest } = style;
+  const st = { ...JSON.parse(JSON.stringify(rest)), guide, hesitations, sfxNames };
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, Number(v)));
+  if (ov.zoomScale != null) st.zoom.scale = clamp(ov.zoomScale, 1, 1.6);
+  if (ov.zoomMinGap != null) st.zoom.minGap = clamp(ov.zoomMinGap, 0.8, 60);
+  if (ov.captionsMaxWords != null) st.captions.maxWords = Math.round(clamp(ov.captionsMaxWords, 1, 8));
+  if (ov.musicGainDb != null) st.music.gainDb = clamp(ov.musicGainDb, -40, 0);
+  if (ov.pause != null) st.pause = clamp(ov.pause, 0.15, 3);
+  if (ov.sfxOff) { st.sfx.onZoom = null; st.sfx.max = 0; }
+  return st;
+}
+
+function reviseText(words, keep) {
+  // lời chép với mốc giây BẢN HIỆN TẠI cho chữ đang giữ; chữ đã bỏ đánh dấu ✗
+  const lines = []; let line = [];
+  const flush = () => { if (line.length) { lines.push(line.join(' ')); line = []; } };
+  for (const w of words) {
+    const to = toOutput(keep, (w.s + w.e) / 2);
+    if (!line.length) line.push(to === null ? '(đã bỏ)' : `(${to.toFixed(1)}s)`);
+    line.push(`[${w.i}]${w.w}${to === null ? '✗' : ''}`);
+    if (/[.?!]$/.test(w.w) || line.length > 16) flush();
+  }
+  flush();
+  return lines.join('\n');
+}
+
+export function buildRevisePrompt({ words, edl, proposal, style, overrides, instruction, names, errors, previous }) {
+  const outDur = outputDuration(edl.keep);
+  return `Mày là biên tập viên video ngắn tiếng Việt. Video đã dựng xong, dài ${outDur.toFixed(1)} giây (bản hiện tại). Người dùng muốn sửa:
+"${instruction}"
+
+Chỉ trả về MỘT khối JSON. Mốc giây người dùng nói là giây của BẢN HIỆN TẠI.
+
+# Lời chép ([i] = số thứ tự chữ; đầu dòng là mốc giây bản hiện tại; chữ có ✗ là đã bỏ)
+${reviseText(words, edl.keep)}
+
+# Đề xuất hiện tại
+${JSON.stringify({ drop: proposal.drop, highlights: proposal.highlights, zooms: proposal.zooms, sfx: proposal.sfx, fixes: proposal.fixes })}
+
+# Núm chỉnh kiểu hiện tại (${style.name})
+${JSON.stringify({ zoomScale: style.zoom.scale, zoomMinGap: style.zoom.minGap, captionsMaxWords: style.captions.maxWords, musicGainDb: style.music.gainDb, pause: style.pause, ...overrides })}
+
+# Tên riêng đúng
+${namesText(names)}
+
+# Định dạng trả về
+{
+  "proposal": { "drop": [...], "highlights": [...], "zooms": [...], "sfx": [...], "fixes": [...] },
+  "cut_output": [{"start": <giây bản hiện tại>, "end": <giây>}],
+  "style": { "zoomScale"?: 1–1.6, "zoomMinGap"?: giây, "captionsMaxWords"?: 1–8, "musicGainDb"?: -40–0, "pause"?: giây, "sfxOff"?: true },
+  "notes": "<1 câu: đã đổi gì>"
+}
+Luật:
+- "proposal" là bản ĐẦY ĐỦ sau khi sửa (cùng luật như lúc dựng: drop theo chỉ số chữ, "filler" chỉ cho từ đệm, sửa chữ dùng fixes). Không đổi thì chép lại đề xuất hiện tại.
+- Yêu cầu theo thời gian ("bỏ 3 giây đầu", "bỏ đoạn 12s–15s") → "cut_output" theo giây bản hiện tại. Yêu cầu theo lời ("bỏ câu chào") → drop theo chữ.
+- "zoom ít lại" → bớt zooms và/hoặc tăng zoomMinGap; "zoom mạnh hơn" → tăng zoomScale. Chỉ đưa vào "style" núm nào thật sự đổi.
+- Không làm gì ngoài lời người dùng.
+${errors ? `\n# LẦN TRƯỚC SAI, SỬA LẠI\nJSON lần trước:\n${previous}\nLỗi:\n${errors.map((e) => '- ' + e).join('\n')}\n` : ''}`;
+}
+
+/** LLM đọc lời sửa → {proposal, cutsOut, overrides, notes}. Sai → sửa 1 vòng; vẫn sai → báo lỗi (không đoán bừa). */
+export async function proposeRevision({ words, edl, proposal, style, overrides = {}, instruction, names, log = console.log }) {
+  let text = ''; let prev = null; let cost = 0;
+  const outDur = outputDuration(edl.keep);
+  for (let round = 1; round <= 2; round++) {
+    const prompt = buildRevisePrompt({ words, edl, proposal, style, overrides, instruction, names, errors: prev?.errors, previous: prev ? text.slice(0, 6000) : '' });
+    let errors = []; let out = null;
+    try {
+      const r = await callClaude(prompt, { log });
+      text = r.text; cost += r.costUSD || 0;
+      const j = parseProposal(text);
+      const checked = checkProposal(j.proposal || proposal, words, style);
+      errors = checked.errors;
+      const cuts = Array.isArray(j.cut_output) ? j.cut_output : [];
+      for (const c of cuts) {
+        if (!(Number.isFinite(c?.start) && Number.isFinite(c?.end) && c.start >= 0 && c.end > c.start && c.start < outDur)) {
+          errors.push(`cut_output ${JSON.stringify(c)} không hợp lệ (0–${outDur.toFixed(1)} s, start < end)`);
+        }
+      }
+      const ov = {};
+      for (const k of ['zoomScale', 'zoomMinGap', 'captionsMaxWords', 'musicGainDb', 'pause']) {
+        if (j.style?.[k] == null) continue;
+        if (!Number.isFinite(Number(j.style[k]))) errors.push(`style.${k} không phải số`); else ov[k] = Number(j.style[k]);
+      }
+      if (j.style?.sfxOff) ov.sfxOff = true;
+      out = {
+        proposal: { ...checked.clean, notes: String(j.notes || '') },
+        cutsOut: cuts.map((c) => ({ start: c.start, end: Math.min(c.end, outDur) })),
+        overrides: { ...overrides, ...ov }, notes: String(j.notes || ''), costUSD: cost, rounds: round,
+      };
+    } catch (e) { errors = [`không đọc được JSON: ${e.message}`]; }
+    if (!errors.length) return out;
+    log(`LLM sửa vòng ${round}: ${errors.slice(0, 3).join('; ')}`);
+    prev = { errors };
+  }
+  throw new Error('LLM không hiểu được lời sửa sau 2 vòng: ' + prev.errors.slice(0, 3).join('; '));
 }

@@ -24,6 +24,10 @@ const call = async (name, args, opts) => {
 
 const tools = await client.listTools();
 console.log('tools:', tools.tools.map((t) => t.name).join(', '));
+for (const t of ['edit_video', 'revise_edit', 'get_edit']) if (!tools.tools.some((x) => x.name === t)) { console.error('thiếu tool ' + t); process.exitCode = 1; }
+await call('get_edit', {});
+await call('edit_video', { path: path.join(ROOT, 'khong-co-file.mp4') }); // phải báo lỗi rõ ràng
+await call('revise_edit', { editId: '../../etc', instruction: 'x' }); // phải bị chặn
 await call('list_templates', { query: 'tài chính' });
 const gt = await call('get_template', { id: '009' });
 if (gt.isError || !gt.content[0].text.includes('Ví dụ chỉ để hiểu định dạng ô')) { console.error('get_template thiếu guidance'); process.exitCode = 1; }

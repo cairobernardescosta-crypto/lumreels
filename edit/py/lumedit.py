@@ -196,6 +196,9 @@ def _font(size: int):
     return ImageFont.truetype(str(path), size)
 
 
+MIN_CARD, MERGE_BELOW = 0.25, 0.1
+
+
 def caption_cards(edl: dict, tl) -> list[dict]:
     """The caption words in cards of at most maxWords, broken at a sentence end or a pause, timed
     in output seconds. Shared by the draft and (through the same rule in Node) the main captions."""
@@ -215,13 +218,31 @@ def caption_cards(edl: dict, tl) -> list[dict]:
     for c in cards:
         out.append({"words": c, "start": tl.to_output_nearest(c[0]["start"]),
                     "end": tl.to_output_nearest(c[-1]["end"])})
-    for a, b in zip(out, out[1:]):  # no flicker between cards close together
+    out.sort(key=lambda c: c["start"])
+    # Same rule as finishCards in edit/captions-hf.mjs: bridge short gaps, at least MIN_CARD on screen,
+    # never past the next card's start (two cards are never on screen together), a card squeezed
+    # under MERGE_BELOW joins the next one.
+    for a, b in zip(out, out[1:]):
         if 0 <= b["start"] - a["end"] < 0.4:
             a["end"] = b["start"]
     for c in out:
-        c["end"] = max(c["end"], c["start"] + 0.25)
-        c["word_out"] = [tl.to_output_nearest(w["start"]) for w in c["words"]]
-    return out
+        c["end"] = max(c["end"], c["start"] + MIN_CARD)
+    for a, b in zip(out, out[1:]):
+        a["end"] = min(a["end"], b["start"])
+    merged = []
+    for k, c in enumerate(out):
+        nxt = out[k + 1] if k + 1 < len(out) else None
+        if nxt is not None and c["end"] - c["start"] < MERGE_BELOW:
+            nxt["words"] = c["words"] + nxt["words"]
+            nxt["start"] = c["start"]
+            continue
+        merged.append(c)
+    for c in merged:
+        c["word_out"] = [max(c["start"], tl.to_output_nearest(w["start"])) for w in c["words"]]
+    for a, b in zip(merged, merged[1:]):
+        if a["end"] > b["start"] + 1e-6:
+            raise ValueError(f"captions overlap at {b['start']:.2f} s")
+    return merged
 
 
 class DraftCaptions:

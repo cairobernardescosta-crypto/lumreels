@@ -3,6 +3,7 @@
   "id": "phu-de-nay-mau",
   "name": "Phụ đề nảy màu, zoom dồn dập",
   "version": 1,
+  "order": 2,
   "pause": 0.25,
   "cutFillers": true,
   "captions": { "style": "phu-de-nay-mau", "maxWords": 1, "position": "middle", "font": "Anton", "highlightsPerMinute": 12 },
