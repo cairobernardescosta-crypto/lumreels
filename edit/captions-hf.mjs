@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { syncLib, runHF } from '../engine/lib.mjs';
 import { toOutputNearest, outputDuration, SAFE, OUT } from './edl.mjs';
+import { graphicsScene, GFX_RUNTIME } from './graphics.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -64,13 +65,24 @@ export function cardOverlaps(cards) {
 
 const LOOKS = {
   'sach-gon': { font: "'Be Vietnam Pro'", weight: 800, size: 76, upper: false, color: '#FFFFFF', hi: '#FCE802', karaoke: false, cy: 0.70, enter: 'fade' },
+  'thong-tin-do-hoa': { font: "'Be Vietnam Pro'", weight: 800, size: 68, upper: false, color: '#FFFFFF', hi: '#FCE802', karaoke: false, cy: 0.745, enter: 'pop-soft' },
   'phu-de-nay-mau': { font: "'Anton'", weight: 400, size: 150, upper: true, color: '#FFFFFF', hi: '#FCE802', karaoke: true, cy: 0.58, enter: 'pop' },
 };
 
-/** Ghi cảnh vào sceneDir. Trả {duration, cards, box}. */
-export function writeCaptionScene(edl, sceneDir) {
+/** Mép trên (px) của dòng phụ đề kiểu này — đồ hoạ đặt phía trên mép này. */
+export function captionTop(captionStyle) {
+  const look = LOOKS[captionStyle] || LOOKS['sach-gon'];
+  return Math.round(look.cy * OUT.height - 0.6 * look.size * 1.18) - 8;
+}
+
+/**
+ * Ghi cảnh vào sceneDir. Trả {duration, cards, graphics, box}.
+ * opts.captions=false: chỉ lớp đồ hoạ (bản nháp: phụ đề đã vẽ PIL trong nền). opts.accent: màu nhấn của đồ hoạ.
+ */
+export function writeCaptionScene(edl, sceneDir, { captions = true, accent } = {}) {
   const look = LOOKS[edl.captions.style] || LOOKS['sach-gon'];
-  const cards = captionCards(edl);
+  const cards = captions && edl.captions.words.length ? captionCards(edl) : [];
+  const gfx = (edl.graphics || []).length ? graphicsScene(edl, { accent: accent || look.hi }) : null;
   const dur = Math.max(1 / OUT.fps, Math.round(outputDuration(edl.keep) * OUT.fps) / OUT.fps);
   const hi = new Set(edl.captions.highlights);
   const x0 = Math.round(SAFE.x0 * OUT.width); const w = Math.round((SAFE.x1 - SAFE.x0) * OUT.width);
@@ -87,6 +99,7 @@ export function writeCaptionScene(edl, sceneDir) {
   const timeline = cards.map((c, ci) => {
     const lines = [`tl.set('#c${ci}', {autoAlpha: 1}, ${c.start.toFixed(3)});`];
     if (look.enter === 'pop') lines.push(`tl.fromTo('#c${ci}', {scale: 0.55}, {scale: 1, duration: 0.18, ease: 'back.out(3)'}, ${c.start.toFixed(3)});`);
+    else if (look.enter === 'pop-soft') lines.push(`tl.fromTo('#c${ci}', {scale: 0.86, opacity: 0}, {scale: 1, opacity: 1, duration: 0.14, ease: 'back.out(2.2)'}, ${c.start.toFixed(3)});`);
     else lines.push(`tl.fromTo('#c${ci}', {y: 18, opacity: 0}, {y: 0, opacity: 1, duration: 0.12, ease: 'power2.out'}, ${c.start.toFixed(3)});`);
     if (look.karaoke && c.words.length > 1) {
       c.words.forEach((wd, k) => {
@@ -113,27 +126,37 @@ export function writeCaptionScene(edl, sceneDir) {
           -webkit-text-stroke: ${look.upper ? 10 : 8}px #000; paint-order: stroke fill;
           text-shadow: 0 6px 18px rgba(0,0,0,.55); max-height:${yMax - cy}px; }
   .card .w { display:inline-block; }
-  .card .hi { color:${look.hi}; }
+  .card .hi { color:${look.hi}; }${gfx ? gfx.css : ''}
 </style>
 </head>
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="${dur.toFixed(3)}" data-fps="${OUT.fps}" data-width="${OUT.width}" data-height="${OUT.height}">
+  ${gfx ? gfx.html : ''}
   ${html}
 </div>
+${gfx ? `<script src="./lib/runtime/scene.js"></script>
 <script>
+  const tl = gsap.timeline({ paused: true });
+  tl.set({}, {}, ${dur.toFixed(3)});
+  ${timeline}
+  const G = ${JSON.stringify(gfx.data)};
+  ${GFX_RUNTIME}
+  VideoScene.define({ duration: ${dur.toFixed(3)}, fps: ${OUT.fps}, width: ${OUT.width}, height: ${OUT.height},
+    render(t) { tl.seek(t, false); gfxRender(t, G); } });
+</script>` : `<script>
   const tl = gsap.timeline({ paused: true });
   tl.set({}, {}, ${dur.toFixed(3)});
   ${timeline}
   window.__timelines = window.__timelines || {};
   window.__timelines.main = tl;
-</script>
+</script>`}
 </body>
 </html>
 `;
   fs.mkdirSync(sceneDir, { recursive: true });
   fs.writeFileSync(path.join(sceneDir, 'index.html'), doc);
   syncLib(sceneDir);
-  return { duration: dur, cards: cards.length, box: { x0, x1: x0 + w, cy, yMax } };
+  return { duration: dur, cards: cards.length, graphics: (edl.graphics || []).length, box: { x0, x1: x0 + w, cy, yMax } };
 }
 
 /** Render lớp chữ trong suốt → WebM VP9 alpha. */

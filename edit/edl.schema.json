@@ -204,7 +204,8 @@
               "false-start",
               "aside",
               "edge",
-              "by-hand"
+              "by-hand",
+              "trim"
             ]
           },
           "words": {
@@ -420,6 +421,202 @@
           "type": "null"
         }
       ]
+    },
+    "graphics": {
+      "default": [],
+      "description": "đồ hoạ bảng biểu (kiểu thong-tin-do-hoa)",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "counter",
+              "bar_chart",
+              "compare",
+              "spec_table",
+              "checklist",
+              "price_tag",
+              "sticker",
+              "line_chart",
+              "title_card"
+            ]
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0
+          },
+          "estimate": {
+            "type": "boolean",
+            "description": "có số suy ra, không nói thẳng → đồ hoạ ghi \"ước tính\""
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "at"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "at"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "at"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "additionalProperties": {}
+          },
+          "box": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "w": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "h": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "scale": {
+                    "type": "number",
+                    "minimum": 0.3,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "w",
+                  "h",
+                  "scale"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "vị trí trên khung bản ra (px), đã né mặt"
+          },
+          "face": {
+            "anyOf": [
+              {
+                "minItems": 4,
+                "maxItems": 4,
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "hợp khung mặt bản ra lúc đồ hoạ hiện (+lề, đã tính push), để kiểm không đè"
+          },
+          "squeeze": {
+            "default": null,
+            "description": "thu cả khung hình quanh (giữa, anchorY) trong lúc đồ hoạ hiện — cận mặt, không đủ chỗ phía trên",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "scale": {
+                    "type": "number",
+                    "minimum": 0.5,
+                    "maximum": 1
+                  },
+                  "anchorY": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1920
+                  }
+                },
+                "required": [
+                  "scale",
+                  "anchorY"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "start",
+          "end",
+          "estimate",
+          "data",
+          "box",
+          "face"
+        ],
+        "additionalProperties": false
+      }
     },
     "audio": {
       "type": "object",

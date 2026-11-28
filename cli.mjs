@@ -8,7 +8,7 @@
 //   node cli.mjs list [--json]
 //   node cli.mjs show <jobId>
 //   node cli.mjs templates [--json]
-//   node cli.mjs edit <video> --style <id> [--music file] [--content "dặn thêm"] [--names "Lumfin, …"] [--draft] [--llm off] [--json]
+//   node cli.mjs edit <video> --style <id> [--music file] [--content "dặn thêm"] [--names "Lumfin, …"] [--target 45] [--draft] [--llm off] [--json]
 //   node cli.mjs edit-revise <editId> "<lời sửa>" [--file f]   ·   edit-show <editId>   ·   edit-run <editId>   ·   edit-rm <editId>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,10 +49,11 @@ function usage() {
   list [--json]        danh sách job
   show <jobId>         trạng thái + log + đường dẫn
   templates [--json]   mẫu nào đã có guidance
-  edit <video> --style <id> [--music file] [--content "dặn thêm"] [--names "tên riêng, …"] [--draft] [--llm off] [--json]
+  edit <video> --style <id> [--music file] [--content "dặn thêm"] [--names "tên riêng, …"] [--target 45] [--draft] [--llm off] [--json]
                        dựng lại video tự quay theo thẻ kiểu edit (edit-styles/<id>.md) → edits/<id>/out.mp4
                        cắt ngập ngừng/nói lại (LLM), phụ đề tiếng Việt, zoom, reframe 9:16, nhạc tự hạ, sfx, −14 LUFS.
                        --draft: phụ đề PIL vẽ thẳng (nhanh), mặc định phụ đề HyperFrames. Cài trước: node edit/setup.mjs
+                       --target 45: clip dài (5–20 phút) → LLM chọn đoạn hay nhất (hook … kết) thành short ≈ 45 s
   edit-revise <editId> "<lời>" | --file <f>   sửa bằng lời ("bỏ 3 giây đầu", "zoom ít lại") rồi render lại, không phân tích lại
   edit-show <editId> [--json]     trạng thái, tiến độ, chữ LLM đã sửa, log
   edit-run <editId>               chạy 1 edit đã tạo (MCP/REST dùng)
@@ -122,7 +123,7 @@ try {
       if (!pos[0]) { usage(); process.exit(2); }
       const job = await E.createEdit({ video: pos[0], style: typeof opt.style === 'string' ? opt.style : 'sach-gon', music: typeof opt.music === 'string' ? opt.music : undefined,
         content: typeof opt.content === 'string' ? readContent(opt.content) : undefined, names: typeof opt.names === 'string' ? opt.names : undefined,
-        draft: !!opt.draft, llm: opt.llm === 'off' ? 'off' : 'on' });
+        draft: !!opt.draft, llm: opt.llm === 'off' ? 'off' : 'on', target: opt.target === undefined || opt.target === true ? undefined : opt.target });
       r = await E.runEditJob(job.id, { log });
     } else if (cmd === 'edit-run') {
       if (!pos[0]) { usage(); process.exit(2); }

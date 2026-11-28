@@ -7,6 +7,7 @@ import { spawnClaude, findClaude } from '../generator/claude.mjs';
 import { MODEL_IDS } from '../generator/config.mjs';
 import { ROOT } from './env.mjs';
 import { EDL_VERSION, OUT, REMOVE_REASONS, toOutput, outputDuration } from './edl.mjs';
+import { compileGraphics, numberHighlights } from './graphics.mjs';
 
 export const STYLES_DIR = path.join(ROOT, 'edit-styles');
 const LLM_TIMEOUT_MS = 6 * 60 * 1000;
@@ -46,15 +47,17 @@ export function wordList(analysis) {
   return merged.map((w, i) => ({ ...w, i }));
 }
 
-function transcriptText(words) {
-  const lines = []; let line = [];
+function transcriptText(words, exclude = null) {
+  const lines = []; let line = []; let skipped = false;
   const flush = () => { if (line.length) { lines.push(line.join(' ')); line = []; } };
   for (let k = 0; k < words.length; k++) {
     const w = words[k];
+    if (exclude?.has(w.i)) { if (!skipped) { flush(); lines.push('… (đoạn không dùng cho short, đã bỏ) …'); skipped = true; } continue; }
+    skipped = false;
     if (!line.length) line.push(`(${w.s.toFixed(2)}s)`);
     line.push(`[${w.i}]${w.w}${w.unsure ? '?' : ''}`);
     const nx = words[k + 1];
-    const gap = nx ? nx.s - w.e : 0;
+    const gap = nx && !exclude?.has(nx.i) ? nx.s - w.e : 0;
     if (gap >= 0.6) { flush(); lines.push(`… lặng ${gap.toFixed(1)} s …`); }
     else if (/[.?!]$/.test(w.w) || line.length > 16) flush();
   }
@@ -62,7 +65,7 @@ function transcriptText(words) {
   return lines.join('\n');
 }
 
-export function buildPrompt({ words, style, content, names, duration, errors, previous }) {
+export function buildPrompt({ words, style, content, names, duration, errors, previous, exclude }) {
   const sfx = style.sfxNames.join(', ');
   return `Mày là biên tập viên video ngắn tiếng Việt. Video người dùng tự quay, nói trước máy, dài ${duration.toFixed(1)} giây.
 Nhiệm vụ: đọc lời chép (có số thứ tự từng chữ) và quyết theo THẺ KIỂU EDIT: bỏ đoạn nào, nhấn chữ nào, zoom và đặt tiếng động ở chữ nào, sửa chữ máy nghe sai.
@@ -78,7 +81,7 @@ ${content?.trim() || '(không có)'}
 ${namesText(names)}
 
 # Lời chép (máy nghe, có thể sai chính tả; [i] là số thứ tự chữ; chữ có dấu "?" là chữ máy nghe lại lần 2 nhưng không chắc, thường nằm ở chỗ nói lại hoặc nói vấp)
-${transcriptText(words)}
+${transcriptText(words, exclude)}
 
 # Định dạng trả về
 {
@@ -140,8 +143,9 @@ export function parseProposal(text) {
 
 // ---- kiểm đề xuất (ngữ nghĩa) -----------------------------------------------------------------------------------
 /** Trả {errors[], clean}: clean là đề xuất đã bỏ mục hỏng (dùng khi LLM sửa 1 vòng vẫn sai). */
-export function checkProposal(p, words, style) {
+export function checkProposal(p, words, style, exclude = null) {
   const errors = []; const n = words.length;
+  const ex = exclude || new Set();
   const isIdx = (i) => Number.isInteger(i) && i >= 0 && i < n;
   const clean = { drop: [], highlights: [], zooms: [], sfx: [], fixes: [], notes: typeof p?.notes === 'string' ? p.notes : '' };
   if (!p || typeof p !== 'object') return { errors: ['không phải object JSON'], clean };
@@ -152,6 +156,7 @@ export function checkProposal(p, words, style) {
   for (const d of drops) {
     if (!isIdx(d.from) || !isIdx(d.to) || d.from > d.to) { errors.push(`drop ${JSON.stringify(d)}: from/to không hợp lệ (0..${n - 1}, from ≤ to)`); continue; }
     if (d.from <= lastTo) { errors.push(`drop ${d.from}–${d.to} chồng lên khoảng trước`); continue; }
+    if (ex.has(d.from) || ex.has(d.to)) { errors.push(`drop ${d.from}–${d.to}: nằm ngoài đoạn đã chọn cho short (đã bỏ sẵn)`); continue; }
     const reason = ['retake', 'false-start', 'filler', 'aside'].includes(d.reason) ? d.reason : 'retake';
     if (reason !== d.reason) errors.push(`drop ${d.from}–${d.to}: reason "${d.reason}" không hợp lệ`);
     if (reason === 'filler') {
@@ -162,12 +167,13 @@ export function checkProposal(p, words, style) {
     for (let i = d.from; i <= d.to; i++) dropped.add(i);
     lastTo = d.to;
   }
-  const sure = words.filter((w) => !w.unsure).length;
-  if (dropped.size > Math.max(3, 0.5 * n)) errors.push(`bỏ ${dropped.size}/${n} chữ, quá nửa`);
-  if (sure && words.filter((w) => !w.unsure && !dropped.has(w.i)).length === 0) errors.push('không còn chữ nào được giữ');
+  const live = n - ex.size;
+  const sure = words.filter((w) => !w.unsure && !ex.has(w.i)).length;
+  if (dropped.size > Math.max(3, 0.5 * live)) errors.push(`bỏ ${dropped.size}/${live} chữ, quá nửa`);
+  if (sure && words.filter((w) => !w.unsure && !dropped.has(w.i) && !ex.has(w.i)).length === 0) errors.push('không còn chữ nào được giữ');
   const keptIdx = (i, what) => {
     if (!isIdx(i)) { errors.push(`${what} ${i}: không có chữ này`); return false; }
-    if (dropped.has(i)) { errors.push(`${what} ${i} ("${words[i].w}") nằm trong đoạn bị bỏ`); return false; }
+    if (dropped.has(i) || ex.has(i)) { errors.push(`${what} ${i} ("${words[i].w}") nằm trong đoạn bị bỏ`); return false; }
     return true;
   };
   for (const i of p.highlights || []) if (keptIdx(i, 'highlight')) clean.highlights.push(i);
@@ -185,28 +191,28 @@ export function checkProposal(p, words, style) {
 }
 
 /** Đề xuất khi không dùng LLM (--llm off, hoặc LLM lỗi): không bỏ chữ nào, zoom đều theo mật độ thẻ kiểu. */
-export function fallbackProposal(words, style) {
+export function fallbackProposal(words, style, exclude = null) {
   const zooms = []; let last = -Infinity;
   const gap = Math.max(style.zoom.minGap, 60 / style.zoom.perMinute[0] / 1.5);
   for (const w of words) {
-    if (w.unsure || key(w.w).length < 3) continue;
+    if (w.unsure || key(w.w).length < 3 || exclude?.has(w.i)) continue;
     if (w.s - last >= gap) { zooms.push(w.i); last = w.s; }
   }
   return { drop: [], highlights: [], zooms, sfx: [], fixes: [], notes: 'không dùng LLM: chỉ rút khoảng lặng, zoom đều' };
 }
 
 /** LLM lập đề xuất; sai thì gửi lỗi cho LLM sửa đúng 1 vòng; vẫn sai thì bỏ mục hỏng. */
-export async function propose({ words, style, content, names, duration, llm = 'on', log = console.log }) {
-  if (llm === 'off') return { proposal: fallbackProposal(words, style), rounds: 0, warnings: ['LLM tắt'], costUSD: 0 };
+export async function propose({ words, style, content, names, duration, llm = 'on', log = console.log, exclude = null }) {
+  if (llm === 'off') return { proposal: fallbackProposal(words, style, exclude), rounds: 0, warnings: ['LLM tắt'], costUSD: 0 };
   const warnings = [];
   let text = ''; let cost = 0; let prev = null;
   for (let round = 1; round <= 2; round++) {
-    const prompt = buildPrompt({ words, style, content, names, duration, errors: prev?.errors, previous: prev ? text.slice(0, 6000) : '' });
+    const prompt = buildPrompt({ words, style, content, names, duration, errors: prev?.errors, previous: prev ? text.slice(0, 6000) : '', exclude });
     let checked;
     try {
       const r = await callClaude(prompt, { log });
       text = r.text; cost += r.costUSD || 0;
-      checked = checkProposal(parseProposal(text), words, style);
+      checked = checkProposal(parseProposal(text), words, style, exclude);
     } catch (e) {
       checked = { errors: [`không đọc được JSON: ${e.message}`], clean: null };
     }
@@ -215,7 +221,7 @@ export async function propose({ words, style, content, names, duration, llm = 'o
     prev = checked;
   }
   warnings.push(...prev.errors.map((e) => 'bỏ mục hỏng: ' + e));
-  return { proposal: prev.clean || fallbackProposal(words, style), rounds: 2, warnings, costUSD: cost, raw: text };
+  return { proposal: prev.clean || fallbackProposal(words, style, exclude), rounds: 2, warnings, costUSD: cost, raw: text };
 }
 
 // ---- code dựng EDL từ đề xuất ------------------------------------------------------------------------------------
@@ -224,10 +230,11 @@ const TAIL = 0.22;      // giữ sau chữ cuối (whisper hay báo hết chữ 
 const MIN_CUT = 0.12;   // cắt ngắn hơn thế thì không đáng một cú nhảy hình
 const EDGE_END = 0.35;  // giữ sau chữ cuối cùng của video
 
-export function compileEdl({ id, ingestRes, analysis, words, proposal, style, music, draft }) {
+export function compileEdl({ id, ingestRes, analysis, words, proposal, style, music, draft, exclude = [], graphics = null }) {
   const dur = ingestRes.source.duration;
   const hes = new Set(analysis.hesitations || []);
   const reasonOf = new Map();
+  for (const i of exclude) reasonOf.set(i, 'trim');
   for (const d of proposal.drop) for (let i = d.from; i <= d.to; i++) reasonOf.set(i, d.reason);
   for (const w of words) {
     if (style.cutFillers && hes.has(key(w.w)) && !reasonOf.has(w.i)) reasonOf.set(w.i, 'filler');
@@ -267,6 +274,14 @@ export function compileEdl({ id, ingestRes, analysis, words, proposal, style, mu
     zooms.push({ at: +w.s.toFixed(3), dur: style.zoom.dur, scale: style.zoom.scale, kind: style.zoom.kind, word: i });
     lastZ = w.s;
   }
+  // đồ hoạ (kiểu có style.graphics): giây nguồn theo keep, zoom nhẹ + sfx khi vào; zoom của LLM gần đó nhường chỗ
+  let gfx = { graphics: [], zooms: [], sfx: [], warnings: [] };
+  if (style.graphics && graphics?.length) {
+    gfx = compileGraphics({ plan: graphics, words, keep, style });
+    const near = (t) => gfx.zooms.some((g) => t > g.at - style.zoom.minGap && t < g.at + g.dur + style.zoom.minGap / 2);
+    const merged = zooms.filter((z) => !near(z.at)).concat(gfx.zooms).sort((a, b) => a.at - b.at);
+    zooms.length = 0; zooms.push(...merged);
+  }
   // zoom không được tràn sang cú sau
   for (let k = 0; k + 1 < zooms.length; k++) zooms[k].dur = +Math.max(0.2, Math.min(zooms[k].dur, zooms[k + 1].at - zooms[k].at - 0.05)).toFixed(3);
 
@@ -274,10 +289,12 @@ export function compileEdl({ id, ingestRes, analysis, words, proposal, style, mu
   const capWords = kept.filter((w) => !hes.has(key(w.w)) && fixes.get(w.i) !== '')
     .map((w) => ({ i: w.i, w: fixes.get(w.i) || w.w, start: +w.s.toFixed(3), end: +Math.max(w.e, w.s + 0.05).toFixed(3) }));
   const capIds = new Set(capWords.map((w) => w.i));
+  const numHi = style.captions.numbers ? numberHighlights(capWords) : [];
 
   const sfx = [];
   for (const s of proposal.sfx) { const w = byIdx.get(s.word); if (w && !reasonOf.has(s.word)) sfx.push({ at: +w.s.toFixed(3), name: s.name, gainDb: style.sfx.gainDb }); }
   if (style.sfx.onZoom) for (const z of zooms) sfx.push({ at: z.at, name: style.sfx.onZoom, gainDb: style.sfx.gainDb });
+  sfx.push(...gfx.sfx);
   sfx.sort((a, b) => a.at - b.at);
   const sfxOut = sfx.filter((s, k) => k === 0 || s.at - sfx[k - 1].at > 0.15).slice(0, style.sfx.max);
 
@@ -290,12 +307,14 @@ export function compileEdl({ id, ingestRes, analysis, words, proposal, style, mu
     zooms,
     captions: {
       style: style.captions.style, renderer: draft ? 'pil' : 'hyperframes', maxWords: style.captions.maxWords,
-      position: style.captions.position, words: capWords, highlights: [...new Set(proposal.highlights)].filter((i) => capIds.has(i)),
+      position: style.captions.position, words: capWords, highlights: [...new Set([...proposal.highlights, ...numHi])].filter((i) => capIds.has(i)).sort((a, b) => a - b),
     },
     sfx: sfxOut,
+    graphics: gfx.graphics,
     music: music ? { file: path.resolve(music), gainDb: style.music.gainDb, duckDb: style.music.duckDb, fadeOut: style.music.fadeOut } : null,
     audio: { crossfadeMs: 20, keepSourceAudio: true },
     notes: proposal.notes || '',
+    ...(gfx.warnings.length ? { _warnings: gfx.warnings } : {}),
   };
 }
 
@@ -411,7 +430,7 @@ ${errors ? `\n# LẦN TRƯỚC SAI, SỬA LẠI\nJSON lần trước:\n${previou
 }
 
 /** LLM đọc lời sửa → {proposal, cutsOut, overrides, notes}. Sai → sửa 1 vòng; vẫn sai → báo lỗi (không đoán bừa). */
-export async function proposeRevision({ words, edl, proposal, style, overrides = {}, instruction, names, log = console.log }) {
+export async function proposeRevision({ words, edl, proposal, style, overrides = {}, instruction, names, log = console.log, exclude = null }) {
   let text = ''; let prev = null; let cost = 0;
   const outDur = outputDuration(edl.keep);
   for (let round = 1; round <= 2; round++) {
@@ -421,7 +440,7 @@ export async function proposeRevision({ words, edl, proposal, style, overrides =
       const r = await callClaude(prompt, { log });
       text = r.text; cost += r.costUSD || 0;
       const j = parseProposal(text);
-      const checked = checkProposal(j.proposal || proposal, words, style);
+      const checked = checkProposal(j.proposal || proposal, words, style, exclude);
       errors = checked.errors;
       const cuts = Array.isArray(j.cut_output) ? j.cut_output : [];
       for (const c of cuts) {

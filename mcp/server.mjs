@@ -285,8 +285,9 @@ server.registerTool('edit_video', {
     notes: z.string().max(2000).optional().describe('lời dặn thêm cho người dựng (vd "bỏ câu chào đầu")'),
     names: z.array(z.string()).max(40).optional().describe('tên riêng/thuật ngữ viết đúng, để LLM sửa chữ máy nghe sai (vd ["Lumfin"])'),
     draft: z.boolean().optional().describe('true: phụ đề nháp PIL (nhanh hơn ~1 phút)'),
+    target: z.number().int().min(15).max(180).optional().describe('clip dài (5–20 phút): số giây short muốn ra (vd 45); LLM chọn các đoạn hay nhất có hook và kết, rồi mới cắt ngập ngừng'),
   },
-}, async ({ path: video, style, music, notes, names, draft }) => {
+}, async ({ path: video, style, music, notes, names, draft, target }) => {
   try {
     const ready = editReady();
     if (!ready.ready) return fail(ready.note);
@@ -299,7 +300,7 @@ server.registerTool('edit_video', {
         musicFile = f;
       } else musicFile = music;
     }
-    const job = await createEdit({ video, style, music: musicFile, content: notes, names, draft });
+    const job = await createEdit({ video, style, music: musicFile, content: notes, names, draft, target });
     const p = spawn(process.execPath, [path.join(ROOT, 'cli.mjs'), 'edit-run', job.id], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
     p.unref();
     return { content: [json({ ...editSummary(job.id), note: 'Đang dựng ở tiến trình nền. Gọi get_edit sau 1–2 phút.' })] };

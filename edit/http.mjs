@@ -4,8 +4,8 @@
 //   GET    /api/edit-setup            → tiến độ cài (nút "Cài ngay"): {running, step, ok, word, hint, elapsedS, log[]}
 //   POST   /api/edit-setup            → chạy node edit/setup.mjs nền (409 nếu đang cài)
 //   GET    /api/edits                 → danh sách
-//   POST   /api/edits                 → multipart (video ≤ 2 GB, music?, style, musicStyle?, content?, names?, draft?)
-//                                        hoặc JSON {path, style, music?(đường dẫn|tên nhạc tổng hợp), content?, names?, draft?}
+//   POST   /api/edits                 → multipart (video ≤ 2 GB, music?, style, musicStyle?, content?, names?, draft?, target?)
+//                                        hoặc JSON {path, style, music?(đường dẫn|tên nhạc tổng hợp), content?, names?, draft?, target?}
 //   GET    /api/edits/:id             → trạng thái, tiến độ, log, chữ LLM đã sửa, các lần sửa
 //   POST   /api/edits/:id/revise      → {instruction}: LLM sửa EDL theo lời, render lại, không phân tích lại
 //   DELETE /api/edits/:id             → xoá hẳn thư mục edits/<id>
@@ -192,7 +192,7 @@ export async function handleEditRoute(req, res, p, { send, readBody, serveFile, 
         const job = await createEdit({
           id, video: files.video.path, sourceName: files.video.filename, style: fields.style, music,
           musicName: files.music?.filename || (fields.musicStyle && fields.musicStyle !== 'none' ? `nhạc tổng hợp ${fields.musicStyle}` : null),
-          content: fields.content, names: fields.names, draft: fields.draft === '1' || fields.draft === 'true',
+          content: fields.content, names: fields.names, draft: fields.draft === '1' || fields.draft === 'true', target: fields.target,
         });
         runEditJob(job.id).catch((e) => console.error('[edit]', job.id, e.message));
         send(res, 202, editView(job.id));
@@ -213,7 +213,7 @@ export async function handleEditRoute(req, res, p, { send, readBody, serveFile, 
       let music = null; let musicName = null;
       if (body.music && MUSIC_STYLES.includes(body.music)) { fs.mkdirSync(editDir(id), { recursive: true }); music = synthMusicFile(id, body.music); musicName = `nhạc tổng hợp ${body.music}`; }
       else if (body.music && body.music !== 'none') music = body.music;
-      const job = await createEdit({ id, video: body.path, style: body.style, music, musicName, content: body.content ?? body.notes, names: body.names, draft: !!body.draft, llm: body.llm });
+      const job = await createEdit({ id, video: body.path, style: body.style, music, musicName, content: body.content ?? body.notes, names: body.names, draft: !!body.draft, llm: body.llm, target: body.target });
       runEditJob(job.id).catch((e) => console.error('[edit]', job.id, e.message));
       send(res, 202, editView(job.id));
     } catch (e) {
