@@ -52,6 +52,8 @@ npm install      # tự chép three/gsap và 25 họ font tiếng Việt
 npm start        # mở http://127.0.0.1:4400
 ```
 
+`npm start` kiểm bản mới trên GitHub trước và hỏi có cập nhật không (`git pull`, tự `npm install` nếu thư viện đổi). Giao diện cũng hiện thông báo khi có bản mới. Bỏ qua: `LUMREELS_SKIP_UPDATE=1`; tự đồng ý: `LUMREELS_AUTO_UPDATE=1`.
+
 Chọn mẫu → gõ nội dung → chọn thời lượng, nhạc, giọng → **Tạo video**.
 
 <p align="center"><img src="docs/img/ui-luoi-mau.png" alt="Giao diện LumReels: lưới mẫu bên trái, nội dung, thời lượng và âm thanh bên phải" width="88%"></p>
