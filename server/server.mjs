@@ -142,7 +142,7 @@ function templateList() {
 }
 
 /** Poster SVG cho mẫu chưa có video demo: nền gradient theo id, tên phong cách, nhóm. */
-const CAT_LABEL = { faceless: 'Faceless', ads: 'Quảng cáo', 'multi-style': 'Đa phong cách' };
+const CAT_LABEL = { faceless: 'Faceless', ads: 'Quảng cáo', 'multi-style': 'Đa phong cách', 'viet-nam': 'Việt Nam hoá' };
 function posterSvg(t) {
   const n = Number(t.id) || 0;
   const h1 = (n * 47) % 360, h2 = (h1 + 40 + (n % 5) * 12) % 360;

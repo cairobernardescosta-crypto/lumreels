@@ -62,8 +62,8 @@ const server = new McpServer({ name: 'lumreels', version: '0.2.0' });
 
 server.registerTool('list_templates', {
   title: 'Danh sách mẫu video',
-  description: 'Liệt kê mẫu video dọc 9:16 (id, tên, nhóm, mô tả ngắn, độ khó 1–5, kỹ thuật). Lọc theo nhóm (faceless|ads|multi-style) hoặc từ khoá.',
-  inputSchema: { category: z.enum(['faceless', 'ads', 'multi-style']).optional(), query: z.string().max(100).optional() },
+  description: 'Liệt kê mẫu video dọc 9:16 (id, tên, nhóm, mô tả ngắn, độ khó 1–5, kỹ thuật). Lọc theo nhóm (faceless|ads|multi-style|viet-nam) hoặc từ khoá.',
+  inputSchema: { category: z.enum(['faceless', 'ads', 'multi-style', 'viet-nam']).optional(), query: z.string().max(100).optional() },
 }, async ({ category, query }) => {
   const q = (query || '').toLowerCase();
   const list = loadCatalog()
