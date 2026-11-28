@@ -52,7 +52,7 @@ h2 { font: 700 26px/1.2 var(--cond); text-transform: uppercase; letter-spacing: 
 .tpl.off .play { opacity: 1; }
 .empty-grid { color: var(--ink-2); padding: 32px; text-align: center; background: var(--panel); border-radius: var(--r); grid-column: 1 / -1; }
 
-.sticky { position: sticky; top: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+.sticky { position: sticky; top: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .picked { display: flex; gap: 12px; align-items: center; background: var(--panel-2); border-radius: 12px; padding: 10px; margin-bottom: 16px; min-height: 64px; }
 .picked.empty { color: var(--ink-3); font-size: 15px; padding: 14px; }
 .picked img { width: 44px; height: 78px; object-fit: cover; border-radius: 6px; flex: none; }
@@ -145,7 +145,7 @@ dialog a { color: var(--accent); }
   .layout { grid-template-columns: 1fr; grid-template-areas: "pick" "compose" "jobs"; padding: 12px 16px 120px; }
   .top { padding: 16px 16px 4px; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
-  .sticky { position: static; }
+  .sticky { position: static; max-height: none; overflow: visible; }
   .go { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: auto; z-index: 5; }
   .job { grid-template-columns: 110px minmax(0, 1fr); gap: 12px; }
 }

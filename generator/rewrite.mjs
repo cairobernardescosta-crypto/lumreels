@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import Anthropic from '@anthropic-ai/sdk';
 import { config, costOf } from './config.mjs';
-import { findClaude } from './claude.mjs';
+import { findClaude, spawnClaude } from './claude.mjs';
 import { loadCatalog, guidancePath, hasGuidance, parseDuration, fmtDuration } from './jobs.mjs';
 
 export const REWRITE_MAX_CHARS = 4000;
@@ -116,7 +116,7 @@ function viaClaude(prompt) {
   // Thư mục trống riêng: không đọc CLAUDE.md / cấu hình dự án nào.
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'lumreels-rewrite-'));
   return new Promise((resolve, reject) => {
-    const p = spawn(bin, args, { cwd, windowsHide: true, env: (({ ANTHROPIC_API_KEY, ...e }) => e)(process.env) });
+    const p = spawnClaude(args, { cwd, windowsHide: true, env: (({ ANTHROPIC_API_KEY, ...e }) => e)(process.env) });
     let out = ''; let err = '';
     const timer = setTimeout(() => { p.kill(); reject(new Error(`Claude Code quá ${REWRITE_TIMEOUT_MS / 1000}s, đã dừng`)); }, REWRITE_TIMEOUT_MS);
     p.stdout.on('data', (d) => { out += d; });

@@ -8,11 +8,49 @@ import { spawn, spawnSync } from 'node:child_process';
 export function findClaude() {
   if (process.env.CLAUDE_BIN && fs.existsSync(process.env.CLAUDE_BIN)) return process.env.CLAUDE_BIN;
   const which = spawnSync(process.platform === 'win32' ? 'where.exe' : 'which', ['claude'], { encoding: 'utf8' });
-  const hit = (which.stdout || '').split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+  const hits = (which.stdout || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  // Windows: `where claude` liệt kê cả shim bash không đuôi của npm (spawn ra ENOENT) → ưu tiên .exe, rồi .cmd
+  const hit = hits.find((h) => /\.exe$/i.test(h)) || hits.find((h) => /\.cmd$/i.test(h)) || hits[0];
   if (hit) return hit;
   const home = os.homedir();
   const cands = [path.join(home, '.local', 'bin', 'claude.exe'), path.join(home, '.local', 'bin', 'claude')];
   return cands.find((c) => fs.existsSync(c)) || null;
+}
+
+/**
+ * Lệnh thật để chạy Claude Code: { cmd, pre }. Trên Windows, Node không spawn được shim .cmd / shim không đuôi
+ * của npm nếu không qua shell (ENOENT / EINVAL), mà qua shell thì phải tự quote tham số. Nên đọc shim lấy đích thật:
+ * cli.js → chạy bằng chính node đang chạy LumReels; .exe → chạy thẳng.
+ */
+export function claudeCommand() {
+  const bin = findClaude();
+  if (!bin) return null;
+  if (process.platform !== 'win32' || /\.exe$/i.test(bin)) return { cmd: bin, pre: [] };
+  const dir = path.dirname(bin);
+  const asCmd = (t) => (/\.exe$/i.test(t) ? { cmd: t, pre: [] } : { cmd: process.execPath, pre: [t] });
+  const base = bin.replace(/\.(cmd|ps1)$/i, '');
+  for (const shim of [base + '.cmd', base + '.ps1', base]) {
+    let txt = '';
+    try { txt = fs.readFileSync(shim, 'utf8'); } catch { continue; }
+    // npm cmd-shim: "%dp0%\node_modules\...\cli.js" | ps1/sh: "$basedir/node_modules/.../cli.js"
+    const m = txt.match(/(?:%~?dp0%?|\$basedir)[\\/]([^"'\r\n%]+?\.(?:c?js|mjs|exe))/i);
+    if (m) {
+      const t = path.join(dir, ...m[1].split(/[\\/]/));
+      if (fs.existsSync(t)) return asCmd(t);
+    }
+  }
+  for (const rel of [['node_modules', '@anthropic-ai', 'claude-code', 'cli.js'], ['node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe']]) {
+    const t = path.join(dir, ...rel);
+    if (fs.existsSync(t)) return asCmd(t);
+  }
+  return { cmd: bin, pre: [] };
+}
+
+/** spawn Claude Code với tham số đã cho (qua claudeCommand). */
+export function spawnClaude(args, opts) {
+  const c = claudeCommand();
+  if (!c) throw new Error('Không tìm thấy lệnh claude (cài Claude Code hoặc đặt CLAUDE_BIN)');
+  return spawn(c.cmd, [...c.pre, ...args], opts);
 }
 
 export const ALLOWED_TOOLS = [
@@ -43,7 +81,7 @@ export function runClaude(cwd, prompt, log = console.log, { timeoutMs = 25 * 60 
   if (!bin) return Promise.resolve({ ok: false, error: 'Không tìm thấy lệnh claude (đặt CLAUDE_BIN hoặc thêm vào PATH)' });
   return new Promise((resolve) => {
     log(`claude: ${bin} (cwd ${cwd})`);
-    const p = spawn(bin, claudeArgs(), { cwd, windowsHide: true, env: (({ ANTHROPIC_API_KEY, ...e }) => e)(process.env) });
+    const p = spawnClaude(claudeArgs(), { cwd, windowsHide: true, env: (({ ANTHROPIC_API_KEY, ...e }) => e)(process.env) });
     const raw = fs.createWriteStream(path.join(cwd, 'claude.stream.jsonl'));
     let buf = '';
     let result = null;

@@ -84,11 +84,11 @@ async function viaApi(prompt) {
   return (msg.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
 }
 async function viaClaude(prompt) {
-  const { findClaude } = await import('./claude.mjs');
+  const { spawnClaude } = await import('./claude.mjs');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'lumreels-voice-'));
   const args = ['-p', '--output-format', 'json', '--permission-mode', 'default', '--tools', '', '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--max-turns', '2'];
   return new Promise((resolve, reject) => {
-    const p = spawn(findClaude(), args, { cwd, windowsHide: true, env: { ...process.env } });
+    const p = spawnClaude(args, { cwd, windowsHide: true, env: (({ ANTHROPIC_API_KEY, ...e }) => e)(process.env) });
     let out = '';
     const timer = setTimeout(() => { p.kill(); reject(new Error('Claude Code quá giờ khi viết lời đọc')); }, AI_TIMEOUT_MS);
     p.stdout.on('data', (d) => { out += d; });
