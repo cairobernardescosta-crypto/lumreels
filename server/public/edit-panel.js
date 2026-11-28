@@ -1,0 +1,244 @@
+// Tab "Edit video của bạn": tải video tự quay lên, chọn kiểu edit, dựng, xem tiến độ, sửa bằng lời.
+// API: GET /api/edit-options, GET/POST /api/edits, GET /api/edits/:id, POST /api/edits/:id/revise (edit/http.mjs)
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtMB = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB');
+  const ST_LABEL = { queued: 'Đang chờ', running: 'Đang dựng', done: 'Xong', error: 'Lỗi' };
+
+  const state = { opts: null, style: null, video: null, music: null, current: null, timer: null, uploading: false };
+
+  // ---- tab ------------------------------------------------------------------------------------------------------
+  const tabs = document.querySelectorAll('.tab');
+  function show(which) {
+    tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === which)));
+    $('main.layout').hidden = which !== 'tpl';
+    $('#editTab').hidden = which !== 'edit';
+    try { localStorage.setItem('lumreels.tab', which); } catch { /* bỏ qua */ }
+    if (which === 'edit' && !state.opts) init();
+  }
+  tabs.forEach((t) => t.addEventListener('click', () => show(t.dataset.tab)));
+  document.addEventListener('keydown', (e) => {
+    if (!e.target.closest?.('.tabs') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const list = [...tabs]; const i = list.indexOf(document.activeElement);
+    const n = list[(i + (e.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length]; n.focus(); n.click();
+  });
+
+  // ---- form ------------------------------------------------------------------------------------------------------
+  async function init() {
+    try {
+      state.opts = await fetch('/api/edit-options').then((r) => r.json());
+    } catch { $('#edSetup').hidden = false; $('#edSetupText').textContent = 'Không gọi được server.'; return; }
+    const o = state.opts;
+    if (!o.ready) { $('#edSetup').hidden = false; $('#edSetupText').innerHTML = `${esc(o.note)}`; $('#edSetupCmd').textContent = o.setup; }
+    state.style = o.styles[0]?.id || null;
+    $('#edStyles').innerHTML = o.styles.map((s, i) => `<button type="button" class="sty" role="radio" aria-checked="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-id="${esc(s.id)}"><span class="n">${esc(s.name)}</span><span class="d">${esc(s.summary)}</span></button>`).join('');
+    $('#edMusic').innerHTML = '<option value="none">Không nhạc</option>'
+      + o.music.map((m) => `<option value="${esc(m.id)}">Nhạc tổng hợp: ${esc(m.id)} — ${esc(m.desc)}</option>`).join('')
+      + '<option value="file">Tải file nhạc của tôi…</option>';
+    refreshGo();
+    loadList();
+  }
+  // radiogroup: bấm hoặc mũi tên chọn kiểu; chỉ nút đang chọn nằm trong thứ tự Tab (roving tabindex)
+  function pickStyle(b, focus) {
+    state.style = b.dataset.id;
+    document.querySelectorAll('#edStyles .sty').forEach((x) => { x.setAttribute('aria-checked', String(x === b)); x.tabIndex = x === b ? 0 : -1; });
+    if (focus) b.focus();
+  }
+  $('#edStyles').addEventListener('click', (e) => { const b = e.target.closest('.sty'); if (b) pickStyle(b); });
+  $('#edStyles').addEventListener('keydown', (e) => {
+    const list = [...document.querySelectorAll('#edStyles .sty')];
+    const i = list.indexOf(document.activeElement);
+    if (i < 0) return;
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (step) { e.preventDefault(); pickStyle(list[(i + step + list.length) % list.length], true); }
+    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); pickStyle(e.key === 'Home' ? list[0] : list[list.length - 1], true); }
+  });
+  // nhạc: chọn "Tải file…" mà huỷ hộp chọn file → trả select về lựa chọn trước
+  let musicPrev = 'none';
+  $('#edMusic').addEventListener('focus', () => { musicPrev = $('#edMusic').value; });
+  $('#edMusic').addEventListener('change', () => {
+    const v = $('#edMusic').value;
+    if (v === 'file') {
+      const inp = $('#edMusicFile');
+      const onFocusBack = () => setTimeout(() => { if (!inp.files.length && !state.music) $('#edMusic').value = musicPrev; }, 400);
+      window.addEventListener('focus', onFocusBack, { once: true });
+      inp.addEventListener('cancel', () => { if (!state.music) $('#edMusic').value = musicPrev; }, { once: true });
+      inp.click();
+    } else { state.music = null; $('#edMusicName').textContent = ''; musicPrev = v; }
+  });
+  $('#edMusicFile').addEventListener('change', (e) => {
+    state.music = e.target.files[0] || null;
+    if (!state.music) $('#edMusic').value = musicPrev;
+    $('#edMusicName').textContent = state.music ? `${state.music.name} · ${fmtMB(state.music.size)}` : '';
+  });
+
+  const drop = $('#edDrop');
+  const pickVideo = (f) => {
+    if (!f) return;
+    if (!/^video\//.test(f.type) && !/\.(mp4|mov|m4v|mkv|webm|avi|3gp)$/i.test(f.name)) { setErr('File này không phải video (mp4, mov, mkv, webm…).'); return; }
+    if (state.opts && f.size > state.opts.maxUploadBytes) { setErr(`Video ${fmtMB(f.size)} quá lớn (tối đa 2 GB).`); return; }
+    state.video = f; setErr('');
+    drop.classList.add('has');
+    $('.big', drop).textContent = f.name;
+    $('.small', drop).textContent = `${fmtMB(f.size)} · bấm để đổi file`;
+    refreshGo();
+  };
+  drop.addEventListener('click', () => $('#edVideo').click());
+  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#edVideo').click(); } });
+  $('#edVideo').addEventListener('change', (e) => pickVideo(e.target.files[0]));
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => pickVideo(e.dataTransfer.files[0]));
+
+  const setErr = (t) => { $('#edErr').textContent = t; };
+  function refreshGo() { $('#edGo').disabled = !(state.opts?.ready && state.video && state.style) || state.uploading; }
+
+  $('#edGo').addEventListener('click', () => {
+    if ($('#edMusic').value === 'file' && !state.music) { setErr('Chọn file nhạc, hoặc đổi sang "Không nhạc".'); return; }
+    const fd = new FormData();
+    fd.append('style', state.style);
+    fd.append('content', $('#edNotes').value.trim());
+    fd.append('names', $('#edNames').value.trim());
+    fd.append('draft', $('#edDraft').checked ? '1' : '0');
+    const mv = $('#edMusic').value;
+    if (mv !== 'file') fd.append('musicStyle', mv);
+    if (mv === 'file' && state.music) fd.append('music', state.music, state.music.name);
+    fd.append('video', state.video, state.video.name); // file sau cùng: trường chữ tới server trước
+    state.uploading = true; refreshGo(); setErr('');
+    const goLabel = $('#edGo span');
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/edits');
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) goLabel.textContent = `Đang tải lên ${Math.round((e.loaded / e.total) * 100)}%`; };
+    xhr.onload = () => {
+      state.uploading = false; goLabel.textContent = 'Dựng'; refreshGo();
+      let j = {}; try { j = JSON.parse(xhr.responseText); } catch { /* bỏ qua */ }
+      if (xhr.status !== 202) { setErr(j.error || `Lỗi ${xhr.status}`); return; }
+      select(j.id, j); loadList();
+    };
+    xhr.onerror = () => { state.uploading = false; goLabel.textContent = 'Dựng'; refreshGo(); setErr('Tải lên bị ngắt. Kiểm tra server rồi thử lại.'); };
+    xhr.send(fd);
+  });
+
+  // ---- bản đang xem ------------------------------------------------------------------------------------------------
+  async function loadList() {
+    let list = [];
+    try { list = await fetch('/api/edits').then((r) => r.json()); } catch { return; }
+    $('#edList').innerHTML = list.length ? list.map((v) => `<button type="button" class="ed-item${v.id === state.current ? ' sel' : ''}" data-id="${esc(v.id)}">
+      <span><span class="t">${esc(v.sourceName || v.id)}</span><br><span class="s">${esc(v.styleName || v.style)} · ${esc(v.id)}</span></span>
+      <span class="st ${v.status === 'done' ? 'done' : v.status === 'error' ? 'error' : 'run'}">${esc(ST_LABEL[v.status] || v.status)}</span></button>`).join('')
+      : '<div class="hint">Chưa có bản nào.</div>';
+    if (!state.current && list[0]) select(list[0].id, list[0]);
+  }
+  $('#edList').addEventListener('click', (e) => { const b = e.target.closest('.ed-item'); if (b) select(b.dataset.id); });
+
+  function select(id, view) {
+    state.current = id;
+    document.querySelectorAll('.ed-item').forEach((b) => b.classList.toggle('sel', b.dataset.id === id));
+    if (view) render(view);
+    poll();
+  }
+  async function poll() {
+    clearTimeout(state.timer);
+    const id = state.current; if (!id) return;
+    let v;
+    try { v = await fetch(`/api/edits/${encodeURIComponent(id)}`).then((r) => r.json()); } catch { state.timer = setTimeout(poll, 3000); return; }
+    if (id !== state.current) return;
+    render(v);
+    if (['queued', 'running'].includes(v.status)) state.timer = setTimeout(poll, 1500);
+    else loadList();
+  }
+
+  let lastOut = null;
+  function render(v) {
+    $('#edEmpty').hidden = true; $('#edView').hidden = false;
+    const busy = ['queued', 'running'].includes(v.status);
+    $('#edTitle').textContent = v.sourceName || v.id;
+    $('#edId').textContent = `${v.styleName || v.style} · ${v.id}`;
+    const st = $('#edStatus');
+    st.className = 'st ' + (v.status === 'done' ? 'done' : v.status === 'error' ? 'error' : 'run');
+    st.textContent = busy ? (v.status === 'queued' ? 'Đang chờ lượt' : v.action === 'revise' ? 'Đang sửa' : 'Đang dựng') : (ST_LABEL[v.status] || v.status);
+    // bước
+    const steps = v.steps || [];
+    const from = v.action === 'revise' ? 2 : 0;
+    $('#edSteps').innerHTML = steps.map((s, i) => {
+      let cls = '';
+      if (i < from && v.action === 'revise') cls = 'done';
+      else if (v.status === 'done') cls = 'done';
+      else if (busy && i < v.stepIndex) cls = 'done';
+      else if (busy && i === v.stepIndex) cls = 'now';
+      return `<li class="${cls}"><span>${esc(s)}</span><span class="pc">${cls === 'now' ? `${v.pct || 0}%` : ''}</span></li>`;
+    }).join('');
+    const doneSteps = v.status === 'done' ? steps.length : Math.max(0, v.stepIndex) + (v.pct || 0) / 100;
+    $('#edBar').style.width = `${Math.min(100, (doneSteps / Math.max(1, steps.length)) * 100)}%`;
+    $('#edBarWrap').hidden = !busy;
+    $('#edNote').textContent = busy ? (v.note || '') : '';
+    // lỗi
+    $('#edViewErr').textContent = v.status === 'error' ? (v.error || 'Lỗi') : v.reviseError ? `Sửa chưa được: ${v.reviseError}` : '';
+    // video
+    const media = $('#edMedia');
+    if (v.links?.out && v.links.out !== lastOut) {
+      lastOut = v.links.out;
+      media.innerHTML = `<video controls playsinline preload="metadata" src="${esc(v.links.out)}"></video>`;
+    } else if (!v.links?.out) {
+      lastOut = null;
+      media.innerHTML = v.links?.preview ? `<img src="${esc(v.links.preview)}" alt="Lưới khung xem trước">` : '<span>Video sẽ hiện ở đây khi dựng xong</span>';
+    }
+    $('#edLinks').innerHTML = [
+      v.links?.out ? `<a href="${esc(v.links.out)}" download>Tải MP4</a>` : '',
+      v.links?.previewFinal ? `<a href="${esc(v.links.previewFinal)}" target="_blank" rel="noopener">Lưới khung bản ra</a>` : '',
+      v.links?.edl ? `<a href="${esc(v.links.edl)}" target="_blank" rel="noopener">EDL</a>` : '',
+    ].join('');
+    // chữ LLM sửa
+    const fx = v.fixes || [];
+    $('#edFixes').hidden = !fx.length;
+    $('#edFixList').innerHTML = fx.map((f) => `<li><s>${esc(f.heard)}</s> → <b>${f.text ? esc(f.text) : '(ẩn khỏi phụ đề)'}</b></li>`).join('');
+    // kiểm
+    const c = v.checks || {};
+    const bits = [];
+    if (c.edl) bits.push(`${c.edl.outSeconds ?? ''} s · bỏ ${c.edl.removedSeconds} s · ${c.edl.zooms} zoom`);
+    if (c.overcut) bits.push(c.overcut.lost?.length || c.overcut.chopped?.length ? `<span class="bad">lẹm chữ: ${esc(c.overcut.verdict)}</span>` : '<span class="ok">không lẹm chữ</span>');
+    if (c.loudness) bits.push(`${c.loudness.lufs} LUFS`);
+    if (c.qc?.fails?.length) bits.push(`qc: ${esc(c.qc.fails.join('; '))}`);
+    $('#edChecks').innerHTML = bits.join(' · ');
+    // sửa bằng lời
+    $('#edReviseBtn').disabled = busy || v.status !== 'done';
+    $('#edDelete').disabled = busy;
+    $('#edRevise').hidden = !(v.links?.out || v.status === 'done');
+    const revs = v.revisions || [];
+    $('#edHist').hidden = !revs.length;
+    $('#edHistList').innerHTML = revs.map((r) => `<li>"${esc(r.instruction)}"${r.notes ? ` — ${esc(r.notes)}` : ''}</li>`).join('');
+    $('#edLog').textContent = (v.log || []).join('\n');
+  }
+
+  async function revise(text) {
+    if (!state.current || !text) return;
+    $('#edReviseBtn').disabled = true;
+    try {
+      const r = await fetch(`/api/edits/${encodeURIComponent(state.current)}/revise`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: text }) });
+      const j = await r.json();
+      if (!r.ok) { $('#edViewErr').textContent = j.error || `Lỗi ${r.status}`; $('#edReviseBtn').disabled = false; return; }
+      $('#edReviseText').value = '';
+      render(j); poll();
+    } catch { $('#edViewErr').textContent = 'Không gửi được lời sửa.'; $('#edReviseBtn').disabled = false; }
+  }
+  $('#edDelete').addEventListener('click', async () => {
+    const id = state.current; if (!id) return;
+    if (!confirm('Xoá hẳn bản dựng này (video ra, EDL, file đã tải lên)? Không lấy lại được.')) return;
+    const r = await fetch(`/api/edits/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { $('#edViewErr').textContent = j.error || `Lỗi ${r.status}`; return; }
+    clearTimeout(state.timer);
+    state.current = null; lastOut = null;
+    $('#edView').hidden = true; $('#edEmpty').hidden = false;
+    loadList();
+  });
+  $('#edReviseForm').addEventListener('submit', (e) => { e.preventDefault(); revise($('#edReviseText').value.trim()); });
+  $('#edPresets').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) $('#edReviseText').value = b.textContent; $('#edReviseText').focus(); });
+
+  // mở lại tab đã chọn lần trước
+  let saved = 'tpl';
+  try { saved = localStorage.getItem('lumreels.tab') || 'tpl'; } catch { /* bỏ qua */ }
+  if (location.hash === '#edit') saved = 'edit';
+  show(saved);
+})();

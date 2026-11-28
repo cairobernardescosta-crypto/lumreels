@@ -1,0 +1,468 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "style": {
+      "type": "string",
+      "minLength": 1,
+      "description": "id thẻ kiểu edit (edit-styles/<id>.md)"
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0
+        },
+        "startTime": {
+          "type": "number",
+          "description": "start_time của nguồn, đã trừ khi làm proxy"
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "avg_frame_rate"
+        },
+        "vfr": {
+          "type": "boolean"
+        },
+        "rotation": {
+          "type": "number",
+          "description": "độ xoay trong metadata, đã áp vào proxy"
+        },
+        "width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "chiều ngang khi hiển thị (sau xoay)"
+        },
+        "height": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "codec": {
+          "type": "string"
+        },
+        "hdr": {
+          "type": "boolean"
+        },
+        "hasAudio": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file",
+        "sha256",
+        "size",
+        "duration",
+        "startTime",
+        "fps",
+        "vfr",
+        "rotation",
+        "width",
+        "height",
+        "codec",
+        "hdr",
+        "hasAudio"
+      ],
+      "additionalProperties": false
+    },
+    "proxy": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "height": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fps": {
+          "type": "number",
+          "const": 30
+        },
+        "audioRate": {
+          "type": "number",
+          "const": 48000
+        }
+      },
+      "required": [
+        "file",
+        "width",
+        "height",
+        "fps",
+        "audioRate"
+      ],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "const": 1080
+        },
+        "height": {
+          "type": "number",
+          "const": 1920
+        },
+        "fps": {
+          "type": "number",
+          "const": 30
+        },
+        "audioRate": {
+          "type": "number",
+          "const": 48000
+        },
+        "lufs": {
+          "type": "number",
+          "minimum": -30,
+          "maximum": -8
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "audioRate",
+        "lufs"
+      ],
+      "additionalProperties": false
+    },
+    "keep": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "additionalProperties": false
+      },
+      "description": "đoạn nguồn được giữ, theo thứ tự, không chồng nhau"
+    },
+    "removed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "pause",
+              "filler",
+              "retake",
+              "false-start",
+              "aside",
+              "edge",
+              "by-hand"
+            ]
+          },
+          "words": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "description": "đoạn bị bỏ, để người xem lại và đặt lại"
+    },
+    "reframe": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "face",
+            "center",
+            "fill",
+            "none"
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "zooms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "number",
+            "minimum": 0,
+            "description": "giây nguồn lúc zoom chạm"
+          },
+          "dur": {
+            "type": "number",
+            "minimum": 0.2,
+            "maximum": 8
+          },
+          "scale": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1.6
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "punch",
+              "push"
+            ]
+          },
+          "word": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "at",
+          "dur",
+          "scale",
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "captions": {
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": "string"
+        },
+        "renderer": {
+          "type": "string",
+          "enum": [
+            "hyperframes",
+            "pil"
+          ]
+        },
+        "maxWords": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "position": {
+          "type": "string",
+          "enum": [
+            "lower",
+            "middle"
+          ]
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "i": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "w": {
+                "type": "string",
+                "minLength": 1
+              },
+              "start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "end": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "i",
+              "w",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "highlights": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "description": "chỉ số i của chữ nhấn"
+        }
+      },
+      "required": [
+        "style",
+        "renderer",
+        "maxWords",
+        "position",
+        "words",
+        "highlights"
+      ],
+      "additionalProperties": false
+    },
+    "sfx": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "number",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "gainDb": {
+            "type": "number",
+            "minimum": -30,
+            "maximum": 6
+          }
+        },
+        "required": [
+          "at",
+          "name",
+          "gainDb"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "music": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "gainDb": {
+              "type": "number",
+              "minimum": -40,
+              "maximum": 0
+            },
+            "duckDb": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 30
+            },
+            "fadeOut": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10
+            }
+          },
+          "required": [
+            "file",
+            "gainDb",
+            "duckDb",
+            "fadeOut"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "audio": {
+      "type": "object",
+      "properties": {
+        "crossfadeMs": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 80
+        },
+        "keepSourceAudio": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "crossfadeMs",
+        "keepSourceAudio"
+      ],
+      "additionalProperties": false
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "id",
+    "createdAt",
+    "style",
+    "source",
+    "proxy",
+    "output",
+    "keep",
+    "removed",
+    "reframe",
+    "zooms",
+    "captions",
+    "sfx",
+    "music",
+    "audio"
+  ],
+  "additionalProperties": false,
+  "$id": "https://reels.lumtek.net/schema/edl-v1.json",
+  "title": "LumReels Edit EDL v1",
+  "description": "Bản dựng từ 1 video nguồn. Mọi mốc thời gian là giây của nguồn (đã trừ start_time)."
+}
