@@ -18,6 +18,7 @@ import { rewriteScript } from '../generator/rewrite.mjs';
 import { reAudio, listVersions, saveAudioSpec } from '../generator/audio-job.mjs';
 import { MUSIC_STYLES } from '../engine/audio/music.mjs';
 import { audioOptions } from '../engine/audio/prefs.mjs';
+import { createEdit, editView, editStyles, editReady, readEditJob, ID_RE as EDIT_ID_RE } from '../edit/jobs.mjs';
 
 const audioSchema = z.object({
   music: z.string().optional().describe(`auto | none | ${MUSIC_STYLES.join(' | ')}`),
@@ -243,6 +244,86 @@ server.registerTool('list_jobs', {
   description: 'Các job gần nhất (mới trước).',
   inputSchema: { limit: z.number().int().min(1).max(100).default(20) },
 }, async ({ limit }) => ({ content: [json(listJobs().slice(0, limit).map(jobSummary))] }));
+
+// ---- Edit video của bạn (edit/) -----------------------------------------------------------------------------------
+const editSummary = (id) => {
+  const v = editView(id, { withLog: true });
+  if (!v) return null;
+  return {
+    editId: v.id, status: v.status, action: v.action, step: v.step, pct: v.pct, stepIndex: v.stepIndex, steps: v.steps, error: v.error || null, reviseError: v.reviseError || null,
+    style: v.style, source: v.source, music: v.music, names: v.names, draft: v.draft,
+    files: v.files, fixes: v.fixes, revisions: v.revisions, checks: v.checks, timings: v.timings, log: (v.log || []).slice(-15),
+  };
+};
+server.registerTool('edit_video', {
+  title: 'Dựng lại video tự quay (Edit video)',
+  description: [
+    'Dựng lại 1 video người dùng TỰ QUAY (nói trước máy, tiếng Việt) theo 1 kiểu edit: cắt ngập ngừng/nói lại (LLM), phụ đề tiếng Việt, zoom, reframe 9:16, nhạc tự hạ khi nói, sfx, −14 LUFS → MP4 1080×1920.',
+    'Chạy ở tiến trình nền (vài phút: video 35 giây ≈ 3–4 phút trên RTX 3070 Ti). Trả editId ngay; gọi get_edit để xem tiến độ và đường dẫn MP4.',
+    'Cần cài 1 lần: node edit/setup.mjs. style: ' + (() => { try { return editStyles().map((x) => `${x.id} (${x.name})`).join(', '); } catch { return 'sach-gon, phu-de-nay-mau'; } })() + '.',
+  ].join(' '),
+  inputSchema: {
+    path: z.string().min(1).describe('đường dẫn file video trên máy (mp4/mov/…)'),
+    style: z.string().default('sach-gon'),
+    music: z.string().optional().describe('đường dẫn file nhạc, hoặc tên nhạc tổng hợp: ' + MUSIC_STYLES.join(' | ') + ', hoặc none'),
+    notes: z.string().max(2000).optional().describe('lời dặn thêm cho người dựng (vd "bỏ câu chào đầu")'),
+    names: z.array(z.string()).max(40).optional().describe('tên riêng/thuật ngữ viết đúng, để LLM sửa chữ máy nghe sai (vd ["Lumfin"])'),
+    draft: z.boolean().optional().describe('true: phụ đề nháp PIL (nhanh hơn ~1 phút)'),
+  },
+}, async ({ path: video, style, music, notes, names, draft }) => {
+  try {
+    const ready = editReady();
+    if (!ready.ready) return fail(ready.note);
+    let musicFile = null;
+    if (music && music !== 'none') {
+      if (MUSIC_STYLES.includes(music)) {
+        const { writeMusic } = await import('../engine/audio/music.mjs');
+        const f = path.join(ROOT, 'engine', 'audio', 'samples', `music-${music}-60s.wav`);
+        if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); writeMusic(music, f, 60, 1); }
+        musicFile = f;
+      } else musicFile = music;
+    }
+    const job = await createEdit({ video, style, music: musicFile, content: notes, names, draft });
+    const p = spawn(process.execPath, [path.join(ROOT, 'cli.mjs'), 'edit-run', job.id], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
+    p.unref();
+    return { content: [json({ ...editSummary(job.id), note: 'Đang dựng ở tiến trình nền. Gọi get_edit sau 1–2 phút.' })] };
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('revise_edit', {
+  title: 'Sửa bản edit bằng lời',
+  description: 'Sửa 1 bản Edit video đã dựng xong bằng lời ("bỏ 3 giây đầu", "bỏ đoạn 12s", "zoom ít lại", "nhạc nhỏ lại"): LLM sửa EDL rồi render lại, KHÔNG phân tích lại. Bản cũ giữ ở versions/out-<n>.mp4. Chạy nền; gọi get_edit để xem.',
+  inputSchema: { editId: z.string().regex(EDIT_ID_RE), instruction: z.string().min(1).max(1000) },
+}, async ({ editId, instruction }) => {
+  try {
+    const job = readEditJob(editId);
+    if (!job) return fail('Không thấy edit ' + editId);
+    if (['queued', 'running'].includes(job.status)) return fail('Edit này đang chạy, chờ xong rồi sửa (get_edit).');
+    if (!fs.existsSync(path.join(ROOT, 'edits', editId, 'state.json'))) return fail('Edit này chưa dựng xong lần đầu.');
+    // lời sửa qua file, không qua argv (lời bắt đầu bằng '--' sẽ bị hiểu thành cờ)
+    const reqFile = path.join(ROOT, 'edits', editId, 'revise-request.txt');
+    fs.writeFileSync(reqFile, instruction);
+    const p = spawn(process.execPath, [path.join(ROOT, 'cli.mjs'), 'edit-revise', editId, '--file', reqFile], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
+    p.unref();
+    await new Promise((r) => setTimeout(r, 1500));
+    return { content: [json({ ...editSummary(editId), note: 'Đang sửa + render lại ở tiến trình nền. Gọi get_edit sau 1–2 phút.' })] };
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('get_edit', {
+  title: 'Trạng thái Edit video',
+  description: 'Trạng thái, bước đang chạy, đường dẫn MP4/EDL, chữ LLM đã sửa (để người xem lại), các lần sửa, kết quả kiểm và log cuối của 1 bản Edit video. Không truyền editId → danh sách gần nhất + kiểu edit có sẵn.',
+  inputSchema: { editId: z.string().regex(EDIT_ID_RE).optional() },
+}, async ({ editId }) => {
+  try {
+    if (!editId) {
+      const { listEdits } = await import('../edit/jobs.mjs');
+      return { content: [json({ ready: editReady(), styles: editStyles(), edits: listEdits(20).map((v) => ({ editId: v.id, status: v.status, style: v.style, source: v.sourceName, out: v.files.out, updatedAt: v.updatedAt })) })] };
+    }
+    const v = editSummary(editId);
+    return v ? { content: [json(v)] } : fail('Không thấy edit ' + editId);
+  } catch (e) { return fail(e.message); }
+});
 
 await server.connect(new StdioServerTransport());
 console.error('[lumreels mcp] sẵn sàng (stdio)');

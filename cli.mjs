@@ -8,7 +8,10 @@
 //   node cli.mjs list [--json]
 //   node cli.mjs show <jobId>
 //   node cli.mjs templates [--json]
+//   node cli.mjs edit <video> --style <id> [--music file] [--content "dặn thêm"] [--names "Lumfin, …"] [--draft] [--llm off] [--json]
+//   node cli.mjs edit-revise <editId> "<lời sửa>" [--file f]   ·   edit-show <editId>   ·   edit-run <editId>   ·   edit-rm <editId>
 import fs from 'node:fs';
+import path from 'node:path';
 import { createJob, runJob, renderJob, runDue, listJobs, readJob, readLog, jobPaths, loadCatalog, hasGuidance, exportOutput } from './generator/jobs.mjs';
 import { parseArgs, probe } from './engine/lib.mjs';
 import { rewriteScript } from './generator/rewrite.mjs';
@@ -43,7 +46,15 @@ function usage() {
   audio-options [--json]   style nhạc + giọng đọc có trên máy
   list [--json]        danh sách job
   show <jobId>         trạng thái + log + đường dẫn
-  templates [--json]   mẫu nào đã có guidance`);
+  templates [--json]   mẫu nào đã có guidance
+  edit <video> --style <id> [--music file] [--content "dặn thêm"] [--names "tên riêng, …"] [--draft] [--llm off] [--json]
+                       dựng lại video tự quay theo thẻ kiểu edit (edit-styles/<id>.md) → edits/<id>/out.mp4
+                       cắt ngập ngừng/nói lại (LLM), phụ đề tiếng Việt, zoom, reframe 9:16, nhạc tự hạ, sfx, −14 LUFS.
+                       --draft: phụ đề PIL vẽ thẳng (nhanh), mặc định phụ đề HyperFrames. Cài trước: node edit/setup.mjs
+  edit-revise <editId> "<lời>" | --file <f>   sửa bằng lời ("bỏ 3 giây đầu", "zoom ít lại") rồi render lại, không phân tích lại
+  edit-show <editId> [--json]     trạng thái, tiến độ, chữ LLM đã sửa, log
+  edit-run <editId>               chạy 1 edit đã tạo (MCP/REST dùng)
+  edit-rm <editId>                xoá hẳn 1 edit (thư mục edits/<id>)`);
 }
 
 const readContent = (c) => (fs.existsSync(c) && fs.statSync(c).isFile() ? fs.readFileSync(c, 'utf8') : c);
@@ -76,6 +87,46 @@ try {
       else if (done.error) console.log('Lỗi: ' + done.error);
     }
     process.exit(done.status === 'error' ? 1 : 0);
+  } else if (['edit', 'edit-run', 'edit-revise', 'edit-show', 'edit-rm'].includes(cmd)) {
+    const E = await import('./edit/jobs.mjs');
+    const log = opt.json ? () => {} : console.log;
+    let r;
+    if (cmd === 'edit-rm') {
+      if (!pos[0]) { usage(); process.exit(2); }
+      E.deleteEdit(pos[0]);
+      console.log('đã xoá edit ' + pos[0]);
+      process.exit(0);
+    }
+    if (cmd === 'edit-show') {
+      const v = pos[0] && E.editView(pos[0]);
+      if (!v) { console.error('không thấy edit ' + (pos[0] || '')); process.exit(1); }
+      if (opt.json) out(v);
+      else {
+        console.log(`${v.id} · ${v.status}${v.step ? ` · ${v.step} ${v.pct}%` : ''}`);
+        console.log(`MP4: ${v.files.out || '-'}`);
+        if (v.fixes.length) console.log('Chữ LLM sửa: ' + v.fixes.map((f) => `${f.heard} → ${f.text || '(ẩn)'}`).join(', '));
+        console.log((v.log || []).slice(-8).join('\n'));
+      }
+      process.exit(0);
+    }
+    if (cmd === 'edit') {
+      if (!pos[0]) { usage(); process.exit(2); }
+      const job = await E.createEdit({ video: pos[0], style: typeof opt.style === 'string' ? opt.style : 'sach-gon', music: typeof opt.music === 'string' ? opt.music : undefined,
+        content: typeof opt.content === 'string' ? readContent(opt.content) : undefined, names: typeof opt.names === 'string' ? opt.names : undefined,
+        draft: !!opt.draft, llm: opt.llm === 'off' ? 'off' : 'on' });
+      r = await E.runEditJob(job.id, { log });
+    } else if (cmd === 'edit-run') {
+      if (!pos[0]) { usage(); process.exit(2); }
+      r = await E.runEditJob(pos[0], { log });
+    } else {
+      // lời sửa: đối số, hoặc --file <đường dẫn> (MCP dùng: lời bắt đầu bằng "--" không bị hiểu nhầm thành cờ)
+      const text = typeof opt.file === 'string' ? fs.readFileSync(opt.file, 'utf8') : pos.slice(1).join(' ');
+      if (!pos[0] || !text.trim()) { usage(); process.exit(2); }
+      r = await E.reviseEditJob(pos[0], text, { log });
+    }
+    if (opt.json) out(E.editView(r.id));
+    else console.log(r.ok ? [`edit: ${r.id}`, `MP4: ${r.out}`, `EDL: ${r.edl}`, `Xem trước: ${path.join(r.dir, 'preview.jpg')}`].join('\n') : 'Lỗi: ' + r.error);
+    process.exit(r.ok ? 0 : 1);
   } else if (cmd === 'render') {
     if (!pos[0]) { usage(); process.exit(2); }
     const done = await renderJob(pos[0], { quality: opt.quality || 'looks', audio: opt.audio });

@@ -43,3 +43,10 @@ jobs/*/audio/
 _pr/
 _plans/
 _final/
+
+# LumReels Edit: môi trường + model + font dựng lúc cài (node edit/setup.mjs), dữ liệu chạy
+edit/.venv/
+edit/askeditor/models/
+edit/askeditor/.cache/
+edit/askeditor/fonts/BeVietnamPro/
+edits/
