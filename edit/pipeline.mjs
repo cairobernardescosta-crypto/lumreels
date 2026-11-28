@@ -15,7 +15,7 @@ import { run } from '../engine/lib.mjs';
 import { SFX_NAMES } from '../engine/audio/sfx.mjs';
 import { measureLoudness } from '../engine/audio/mix.mjs';
 import { ROOT, runLumedit } from './env.mjs';
-import { ingest } from './ingest.mjs';
+import { ingest, makeProxy } from './ingest.mjs';
 import {
   loadStyle, wordList, propose, compileEdl, parseNames, proposeRevision, applyOverrides, applyExtraCuts, outputCutToSource,
 } from './planner.mjs';
@@ -235,6 +235,14 @@ export async function reviseEdit(id, instruction, opts = {}) {
     backup = path.join(vdir, `edl-${n}.json`);
     fs.copyFileSync(path.join(dir, 'edl.json'), backup);
     const next = { ...state, proposal: rev.proposal, overrides: rev.overrides, extraCuts: [...(state.extraCuts || []), ...newCuts] };
+    if (!fs.existsSync(ing.proxy.file)) {
+      // proxy bị dọn sau lượt trước (jobs.cleanupEdit): dựng lại từ nguồn, cùng thông số → cùng file (x264 tất định),
+      // nên cache chữ/mặt (proxy.words.json, proxy.face.json) dùng lại, không chép lời lại
+      if (!fs.existsSync(ing.source.file)) throw new Error('không còn file nguồn ' + ing.source.file);
+      const t = Date.now();
+      await makeProxy(ing.source.file, ing.info, ing.proxy.file, { log });
+      log(`  dựng lại proxy từ nguồn: ${((Date.now() - t) / 1000).toFixed(1)} s`);
+    }
     const edl = buildEdl({ id, ing, analysis, words, style, state: next, checks, log });
     const outName = `out-r${n}.mp4`;
     next.revisions = [...(state.revisions || []), { n, instruction, notes: rev.notes, at: new Date().toISOString(), previous: state.out || 'out.mp4', out: outName }];

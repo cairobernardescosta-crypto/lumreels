@@ -130,18 +130,18 @@
       <span class="big">Kéo thả video vào đây</span>
       <span class="small">hoặc bấm để chọn · mp4, mov, mkv… tối đa 2 GB · nói trước máy, tiếng Việt</span>
     </div>
-    <input type="file" id="edVideo" accept="video/*,.mkv,.mov" hidden />
-    <label class="field">Kiểu edit</label>
-    <div class="styles" id="edStyles" role="radiogroup" aria-label="Kiểu edit"></div>
+    <label class="sr" for="edVideo">File video</label><input type="file" id="edVideo" accept="video/*,.mkv,.mov" hidden />
+    <span class="field" id="edStyleLbl">Kiểu edit</span>
+    <div class="styles" id="edStyles" role="radiogroup" aria-labelledby="edStyleLbl"></div>
     <label class="field" for="edMusic">Nhạc nền <span class="opt">(tự hạ khi bạn nói)</span></label>
     <select id="edMusic"><option value="none">Không nhạc</option></select>
-    <input type="file" id="edMusicFile" accept="audio/*" hidden />
+    <label class="sr" for="edMusicFile">File nhạc</label><input type="file" id="edMusicFile" accept="audio/*" hidden />
     <div class="ed-file" id="edMusicName"></div>
     <label class="field" for="edNames">Tên riêng, thuật ngữ <span class="opt">(để AI viết phụ đề đúng)</span></label>
     <input class="ed-in" id="edNames" type="text" maxlength="400" placeholder="Ví dụ: Lumfin, Hà Nội, ETF" autocomplete="off" />
     <label class="field" for="edNotes">Dặn thêm <span class="opt">(không bắt buộc)</span></label>
     <textarea id="edNotes" rows="3" maxlength="2000" placeholder="Ví dụ: bỏ câu chào đầu, giữ đoạn cuối kêu gọi theo dõi"></textarea>
-    <label class="ed-check"><input type="checkbox" id="edDraft" /> Bản nháp nhanh (phụ đề đơn giản, nhanh hơn ~1 phút)</label>
+    <label class="ed-check" for="edDraft"><input type="checkbox" id="edDraft" /> Bản nháp nhanh (phụ đề đơn giản, nhanh hơn ~1 phút)</label>
     <p class="err" id="edErr" role="alert"></p>
     <button id="edGo" class="go" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>
@@ -177,6 +177,7 @@
           </div>
           <div class="ed-hist" id="edHist" hidden><h4>Các lần sửa</h4><ol id="edHistList"></ol></div>
           <details class="log"><summary>Nhật ký</summary><pre id="edLog"></pre></details>
+          <div class="links ed-danger"><button type="button" id="edDelete">Xoá bản dựng này</button></div>
         </div>
       </div>
     </div>

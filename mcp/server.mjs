@@ -283,7 +283,7 @@ server.registerTool('edit_video', {
         musicFile = f;
       } else musicFile = music;
     }
-    const job = createEdit({ video, style, music: musicFile, content: notes, names, draft });
+    const job = await createEdit({ video, style, music: musicFile, content: notes, names, draft });
     const p = spawn(process.execPath, [path.join(ROOT, 'cli.mjs'), 'edit-run', job.id], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
     p.unref();
     return { content: [json({ ...editSummary(job.id), note: 'Đang dựng ở tiến trình nền. Gọi get_edit sau 1–2 phút.' })] };
@@ -300,7 +300,10 @@ server.registerTool('revise_edit', {
     if (!job) return fail('Không thấy edit ' + editId);
     if (['queued', 'running'].includes(job.status)) return fail('Edit này đang chạy, chờ xong rồi sửa (get_edit).');
     if (!fs.existsSync(path.join(ROOT, 'edits', editId, 'state.json'))) return fail('Edit này chưa dựng xong lần đầu.');
-    const p = spawn(process.execPath, [path.join(ROOT, 'cli.mjs'), 'edit-revise', editId, instruction], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
+    // lời sửa qua file, không qua argv (lời bắt đầu bằng '--' sẽ bị hiểu thành cờ)
+    const reqFile = path.join(ROOT, 'edits', editId, 'revise-request.txt');
+    fs.writeFileSync(reqFile, instruction);
+    const p = spawn(process.execPath, [path.join(ROOT, 'cli.mjs'), 'edit-revise', editId, '--file', reqFile], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
     p.unref();
     await new Promise((r) => setTimeout(r, 1500));
     return { content: [json({ ...editSummary(editId), note: 'Đang sửa + render lại ở tiến trình nền. Gọi get_edit sau 1–2 phút.' })] };

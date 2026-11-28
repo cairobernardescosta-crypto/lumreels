@@ -13,7 +13,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { EDIT, ROOT, PACK, VENV, venvPython, pyEnv, dirSize, fmtBytes, WHISPER_MODEL } from './env.mjs';
+import { EDIT, ROOT, PACK, VENV, venvPython, pyEnv, dirSize, fmtBytes, WHISPER_MODEL, READY_MARK } from './env.mjs';
 
 const args = new Set(process.argv.slice(2));
 const say = (s) => console.log(s);
@@ -127,5 +127,19 @@ say(`  model mặt/người (${path.relative(ROOT, path.join(PACK, 'models'))}):
 say(`  font Be Vietnam Pro: ${fmtBytes(fontsB)}`);
 if (modelDir) say(`  whisper ${WHISPER_MODEL}: ${fmtBytes(whisperB)} (${modelDir.replace(os.homedir(), '~')})`);
 say(`  tổng: ${fmtBytes(venvB + modelsB + fontsB + whisperB)}`);
+// ---- kiểm lần cuối + dấu READY (venvReady() đọc dấu này) ---------------------------------------------------------
+{
+  const r = sh(PY, ['-X', 'utf8', '-c', 'import mediapipe, faster_whisper, cv2, PIL, numpy, fontTools, ctranslate2; print("ok")'], { env: pyEnv() });
+  if (r.status !== 0) fail('NEED_PYTHON', 'Gói Python chưa đủ: ' + (r.stderr || '').trim().split(/\r?\n/).pop());
+  const files = [
+    ...['blaze_face_short_range.tflite', 'selfie_segmenter.tflite', 'face_landmarker.task'].map((f) => path.join(PACK, 'models', f)),
+    ...[600, 700, 800].map((w) => path.join(PACK, 'fonts', 'BeVietnamPro', `BeVietnamPro-${w}.ttf`)),
+    ...(modelDir ? [path.join(modelDir, 'model.bin')] : []),
+  ];
+  const lost = files.filter((f) => !fs.existsSync(f));
+  if (lost.length) fail('NEED_NETWORK', 'Thiếu file sau khi cài: ' + lost.join(', '));
+  if (!modelDir) say('(--skip-model: chưa ghi dấu READY vì chưa có model whisper)');
+  else fs.writeFileSync(READY_MARK, JSON.stringify({ at: new Date().toISOString(), whisper: WHISPER_MODEL, gpu, files }, null, 1));
+}
 say(`PYTHON ${PY}`);
 say('READY');

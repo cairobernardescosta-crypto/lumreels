@@ -64,7 +64,7 @@
 .ed-revise button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 700; cursor: pointer; white-space: nowrap; }
 .ed-revise button:disabled { background: var(--panel-2); color: var(--ink-3); cursor: not-allowed; }
 .ed-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.ed-presets button { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2); font-size: 13px; cursor: pointer; }
+.ed-presets button { min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2); font-size: 13px; cursor: pointer; }
 .ed-presets button:hover { color: var(--ink); }
 .ed-hist ol { margin: 0; padding-left: 20px; color: var(--ink-2); font-size: 14px; }
 .ed-checks { font-size: 13px; color: var(--ink-3); margin-top: 8px; line-height: 1.5; }
@@ -81,3 +81,8 @@
   .ed-view { grid-template-columns: 1fr; }
   .ed-media { max-width: 320px; width: 100%; justify-self: center; }
 }
+
+.ed-danger { margin-top: 14px; }
+.ed-danger button { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); min-height: 44px; }
+.ed-danger button:hover { border-color: var(--bad); }
+.sty:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

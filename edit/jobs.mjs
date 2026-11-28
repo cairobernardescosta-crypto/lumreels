@@ -1,18 +1,21 @@
-// Việc Edit video dùng chung cho REST (server), MCP và CLI: hồ sơ edits/<id>/job.json, tiến độ, hàng chờ.
-// Mỗi lúc chỉ 1 edit chạy trên cả máy (khoá file edits/.edit.lock, có pid; tiến trình chết thì khoá tự hết hạn),
-// vì render + whisper + HyperFrames đều ăn GPU/CPU.
+// Việc Edit video dùng chung cho REST (server), MCP và CLI: hồ sơ edits/<id>/job.json, tiến độ, hàng chờ, dọn đĩa.
+// Mỗi lúc chỉ 1 edit chạy trên cả máy (khoá file edits/.edit.lock tạo độc quyền "wx", có pid; khoá của tiến trình
+// đã chết được gỡ dưới một khoá phụ cũng "wx" nên hai tiến trình không thể cùng gỡ/cùng giữ).
 import fs from 'node:fs';
 import path from 'node:path';
 import { EDITS, editDir, newEditId, editVideo, reviseEdit, STEPS } from './pipeline.mjs';
 import { listStyles, loadStyle, parseNames } from './planner.mjs';
-import { venvReady } from './env.mjs';
+import { setupStatus } from './env.mjs';
+import { probeSource } from './ingest.mjs';
 
 export { STEPS, EDITS, newEditId, editDir };
 export const ID_RE = /^[\w-]{1,80}$/;
 const LOCK = path.join(EDITS, '.edit.lock');
+const BREAKER = path.join(EDITS, '.edit.lock.break');
 const readJson = (f, d = null) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
-const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+export const pidAlive = (pid) => { if (!Number.isInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const jobFile = (id) => path.join(editDir(id), 'job.json');
+
 /** Tên file MP4 mới nhất (out.mp4 hoặc out-r<n>.mp4 sau mỗi lần sửa), null nếu chưa có. */
 export function currentOut(id) {
   const st = readJson(path.join(editDir(id), 'state.json'), {});
@@ -20,18 +23,30 @@ export function currentOut(id) {
   return null;
 }
 
-export function readEditJob(id) {
-  if (!ID_RE.test(String(id))) return null;
-  return readJson(jobFile(id));
-}
 function writeJob(id, patch) {
   const cur = readJson(jobFile(id), {});
   const next = { ...cur, ...patch, id, updatedAt: new Date().toISOString() };
   fs.mkdirSync(editDir(id), { recursive: true });
-  const tmp = jobFile(id) + '.tmp';
+  const tmp = jobFile(id) + `.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 1));
   fs.renameSync(tmp, jobFile(id));
   return next;
+}
+
+/**
+ * Job "queued"/"running" mà tiến trình giữ nó đã chết (CLI/MCP bị tắt, máy khởi động lại) → tự chuyển sang
+ * error (dựng lần đầu) hoặc done + reviseError (sửa, bản cũ vẫn còn), kèm lý do. Gọi ở mọi lần đọc.
+ */
+function reapIfDead(job) {
+  if (!job || !['queued', 'running'].includes(job.status) || pidAlive(job.pid)) return job;
+  const why = `bị ngắt giữa chừng (tiến trình ${job.pid || '?'} đã tắt lúc "${job.step || 'chờ lượt'}")`;
+  if (job.action === 'revise' && currentOut(job.id)) return writeJob(job.id, { status: 'done', reviseError: why + ' — bấm Render lại' });
+  return writeJob(job.id, { status: 'error', error: why + ' — bấm Dựng lại' });
+}
+
+export function readEditJob(id) {
+  if (!ID_RE.test(String(id))) return null;
+  return reapIfDead(readJson(jobFile(id)));
 }
 
 /** Kiểu edit có sẵn (cho UI/MCP). */
@@ -40,15 +55,36 @@ export function editStyles() {
     .sort((a, b) => a.order - b.order);
 }
 
-/** Môi trường Python đã cài chưa (UI hiện hướng dẫn cài nếu chưa). */
+/** Đã cài đủ chưa (python, gói, model whisper, model mặt/người, font). UI hiện hướng dẫn cài nếu chưa. */
 export function editReady() {
-  return { ready: venvReady(), setup: 'node edit/setup.mjs', note: venvReady() ? '' : 'Chưa cài môi trường Edit video (Python 3.10–3.12, ~6 GB gồm whisper large-v3). Chạy trong thư mục LumReels: node edit/setup.mjs' };
+  const st = setupStatus();
+  return {
+    ready: st.ready, missing: st.missing, setup: 'node edit/setup.mjs',
+    note: st.ready ? '' : `Chưa cài đủ phần Edit video (thiếu: ${st.missing.join(', ')}). Cần Python 3.10–3.12, ~6 GB gồm whisper large-v3. Chạy trong thư mục LumReels: node edit/setup.mjs`,
+  };
+}
+
+/** ffprobe ngay khi tạo: video phải có hình + độ dài > 0; nhạc phải có tiếng. Lỗi → throw (chưa chạy whisper/LLM). */
+export async function checkMedia(video, music) {
+  let info;
+  try { info = await probeSource(video); } catch (e) { throw new Error(`không đọc được video (${path.basename(video)}): ${e.message}`); }
+  if (!Number.isFinite(info.duration) || info.duration < 1) throw new Error('video quá ngắn hoặc hỏng (dưới 1 giây)');
+  if (!info.hasAudio) throw new Error('video không có tiếng: cần tiếng nói để cắt và làm phụ đề');
+  if (info.duration > 30 * 60) throw new Error(`video dài ${Math.round(info.duration / 60)} phút; tối đa 30 phút`);
+  if (music) {
+    const { run } = await import('../engine/lib.mjs');
+    const r = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type:format=duration', '-of', 'json', music]);
+    let j = null; try { j = JSON.parse(r.out); } catch { /* bỏ qua */ }
+    if (!j?.streams?.length) throw new Error(`file nhạc ${path.basename(music)} không có tiếng hoặc hỏng`);
+  }
+  return info;
 }
 
 /**
  * Tạo hồ sơ edit (chưa chạy). input: {id?, video, style, music?, musicName?, content?, names?, draft?, llm?, sourceName?}
+ * Kiểm kiểu edit, file và ffprobe trước khi ghi job.json.
  */
-export function createEdit(input) {
+export async function createEdit(input) {
   const id = input.id || newEditId();
   if (!ID_RE.test(id)) throw new Error('id không hợp lệ');
   const video = path.resolve(String(input.video || ''));
@@ -56,36 +92,93 @@ export function createEdit(input) {
   const style = String(input.style || 'sach-gon');
   if (!listStyles().includes(style)) throw new Error(`không có kiểu edit "${style}" (có: ${listStyles().join(', ')})`);
   const music = input.music ? path.resolve(String(input.music)) : null;
-  if (music && !fs.existsSync(music)) throw new Error(`không thấy file nhạc ${input.music}`);
+  if (music && (!fs.existsSync(music) || !fs.statSync(music).isFile())) throw new Error(`không thấy file nhạc ${input.music}`);
+  const info = await checkMedia(video, music);
   const content = String(input.content || '').slice(0, 2000);
   return writeJob(id, {
     status: 'queued', action: 'edit', step: null, stepIndex: -1, stepTotal: STEPS.length, pct: 0, note: '',
-    source: video, sourceName: input.sourceName || path.basename(video), style, music, musicName: input.musicName || (music ? path.basename(music) : null),
+    source: video, sourceName: input.sourceName || path.basename(video), sourceSeconds: +info.duration.toFixed(2),
+    style, music, musicName: input.musicName || (music ? path.basename(music) : null),
     content, names: parseNames(input.names), draft: !!input.draft, llm: input.llm === 'off' ? 'off' : 'on',
-    createdAt: new Date().toISOString(), error: null, out: null,
+    createdAt: new Date().toISOString(), error: null, out: null, pid: process.pid,
   });
 }
 
 // ---- khoá toàn máy ------------------------------------------------------------------------------------------------
-async function withLock(id, fn) {
-  fs.mkdirSync(EDITS, { recursive: true });
-  for (;;) {
-    try {
-      fs.writeFileSync(LOCK, JSON.stringify({ pid: process.pid, id, at: Date.now() }), { flag: 'wx' });
-      break;
-    } catch {
-      const cur = readJson(LOCK);
-      if (!cur || !pidAlive(cur.pid)) { try { fs.unlinkSync(LOCK); } catch { /* tiến trình khác vừa xoá */ } continue; }
-      await new Promise((r) => setTimeout(r, 2000));
-    }
+function tryCreate(file, data) {
+  try { fs.writeFileSync(file, data, { flag: 'wx' }); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; }
+}
+/** Gỡ khoá của tiến trình đã chết, dưới khoá phụ "wx" (chỉ 1 tiến trình được gỡ, và chỉ gỡ đúng khoá đã thấy là chết). */
+function breakStaleLock(seen) {
+  if (!tryCreate(BREAKER, JSON.stringify({ pid: process.pid, at: Date.now() }))) {
+    const b = readJson(BREAKER);
+    if (!b || (!pidAlive(b.pid) && Date.now() - (b.at || 0) > 5000)) { try { fs.unlinkSync(BREAKER); } catch { /* người khác vừa gỡ */ } }
+    return;
   }
-  try { return await fn(); } finally { try { const cur = readJson(LOCK); if (cur?.pid === process.pid && cur?.id === id) fs.unlinkSync(LOCK); } catch { /* bỏ qua */ } }
+  try {
+    const again = readJson(LOCK);
+    if (again && again.pid === seen.pid && again.at === seen.at && !pidAlive(again.pid)) fs.unlinkSync(LOCK);
+  } catch { /* đã bị gỡ */ } finally { try { fs.unlinkSync(BREAKER); } catch { /* bỏ qua */ } }
+}
+export async function withLock(id, fn) {
+  fs.mkdirSync(EDITS, { recursive: true });
+  const me = { pid: process.pid, id, at: Date.now() };
+  while (!tryCreate(LOCK, JSON.stringify(me))) {
+    const cur = readJson(LOCK);
+    if (cur && !pidAlive(cur.pid)) breakStaleLock(cur);
+    else await new Promise((r) => setTimeout(r, 2000));
+  }
+  try { return await fn(); } finally {
+    try { const cur = readJson(LOCK); if (cur?.pid === me.pid && cur?.at === me.at) fs.unlinkSync(LOCK); } catch { /* bỏ qua */ }
+  }
 }
 /** Edit đang chiếm khoá (nếu có). */
 export function editLockHolder() { const cur = readJson(LOCK); return cur && pidAlive(cur.pid) ? cur : null; }
 
 const onProgress = (id) => (p) => writeJob(id, { step: p.step, stepIndex: p.index, stepTotal: p.total, pct: p.pct, note: p.note || '' });
 
+// ---- dọn đĩa ---------------------------------------------------------------------------------------------------------
+/**
+ * Xong 1 lượt (dù được hay lỗi): xoá file trung gian lớn, chỉ giữ nguồn, edl, out*, phụ đề (index.html), log và
+ * các JSON nhỏ (phân tích, chép lời, mặt) để sửa bằng lời không phải phân tích lại. Proxy dựng lại từ nguồn khi cần.
+ */
+export function cleanupEdit(id) {
+  const dir = editDir(id);
+  let freed = 0;
+  const rm = (rel) => {
+    const f = path.join(dir, rel);
+    try {
+      const st = fs.statSync(f);
+      freed += st.isDirectory() ? dirBytes(f) : st.size;
+      fs.rmSync(f, { recursive: true, force: true });
+    } catch { /* không có */ }
+  };
+  for (const f of ['proxy.mov', 'base.mp4', 'base.words.json', 'base.face.json', 'captions.webm', 'audio', path.join('captions', 'lib'), 'qc.jpg', 'proxy.mov.part']) rm(f);
+  try { for (const f of fs.readdirSync(dir)) if (/\.part\.mp4$|\.tmp$/.test(f)) rm(f); } catch { /* bỏ qua */ }
+  return freed;
+}
+function dirBytes(d) {
+  let n = 0;
+  for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    const f = path.join(d, e.name);
+    n += e.isDirectory() ? dirBytes(f) : fs.statSync(f).size;
+  }
+  return n;
+}
+
+/** Xoá hẳn 1 edit (thư mục edits/<id>). Đang chạy → throw. */
+export function deleteEdit(id) {
+  if (!ID_RE.test(String(id))) throw new Error('id không hợp lệ');
+  const job = readEditJob(id);
+  if (!job) throw new Error('không thấy edit ' + id);
+  if (['queued', 'running'].includes(job.status)) throw Object.assign(new Error('edit này đang chạy, chờ xong rồi xoá'), { code: 409 });
+  const dir = editDir(id);
+  if (path.dirname(dir) !== EDITS) throw new Error('đường dẫn lạ');
+  fs.rmSync(dir, { recursive: true, force: true });
+  return true;
+}
+
+// ---- chạy ------------------------------------------------------------------------------------------------------------
 /** Chạy dựng lần đầu (chờ khoá). log: hàm in dòng (mặc định im lặng). */
 export async function runEditJob(id, { log = () => {} } = {}) {
   const job = readEditJob(id);
@@ -93,28 +186,39 @@ export async function runEditJob(id, { log = () => {} } = {}) {
   writeJob(id, { status: 'queued', action: 'edit', error: null, pid: process.pid });
   return withLock(id, async () => {
     writeJob(id, { status: 'running', startedAt: new Date().toISOString(), pid: process.pid });
-    const r = await editVideo(job.source, {
-      id, style: job.style, music: job.music, content: job.content, names: job.names, draft: job.draft, llm: job.llm, log, progress: onProgress(id),
-    });
-    writeJob(id, r.ok ? { status: 'done', out: r.out, pct: 100, error: null } : { status: 'error', error: r.error });
+    let r;
+    try {
+      r = await editVideo(job.source, {
+        id, style: job.style, music: job.music, content: job.content, names: job.names, draft: job.draft, llm: job.llm, log, progress: onProgress(id),
+      });
+    } catch (e) { r = { ok: false, id, error: e.message }; }
+    const freed = cleanupEdit(id);
+    writeJob(id, r.ok ? { status: 'done', out: r.out, pct: 100, error: null, freedBytes: freed } : { status: 'error', error: r.error, freedBytes: freed });
     return r;
   });
 }
 
-/** Sửa bằng lời rồi render lại (chờ khoá). Lỗi thì bản cũ vẫn giữ (status quay về done, ghi reviseError). */
-export async function reviseEditJob(id, instruction, { log = () => {} } = {}) {
+/**
+ * Sửa bằng lời rồi render lại. Kiểm đầu vào NGAY (throw đồng bộ: REST trả 4xx), rồi trả Promise chạy nền.
+ * Lỗi lúc chạy thì bản cũ vẫn giữ (status về done, ghi reviseError).
+ */
+export function reviseEditJob(id, instruction, { log = () => {} } = {}) {
   const job = readEditJob(id);
-  if (!job) throw new Error('không thấy edit ' + id);
-  if (!fs.existsSync(path.join(editDir(id), 'state.json'))) throw new Error('edit này chưa dựng xong lần đầu');
+  if (!job) throw Object.assign(new Error('không thấy edit ' + id), { code: 404 });
+  if (['queued', 'running'].includes(job.status)) throw Object.assign(new Error('edit này đang chạy, chờ xong rồi sửa'), { code: 409 });
+  if (!fs.existsSync(path.join(editDir(id), 'state.json'))) throw Object.assign(new Error('edit này chưa dựng xong lần đầu'), { code: 409 });
   const text = String(instruction || '').trim();
-  if (!text) throw new Error('thiếu lời sửa');
+  if (!text) throw Object.assign(new Error('thiếu lời sửa'), { code: 400 });
+  if (text.length > 1000) throw Object.assign(new Error('lời sửa quá dài (tối đa 1000 ký tự)'), { code: 413 });
   writeJob(id, { status: 'queued', action: 'revise', instruction: text, reviseError: null, pid: process.pid });
   return withLock(id, async () => {
     writeJob(id, { status: 'running', startedAt: new Date().toISOString(), stepIndex: 2, pid: process.pid });
-    const r = await reviseEdit(id, text, { log, progress: onProgress(id) });
+    let r;
+    try { r = await reviseEdit(id, text, { log, progress: onProgress(id) }); } catch (e) { r = { ok: false, id, error: e.message }; }
+    const freed = cleanupEdit(id);
     const hasOut = !!currentOut(id);
-    writeJob(id, r.ok ? { status: 'done', out: r.out, pct: 100, reviseError: null }
-      : { status: hasOut ? 'done' : 'error', reviseError: r.error, error: hasOut ? null : r.error });
+    writeJob(id, r.ok ? { status: 'done', out: r.out, pct: 100, reviseError: null, freedBytes: freed }
+      : { status: hasOut ? 'done' : 'error', reviseError: r.error, error: hasOut ? null : r.error, freedBytes: freed });
     return r;
   });
 }
@@ -155,14 +259,8 @@ export function editView(id, { withLog = true, urlBase = `/edits/${id}` } = {}) 
 export function listEdits(limit = 50) {
   if (!fs.existsSync(EDITS)) return [];
   return fs.readdirSync(EDITS).filter((d) => ID_RE.test(d) && fs.existsSync(jobFile(d)))
-    .sort().reverse().slice(0, limit).map((id) => editView(id, { withLog: false }));
+    .sort().reverse().slice(0, limit).map((id) => editView(id, { withLog: false })).filter(Boolean);
 }
 
-/** Server khởi động: edit "running"/"queued" mà tiến trình đã chết → báo lỗi (để người dùng bấm lại). */
-export function markStaleEdits() {
-  for (const v of listEdits(200)) {
-    if (['running', 'queued'].includes(v.status) && !(v.pid && pidAlive(v.pid))) {
-      writeJob(v.id, { status: currentOut(v.id) && v.action === 'revise' ? 'done' : 'error', error: v.action === 'revise' ? null : 'bị ngắt giữa chừng (server/tiến trình đã tắt) — bấm Dựng lại', reviseError: v.action === 'revise' ? 'bị ngắt giữa chừng' : v.reviseError });
-    }
-  }
-}
+/** Server khởi động: quét mọi edit để job của tiến trình đã chết được chuyển trạng thái (readEditJob tự làm). */
+export function markStaleEdits() { listEdits(500); }

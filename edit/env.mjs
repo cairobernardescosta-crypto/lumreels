@@ -19,7 +19,21 @@ export function venvPython() {
   return process.platform === 'win32' ? win : nix;
 }
 
-export function venvReady() { return fs.existsSync(venvPython()); }
+export const READY_MARK = path.join(VENV, '.lumedit-ready.json');
+/**
+ * Đã cài đủ chưa: python trong venv + dấu READY của setup + các file nó ghi nhận (model whisper, model mặt/người,
+ * font) vẫn còn. Trả {ready, missing[]}. Gói Python được setup kiểm bằng import trước khi ghi dấu.
+ */
+export function setupStatus() {
+  const missing = [];
+  if (!fs.existsSync(venvPython())) missing.push('môi trường Python edit/.venv');
+  let mark = null;
+  try { mark = JSON.parse(fs.readFileSync(READY_MARK, 'utf8')); } catch { /* chưa có */ }
+  if (!mark) missing.push('dấu cài xong (chạy lại setup)');
+  else for (const f of mark.files || []) if (!fs.existsSync(f)) missing.push(path.basename(path.dirname(f)) + '/' + path.basename(f));
+  return { ready: missing.length === 0, missing };
+}
+export function venvReady() { return setupStatus().ready; }
 
 /** Thư mục chứa thư viện CUDA của wheel nvidia-* trong venv (Linux cần LD_LIBRARY_PATH trước khi Python chạy). */
 function cudaLibDirs() {

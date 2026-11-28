@@ -11,11 +11,18 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const QUICK = process.argv.includes('--quick');
 const SRC_JOB = process.argv.slice(2).find((a) => !a.startsWith('--')) || '261127064317-009-64b1';
 
+// Không bao giờ treo vô hạn: quá 300 s thì in bước đang chờ rồi thoát mã 1. Khởi động MCP server lâu nhất là nạp zod +
+// MCP SDK từ node_modules (đo 2–26 s trên ổ F: khi máy bận), không phải do tool nào.
+let phase = 'khởi động MCP server';
+const T0 = Date.now();
+setTimeout(() => { console.error(`smoke quá 300 s, đang chờ: ${phase}`); process.exit(1); }, 300_000).unref();
 const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, 'mcp', 'server.mjs')], cwd: ROOT, env: { ...process.env }, stderr: 'ignore' });
 const client = new Client({ name: 'smoke', version: '1.0.0' });
 await client.connect(transport);
+console.log(`kết nối MCP server: ${((Date.now() - T0) / 1000).toFixed(1)} s`);
 const short = (r) => r.content.map((c) => (c.type === 'text' ? c.text.slice(0, 400) : `[${c.type} ${c.mimeType} ${Math.round(c.data.length * 0.75 / 1024)} KB]`)).join('\n');
 const call = async (name, args, opts) => {
+  phase = name;
   const t = Date.now();
   const r = await client.callTool({ name, arguments: args }, undefined, opts);
   console.log(`\n=== ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)${r.isError ? ' LỖI' : ''}\n${short(r)}`);
