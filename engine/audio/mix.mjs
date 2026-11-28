@@ -9,7 +9,8 @@ import path from 'node:path';
 import { run, probe } from '../lib.mjs';
 import { SFX_NAMES, writeSfx } from './sfx.mjs';
 import { MUSIC_STYLES, writeMusic } from './music.mjs';
-import { synthVoice, DEFAULT_VOICE } from './voice.mjs';
+import { synthVoice, detectLang } from './voice.mjs';
+import { voiceEngine, defaultVoiceFor } from './prefs.mjs';
 import { hashStr } from './dsp.mjs';
 
 export const TARGET_LUFS = -14;
@@ -43,11 +44,13 @@ export function validateAudioSpec(spec) {
   return spec;
 }
 
-async function ff(args, what) {
+async function ff(args, what, durS = 60) {
   // ffmpeg đôi khi treo ở graph sidechain → giới hạn 3 phút, thử lại 1 lần
   let r;
-  for (let i = 0; i < 2; i++) {
-    r = await run('ffmpeg', ['-y', '-hide_banner', '-nostats', '-nostdin', ...args], { stdio: ['ignore', 'pipe', 'pipe'], timeoutMs: 180000 });
+  // treo hiếm gặp (~1/12 lần, ffmpeg 9 trên Windows): chờ ngắn theo độ dài video rồi thử lại, tối đa 3 lượt
+  const timeoutMs = Math.round(30000 + durS * 1500);
+  for (let i = 0; i < 3; i++) {
+    r = await run('ffmpeg', ['-y', '-hide_banner', '-nostats', '-nostdin', '-filter_complex_threads', '1', ...args], { stdio: ['ignore', 'pipe', 'pipe'], timeoutMs });
     if (r.code === 0) break;
   }
   if (r.code !== 0) throw new Error(`${what} lỗi: ${r.out.slice(-800)}`);
@@ -83,7 +86,11 @@ export async function buildMix(sceneDir, { duration, workDir, log = console.log,
   const lines = (spec.voice?.lines || []).slice().sort((a, b) => a.t - b.t);
   let voice = [];
   if (lines.length) {
-    voice = await synthVoice(lines, workDir, { engine: spec.voice.engine || 'vieneu', voice: spec.voice.speaker || DEFAULT_VOICE, log });
+    // thiếu speaker → giọng mặc định theo ngôn ngữ của lời (có dấu tiếng Việt → Hải Đăng, không thì af_heart);
+    // thiếu engine → suy từ tên giọng (af_heart → kokoro, edge:… → edge, còn lại vieneu; máy thiếu thì edge-tts)
+    const speaker = spec.voice.speaker || defaultVoiceFor(detectLang(lines.map((l) => l.text).join(' ')));
+    const ve = spec.voice.engine ? { engine: spec.voice.engine, speaker } : voiceEngine(speaker);
+    voice = await synthVoice(lines, workDir, { engine: ve.engine, voice: ve.speaker, log });
     voice.forEach((v, i) => {
       const end = v.t + v.dur, next = i + 1 < voice.length ? voice[i + 1].t : duration;
       if (end > next + 0.05) warn(`lời "${v.text}" dài ${v.dur.toFixed(2)}s, từ ${v.t}s tới ${end.toFixed(2)}s, lấn sang ${i + 1 < voice.length ? `câu sau (${next}s)` : `hết video (${duration.toFixed(2)}s)`}. Rút gọn câu hoặc dời mốc.`);
@@ -103,9 +110,9 @@ export async function buildMix(sceneDir, { duration, workDir, log = console.log,
     if (!fs.existsSync(mf)) writeMusic(spec.music.style, mf, duration, seed);
     const k = addInput(mf);
     const g = spec.music.gain ?? (vLabels.length ? -12 : -6);
-    chains.push(`[${k}:a]${fmt},volume=${g}dB[mus]`);
+    chains.push(`[${k}:a]${fmt},volume=${g}dB,apad,atrim=0:${duration.toFixed(4)}[mus]`);
     if (vLabels.length) {
-      chains.push(`${vLabels.join('')}amix=inputs=${vLabels.length}:normalize=0:duration=longest,asplit=2[vbus][vkey]`);
+      chains.push(`${vLabels.join('')}amix=inputs=${vLabels.length}:normalize=0:duration=longest,apad,atrim=0:${duration.toFixed(4)},asplit=2[vbus][vkey]`); // cùng độ dài với nhạc: tránh sidechain chờ nhau mà treo
       chains.push(`[mus][vkey]sidechaincompress=threshold=0.05:ratio=3:attack=25:release=450:makeup=1[musd]`);
       mixLabels.push('[musd]', '[vbus]');
     } else mixLabels.push('[mus]');
@@ -126,13 +133,13 @@ export async function buildMix(sceneDir, { duration, workDir, log = console.log,
   // tiền trộn (float, chưa chuẩn hoá) dài đúng duration
   const pre = path.join(workDir, 'premix.wav');
   const graph = [...chains, `${mixLabels.join('')}amix=inputs=${mixLabels.length}:normalize=0:duration=longest,apad,atrim=0:${duration.toFixed(4)}[out]`].join(';');
-  await ff([...inputs, '-filter_complex', graph, '-map', '[out]', '-t', duration.toFixed(4), '-ar', '48000', '-c:a', 'pcm_f32le', pre], 'trộn âm thanh');
+  await ff([...inputs, '-filter_complex', graph, '-map', '[out]', '-t', duration.toFixed(4), '-ar', '48000', '-c:a', 'pcm_f32le', pre], 'trộn âm thanh', duration);
 
   // loudnorm 2 lượt → −14 LUFS
-  const m = parseLoudnorm(await ff(['-i', pre, '-af', `loudnorm=I=${TARGET_LUFS}:TP=-1.5:LRA=11:print_format=json`, '-f', 'null', '-'], 'đo loudness'));
+  const m = parseLoudnorm(await ff(['-i', pre, '-af', `loudnorm=I=${TARGET_LUFS}:TP=-1.5:LRA=11:print_format=json`, '-f', 'null', '-'], 'đo loudness', duration));
   const wav = path.join(workDir, 'mix.wav');
   await ff(['-i', pre, '-af', `loudnorm=I=${TARGET_LUFS}:TP=-1.5:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true,atrim=0:${duration.toFixed(4)}`,
-    '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', wav], 'chuẩn hoá loudness');
+    '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', wav], 'chuẩn hoá loudness', duration);
   return { wav, warnings, voice: voice.map(({ t, text, spoken, dur }) => ({ t, text, spoken, dur })) };
 }
 
@@ -140,7 +147,7 @@ export async function buildMix(sceneDir, { duration, workDir, log = console.log,
 export async function muxAudio(videoIn, wav, outFile, duration) {
   const tmp = outFile.replace(/\.mp4$/i, '.mux.tmp.mp4');
   await ff(['-i', videoIn, '-i', wav, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
-    '-t', duration.toFixed(4), '-movflags', '+faststart', tmp], 'ghép âm thanh vào MP4');
+    '-t', duration.toFixed(4), '-movflags', '+faststart', tmp], 'ghép âm thanh vào MP4', duration);
   fs.renameSync(tmp, outFile);
   return outFile;
 }

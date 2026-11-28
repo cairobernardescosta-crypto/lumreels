@@ -1,111 +1,119 @@
 <p align="center">
-  <a href="https://reels.lumtek.net"><img src="docs/img/readme/banner.jpg" alt="LumReels: gõ nội dung, chọn 1 mẫu phong cách, AI viết cảnh bằng code và xuất video dọc 9:16" width="100%"></a>
+  <a href="https://reels.lumtek.net"><img src="docs/img/readme/banner-en.jpg" alt="LumReels: type your content, pick a style, AI codes the scene and renders a 9:16 video" width="100%"></a>
 </p>
 
+<p align="center"><b>English</b> · <a href="README.vi.md">Tiếng Việt</a></p>
+
 <p align="center">
-  <a href="https://reels.lumtek.net"><img alt="Xem các mẫu" src="https://img.shields.io/badge/xem_m%E1%BA%ABu-reels.lumtek.net-ff4f6d?style=for-the-badge"></a>
+  <a href="https://reels.lumtek.net"><img alt="Browse the styles" src="https://img.shields.io/badge/browse_styles-reels.lumtek.net-ff4f6d?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-a46bff?style=for-the-badge"></a>
   <img alt="Node 22+" src="https://img.shields.io/badge/node-22%2B-3c873a?style=for-the-badge&logo=node.js&logoColor=white">
-  <img alt="MCP" src="https://img.shields.io/badge/MCP-s%E1%BA%B5n_s%C3%A0ng-111?style=for-the-badge">
+  <img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-111?style=for-the-badge">
 </p>
 
 <p align="center">
-  <b>LumReels</b> biến một đoạn chữ thành video dọc 1080×1920 theo một trong hơn 100 mẫu phong cách (mỗi tuần thêm mẫu mới).<br>
-  Không cắt ghép footage, không kho template kéo thả: AI đọc bản mô tả phong cách rồi <b>viết một cảnh HTML/SVG/WebGL mới</b>, máy render ra MP4 có nhạc, tiếng động và giọng đọc tiếng Việt.
+  <b>LumReels</b> turns a piece of text into a 1080×1920 vertical video in one of 100+ visual styles, with new styles added every week.<br>
+  No stock footage and no drag-and-drop templates. The AI reads a written description of the style and <b>codes a brand-new HTML/SVG/WebGL scene</b> for your content. Then it renders an MP4 with music, sound effects and an English or Vietnamese voice-over.
 </p>
 
 <p align="center">
-  <img src="docs/img/readme/demo.webp" alt="6 video dựng bằng LumReels: hố đen, mười chất liệu, poster risograph, sa mạc xà cừ, game PS1, vệt sáng phơi sáng" width="100%">
-  <br><sub>Hố đen giả định · Mười chất liệu · Poster risograph · Sa mạc xà cừ · Game 3D PS1 · Vệt sáng phơi sáng</sub>
+  <img src="docs/img/readme/demo.webp" alt="Six videos made with LumReels: black hole, ten materials, risograph poster, nacre desert, PS1 low-poly game, long-exposure light trails" width="100%">
+  <br><sub>Black hole · Ten materials · Risograph poster · Nacre desert · PS1 low-poly game · Long-exposure light trails</sub>
 </p>
 
 ---
 
-## Làm được gì
+## What it does
 
 |  |  |
 |---|---|
-| 🎬 **Hơn 100 mẫu phong cách** | Faceless, quảng cáo, đa phong cách: shader vũ trụ, 3D low-poly, giấy cắt, pixel 8-bit, risograph, terminal… Mỗi mẫu là một file mô tả bằng chữ (màu, font, bố cục, nhịp theo giây), không kèm video gốc. |
-| ✍️ **AI viết cảnh, không ghép template** | Claude viết cảnh mới cho từng nội dung, tự xem ảnh xem thử và sửa. Nút **Viết lại kịch bản** xếp chữ của mày vào đúng ô của mẫu. |
-| 🔊 **Âm thanh trọn gói** | 6 kiểu nhạc nền, ~30 tiếng động gắn theo chuyển động, giọng Việt (VieNeu chạy trên máy, dự phòng edge-tts), chuẩn −14 LUFS. Đổi nhạc/giọng không phải dựng lại hình. |
-| 🤖 **Cho AI agent gọi thẳng** | MCP server, CLI và REST. Claude, Codex hay agent bất kỳ: tạo video, gửi cảnh, xem thử, render, hẹn giờ, chép MP4 ra Google Drive. |
-| ⏱️ **3 giây tới 10 phút** | Gõ `90` hoặc `1:30`. Video dài tự chia cảnh, mỗi khung là hàm thuần theo thời gian nên render ổn định. |
-| 🇻🇳 **Tiếng Việt chuẩn** | 25 họ font có dấu tiếng Việt, tự kiểm font thiếu dấu, chữ tràn khung, chữ quá nhỏ trước khi render. |
+| 🎬 **100+ styles** | Faceless explainers, ads and mixed-media: cosmic shaders, low-poly 3D, paper cut-outs, 8-bit pixel art, risograph, terminal UIs… Each style is a text file (palette, fonts, layout, beat-by-beat timing), not a video. |
+| ✍️ **AI writes the scene** | Claude writes a fresh scene for every piece of content, then checks its own preview frames and fixes what it sees. A **Rewrite script** button fits your text into the style's slots. |
+| 🔊 **Sound included** | 6 music styles and ~30 sound effects, all synthesized and synced to the motion. English voices come from Kokoro and Vietnamese voices from VieNeu, both running locally with edge-tts as fallback. Mixed to −14 LUFS. Swap music or voice without re-rendering the picture. |
+| 🤖 **Built for AI agents** | MCP server, CLI and REST. Claude, Codex or any agent can create a video, submit a scene, preview, render, schedule, and drop the MP4 into a Google Drive folder. |
+| ⏱️ **3 seconds to 10 minutes** | Type `90` or `1:30`. Long videos are split into scenes, and every frame is a pure function of time, so renders are deterministic. |
+| 🔤 **Typography that holds up** | 25 font families with full Vietnamese diacritics. Missing glyphs, overflowing text and tiny type are flagged before rendering. |
 
-## Thư viện mẫu
+## Style library
 
 <p align="center">
-  <a href="https://reels.lumtek.net"><img src="docs/img/readme/mau.jpg" alt="Lưới mẫu phong cách của LumReels" width="100%"></a>
-  <br><sub>Mẫu nào cũng đã dựng thử bằng chính LumReels. Bấm để xem video có tiếng trên <a href="https://reels.lumtek.net">reels.lumtek.net</a>.</sub>
+  <a href="https://reels.lumtek.net"><img src="docs/img/readme/mau.jpg" alt="Grid of LumReels styles" width="100%"></a>
+  <br><sub>Every style has been test-rendered with LumReels itself. Click to watch them with sound on <a href="https://reels.lumtek.net">reels.lumtek.net</a>.</sub>
 </p>
 
-## Chạy thử trong 2 phút
+## Quick start
 
-Cần **Node 22+**, **ffmpeg** và **Google Chrome**.
+You need **Node 22+**, **ffmpeg** and **Google Chrome**.
 
 ```bash
 git clone https://github.com/lumtekvn/lumreels.git
 cd lumreels
-npm install      # tự chép three/gsap và 25 họ font tiếng Việt
-npm start        # mở http://127.0.0.1:4400
+npm install      # copies three/gsap and 25 font families
+npm start        # opens http://127.0.0.1:4400
 ```
 
-Chọn mẫu → gõ nội dung → chọn thời lượng, nhạc, giọng → **Tạo video**.
+Pick a style, type your content, choose length, music and voice, then hit **Create video**. The web UI is in Vietnamese for now; the API, CLI and MCP tools work with content in any language.
 
-<p align="center"><img src="docs/img/ui-luoi-mau.png" alt="Giao diện LumReels: lưới mẫu bên trái, nội dung, thời lượng và âm thanh bên phải" width="88%"></p>
+<p align="center"><img src="docs/img/ui-luoi-mau.png" alt="LumReels UI: style grid on the left; content, length and audio on the right" width="88%"></p>
 
-**AI nào dựng cảnh?** LumReels tự chọn theo thứ tự:
+**Which AI writes the scenes?** LumReels picks the first one available:
 
-1. `api`: có `ANTHROPIC_API_KEY` trong `.env`.
-2. `claude`: máy có [Claude Code](https://claude.com/claude-code).
-3. `agent`: không có cả hai thì job dừng chờ, agent bên ngoài viết cảnh qua MCP/REST rồi render.
+1. `api`: an `ANTHROPIC_API_KEY` in `.env`.
+2. `claude`: [Claude Code](https://claude.com/claude-code) installed on the machine.
+3. `agent`: neither, so the job waits for an outside agent to submit the scene over MCP/REST, then renders it.
 
-**Giọng đọc** là tuỳ chọn: `pip install vieneu` (chạy trên máy) hoặc `pip install edge-tts`. Nhạc và tiếng động không cần cài gì thêm.
+**Voice-over** is optional. Music and sound effects need nothing extra.
 
-## Nối với AI agent
+```bash
+pip install kokoro soundfile   # English voices, runs locally
+pip install vieneu             # Vietnamese voices, runs locally
+pip install edge-tts           # online fallback for both
+```
+
+## Connect an AI agent
 
 ```jsonc
-// claude_desktop_config.json, .mcp.json, hay cấu hình MCP của agent bất kỳ
+// claude_desktop_config.json, .mcp.json, or any MCP client config
 {
   "mcpServers": {
-    "lumreels": { "command": "node", "args": ["/đường/dẫn/lumreels/mcp/server.mjs"] }
+    "lumreels": { "command": "node", "args": ["/path/to/lumreels/mcp/server.mjs"] }
   }
 }
 ```
 
-Agent có các tool `list_templates`, `rewrite_script`, `create_video`, `submit_scene`, `preview_job`, `render_job`, `set_audio`… Ví dụ nhờ agent: *"Mỗi sáng 7h lấy tin mới, dựng video mẫu 009 dài 30 giây rồi để vào Drive."*
+Tools include `list_templates`, `rewrite_script`, `create_video`, `submit_scene`, `preview_job`, `render_job` and `set_audio`. Try asking your agent: *"Every morning at 7, take the latest news, make a 30-second video in style 009 and put it in my Drive."*
 
 ```bash
-node cli.mjs make --template 009 --content nd.txt --duration 30 --at 2026-12-01T07:00
+node cli.mjs make --template 009 --content script.txt --duration 30 --at 2026-12-01T07:00
 ```
 
-Hướng dẫn có hình từng bước: **[docs/HUONG-DAN-KET-NOI-AGENT.md](docs/HUONG-DAN-KET-NOI-AGENT.md)**.
-
-## Cách hoạt động
+## How it works
 
 ```
-nội dung + mẫu ──► PROMPT (guidance của mẫu + luật viết cảnh)
-                    │
-                    ▼
-           AI viết scene/index.html ──► xem thử 16 khung + kiểm font ──► AI tự sửa
-                    │
-                    ▼
-     HyperFrames (Chrome headless) render 1080×1920 30fps ──► trộn nhạc · tiếng động · giọng ──► out.mp4
+content + style ──► PROMPT (style guidance + scene-authoring rules)
+                     │
+                     ▼
+          AI writes scene/index.html ──► 16-frame preview + font check ──► AI fixes
+                     │
+                     ▼
+   HyperFrames (headless Chrome) renders 1080×1920 @ 30fps ──► mix music · SFX · voice ──► out.mp4
 ```
 
-Mỗi cảnh là một trang HTML khai báo `VideoScene.define({ duration, render(t) })`: khung hình là hàm thuần theo `t`, nên dùng được DOM, SVG, Canvas, shader WebGL và Three.js mà vẫn render đúng từng khung.
+Each scene is an HTML page that declares `VideoScene.define({ duration, render(t) })`. Every frame is a pure function of `t`, so DOM, SVG, Canvas, WebGL shaders and Three.js all render frame-exact.
 
-## Tài liệu
+## Docs
+
+The detailed docs are in Vietnamese for now. Machine translation handles them well, and the code and CLI flags are self-explanatory.
 
 | | |
 |---|---|
-| [docs/CHI-TIET.md](docs/CHI-TIET.md) | Biến `.env`, luồng job, CLI/REST/MCP đầy đủ, cây thư mục, âm thanh, **thêm mẫu mới** |
-| [docs/HUONG-DAN-KET-NOI-AGENT.md](docs/HUONG-DAN-KET-NOI-AGENT.md) | Nối Claude, ChatGPT/Codex, hẹn giờ, xuất Google Drive |
-| [engine/AUTHORING.md](engine/AUTHORING.md) | Luật viết cảnh cho AI (hoặc cho người) |
-| [templates/GUIDANCE-SPEC.md](templates/GUIDANCE-SPEC.md) | Khuôn 12 mục để mô tả một phong cách |
+| [docs/CHI-TIET.md](docs/CHI-TIET.md) | `.env` options, job lifecycle, full CLI/REST/MCP reference, folder layout, audio, **adding a new style** |
+| [docs/HUONG-DAN-KET-NOI-AGENT.md](docs/HUONG-DAN-KET-NOI-AGENT.md) | Connecting Claude, ChatGPT/Codex, scheduling, Google Drive export (with screenshots) |
+| [engine/AUTHORING.md](engine/AUTHORING.md) | Scene-authoring rules for the AI (or for you) |
+| [templates/GUIDANCE-SPEC.md](templates/GUIDANCE-SPEC.md) | The 12-section format for describing a style |
 
-## Giấy phép
+## License
 
-[MIT](LICENSE). Render bằng [HyperFrames](https://www.npmjs.com/package/hyperframes) (Apache-2.0); font OFL. Repo không kèm video tham chiếu: mẫu nào cũng chỉ là bản mô tả phong cách bằng chữ, mọi chữ trên video lấy từ nội dung của mày.
+[MIT](LICENSE). Rendering by [HyperFrames](https://www.npmjs.com/package/hyperframes) (Apache-2.0); fonts under OFL; English TTS by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0). The repo ships no reference videos. Each style is only a written description, and all on-screen text comes from your content. Third-party licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-<p align="center"><sub>Làm bởi Lumtek · Việt Nam</sub></p>
+<p align="center"><sub>Made by Lumtek · Vietnam</sub></p>

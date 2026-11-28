@@ -12,7 +12,7 @@ import { readJob, jobDir, guidancePath, logTo, exportOutput } from './jobs.mjs';
 import { resolveRewriteEngine } from './rewrite.mjs';
 import { probe } from '../engine/lib.mjs';
 import { addAudio, loadAudioSpec, videoDuration } from '../engine/audio/mix.mjs';
-import { normalizeAudioPrefs, applyAudioPrefs, styleFromGuidance, voiceEngine } from '../engine/audio/prefs.mjs';
+import { normalizeAudioPrefs, applyAudioPrefs, styleFromGuidance, voiceEngine, detectLang } from '../engine/audio/prefs.mjs';
 
 const AI_TIMEOUT_MS = 90_000;
 const busy = new Set();
@@ -36,20 +36,21 @@ export function listVersions(id) {
   return out;
 }
 
-/** Hỏi AI viết lời đọc ngắn khớp mốc. Trả [{t, text}]. */
-export async function writeNarration(job, spec, duration, { log = () => {} } = {}) {
+/** Hỏi AI viết lời đọc ngắn khớp mốc. lang 'vi' | 'en' (mặc định: đoán từ nội dung). Trả [{t, text}]. */
+export async function writeNarration(job, spec, duration, { log = () => {}, lang = detectLang(job.content) } = {}) {
+  const en = lang === 'en';
   const dir = jobDir(job.id);
   const brief = fs.existsSync(path.join(dir, 'brief.json')) ? fs.readFileSync(path.join(dir, 'brief.json'), 'utf8').slice(0, 6000) : '';
   const g = fs.existsSync(guidancePath(job.templateId)) ? fs.readFileSync(guidancePath(job.templateId), 'utf8') : '';
   const s9 = (g.match(/##\s*9\.[^\n]*\n([\s\S]*?)(\n##\s|$)/) || [])[1] || '';
   const marks = (spec?.sfx || []).map((s) => `${s.t}s ${s.name}`).join(', ');
-  const prompt = `Viết LỜI ĐỌC tiếng Việt cho 1 video dọc ${duration.toFixed(1)} giây đã dựng xong (không đổi hình).
+  const prompt = `Viết LỜI ĐỌC ${en ? 'TIẾNG ANH (English)' : 'tiếng Việt'} cho 1 video dọc ${duration.toFixed(1)} giây đã dựng xong (không đổi hình).
 Trả ĐÚNG 1 khối JSON, không thêm gì: {"lines":[{"t":<giây bắt đầu>,"text":"<câu>"}]}
 
 Luật:
-- 1 đến ${duration > 12 ? 5 : 3} câu, mỗi câu ngắn. Tốc độ đọc ~4,5 âm tiết/giây: câu phải đọc xong trước "t" câu sau và trước giây ${(duration - 0.3).toFixed(1)}.
+- 1 đến ${duration > 12 ? 5 : 3} câu, mỗi câu ngắn. Tốc độ đọc ${en ? '~2,7 từ tiếng Anh/giây' : '~4,5 âm tiết/giây'}: câu phải đọc xong trước "t" câu sau và trước giây ${(duration - 0.3).toFixed(1)}.
 - Câu đầu bắt đầu trong 0,1–0,6s. Đặt "t" trùng mốc chuyển động chính (mốc tiếng động: ${marks || 'không có'}).
-- Chỉ dùng ý, số, tên thương hiệu có trong nội dung/brief; không bịa số. Tiếng Việt đủ dấu, viết số bằng chữ số bình thường.
+- Chỉ dùng ý, số, tên thương hiệu có trong nội dung/brief; không bịa số. ${en ? 'Viết bằng tiếng Anh tự nhiên kiểu người bản xứ (nội dung gốc tiếng Việt thì dịch ý), viết số bằng chữ số bình thường ($5, 12%, 2024).' : 'Tiếng Việt đủ dấu, viết số bằng chữ số bình thường.'}
 - Có tên thương hiệu/CTA thì câu cuối nói tên đó.
 ${s9 ? `- Gợi ý giọng/lời của mẫu: ${s9.trim().slice(0, 600)}` : ''}
 
@@ -125,9 +126,14 @@ export async function reAudio(id, prefs, { log, exportOut = false } = {}) {
     const cur = loadAudioSpec(scene);
     let spec = applyAudioPrefs(cur, { ...p, fallbackStyle });
     const duration = await videoDuration(silent);
-    if (p.voice !== 'none' && p.voice !== 'auto' && !spec?.voice?.lines?.length) {
-      const lines = await writeNarration(job, spec || cur, duration, { log: L });
-      const ve = voiceEngine(p.voice);
+    const ve = p.voice !== 'none' && p.voice !== 'auto' ? voiceEngine(p.voice) : null;
+    // giọng khác ngôn ngữ với lời đang có (vd lời Việt mà chọn giọng Anh) → bỏ lời cũ, AI viết lại đúng ngôn ngữ giọng
+    if (ve && spec?.voice?.lines?.length && detectLang(spec.voice.lines.map((l) => l.text).join(' ')) !== ve.lang) {
+      L(`lời đọc đang có khác ngôn ngữ giọng "${p.voice}" (${ve.lang}), nhờ AI viết lại`);
+      spec = { ...spec, voice: null };
+    }
+    if (ve && !spec?.voice?.lines?.length) {
+      const lines = await writeNarration(job, spec || cur, duration, { log: L, lang: ve.lang });
       spec = { ...(spec || { music: null, sfx: [] }), voice: { speaker: ve.speaker, engine: ve.engine, lines } };
       L(`lời đọc AI viết: ${lines.map((l) => `${l.t}s "${l.text}"`).join(' | ')}`);
     }

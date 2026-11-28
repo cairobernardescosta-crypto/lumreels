@@ -21,7 +21,7 @@ import { audioOptions } from '../engine/audio/prefs.mjs';
 
 const audioSchema = z.object({
   music: z.string().optional().describe(`auto | none | ${MUSIC_STYLES.join(' | ')}`),
-  voice: z.string().optional().describe('auto | none | tên giọng (xem set_audio / audio-options), vd "Hải Đăng", "Trúc Ly", "edge:vi-VN-HoaiMyNeural"'),
+  voice: z.string().optional().describe('auto | none | tên giọng (xem set_audio / audio-options), vd "Hải Đăng", "Trúc Ly", "edge:vi-VN-HoaiMyNeural"; tiếng Anh: "af_heart", "am_michael", "bf_emma", "edge:en-US-AvaMultilingualNeural". auto = đoán ngôn ngữ từ nội dung'),
   sfx: z.boolean().optional(),
 });
 
@@ -208,7 +208,7 @@ server.registerTool('set_audio', {
   description: [
     'Trộn tiếng mới (nhạc / giọng đọc / tiếng động) và ghép vào hình ĐÃ DỰNG, không dựng lại hình. out.mp4 thành bản mới nhất, bản cũ giữ ở versions/out-<n>.mp4.',
     'Trường bỏ trống = giữ như hiện tại. Chọn giọng mà video chưa có lời đọc → AI viết 1–3 câu ngắn. Gọi không tham số (chỉ jobId) để xem lựa chọn + các bản đang có.',
-    'VieNeu (giọng trên máy) đọc mất 1–10 phút tuỳ máy; chờ tối đa ~100 giây, lâu hơn thì gọi get_job.',
+    'Chọn giọng Anh (af_heart…) thì AI viết lời tiếng Anh. VieNeu (giọng trên máy) đọc mất 1–10 phút tuỳ máy, Kokoro (giọng Anh) vài giây/câu; chờ tối đa ~100 giây, lâu hơn thì gọi get_job.',
   ].join(' '),
   inputSchema: { jobId: z.string().regex(/^[\w-]{1,80}$/), music: audioSchema.shape.music, voice: audioSchema.shape.voice, sfx: audioSchema.shape.sfx },
 }, async ({ jobId, music, voice, sfx }) => {

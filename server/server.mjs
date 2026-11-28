@@ -11,7 +11,7 @@ import { findClaude } from '../generator/claude.mjs';
 import { rewriteScript, resolveRewriteEngine, REWRITE_MAX_CHARS } from '../generator/rewrite.mjs';
 import { config } from '../generator/config.mjs';
 import { reAudio, listVersions, audioBusy, saveAudioSpec } from '../generator/audio-job.mjs';
-import { audioOptions, normalizeAudioPrefs, voiceEngine, VOICE_SAMPLE_TEXT } from '../engine/audio/prefs.mjs';
+import { audioOptions, normalizeAudioPrefs, voiceEngine, sampleTextFor } from '../engine/audio/prefs.mjs';
 import { MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
 import { synthVoice } from '../engine/audio/voice.mjs';
 
@@ -26,8 +26,8 @@ async function audioPreviewFile(q) {
     return f;
   }
   if (voice) {
-    const text = String(q.get('text') || VOICE_SAMPLE_TEXT).trim().slice(0, 160);
     const { voice: v } = normalizeAudioPrefs({ voice });
+    const text = String(q.get('text') || sampleTextFor(v)).trim().slice(0, 160);
     if (v === 'auto' || v === 'none') throw new Error('chọn 1 giọng cụ thể để nghe thử');
     const ve = voiceEngine(v);
     const [r] = await synthVoice([{ t: 0, text }], path.join(AUDIO_SAMPLES, 'voices'), { engine: ve.engine, voice: ve.speaker, log: (l) => console.log('[audio] ' + l) });

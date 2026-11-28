@@ -3,6 +3,7 @@
 // "auto" = để AI chọn theo §9 guidance và viết scene/audio.json. Lúc trộn, tuỳ chọn cố định ghi đè audio.json.
 import { spawnSync } from 'node:child_process';
 import { MUSIC_STYLES, MUSIC_LIST } from './music.mjs';
+import { DEFAULT_VOICE, DEFAULT_VOICE_EN, voiceLang, detectLang, isKokoroVoice, edgeVoiceFor } from './voice.mjs';
 
 const PY = process.env.LUMREELS_PYTHON || 'python';
 
@@ -15,29 +16,49 @@ export const VIENEU_VOICES = [
   ['Trúc Ly', 'nữ', 'Bắc', 'tự nhiên'], ['Ngọc Huyền', 'nữ', 'Bắc', 'tự nhiên'], ['Đoan Trang', 'nữ', 'Bắc', 'tự nhiên'],
   ['Mai Anh', 'nữ', 'Bắc', 'tin tức'], ['Ngọc Linh', 'nữ', 'Bắc', 'kể chuyện'], ['Quỳnh Anh', 'nữ', 'Bắc', 'đọc truyện'],
   ['Ngọc Trân', 'nữ', 'Trung', 'tự nhiên'], ['Thùy Dung', 'nữ', 'Nam', 'tin tức'], ['Mỹ Duyên', 'nữ', 'Nam', 'đọc truyện'],
-].map(([name, gender, region, style]) => ({ id: name, name, gender, region, style, engine: 'vieneu' }));
+].map(([name, gender, region, style]) => ({ id: name, name, gender, region, style, engine: 'vieneu', lang: 'vi' }));
+/** Giọng Anh Kokoro-82M (chạy trên máy). Đã nghe thử + whisper nghe lại đúng chữ (xem docs/CHI-TIET.md mục Âm thanh). */
+export const KOKORO_VOICES = [
+  ['af_heart', 'Heart', 'nữ', 'US', 'ấm, tự nhiên (mặc định)'], ['af_bella', 'Bella', 'nữ', 'US', 'sáng, nhiều cảm xúc'],
+  ['am_michael', 'Michael', 'nam', 'US', 'trầm, điềm đạm'], ['am_fenrir', 'Fenrir', 'nam', 'US', 'khoẻ, dứt khoát'],
+  ['bf_emma', 'Emma', 'nữ', 'UK', 'nhẹ nhàng, rõ chữ'], ['bm_george', 'George', 'nam', 'UK', 'trầm, kể chuyện'],
+].map(([id, n, gender, region, style]) => ({ id, name: `${n} (${region}, ${gender})`, gender, region, style, engine: 'kokoro', lang: 'en' }));
 export const EDGE_VOICES = [
-  { id: 'edge:vi-VN-HoaiMyNeural', name: 'Hoài My (edge-tts)', gender: 'nữ', region: 'Bắc', style: 'cần mạng', engine: 'edge' },
-  { id: 'edge:vi-VN-NamMinhNeural', name: 'Nam Minh (edge-tts)', gender: 'nam', region: 'Bắc', style: 'cần mạng', engine: 'edge' },
+  { id: 'edge:vi-VN-HoaiMyNeural', name: 'Hoài My (edge-tts)', gender: 'nữ', region: 'Bắc', style: 'cần mạng', engine: 'edge', lang: 'vi' },
+  { id: 'edge:vi-VN-NamMinhNeural', name: 'Nam Minh (edge-tts)', gender: 'nam', region: 'Bắc', style: 'cần mạng', engine: 'edge', lang: 'vi' },
+  { id: 'edge:en-US-AvaMultilingualNeural', name: 'Ava (US, nữ, edge-tts)', gender: 'nữ', region: 'US', style: 'cần mạng', engine: 'edge', lang: 'en' },
+  { id: 'edge:en-US-AndrewNeural', name: 'Andrew (US, nam, edge-tts)', gender: 'nam', region: 'US', style: 'cần mạng', engine: 'edge', lang: 'en' },
+  { id: 'edge:en-GB-SoniaNeural', name: 'Sonia (UK, nữ, edge-tts)', gender: 'nữ', region: 'UK', style: 'cần mạng', engine: 'edge', lang: 'en' },
+  { id: 'edge:en-GB-RyanNeural', name: 'Ryan (UK, nam, edge-tts)', gender: 'nam', region: 'UK', style: 'cần mạng', engine: 'edge', lang: 'en' },
 ];
 export const VOICE_SAMPLE_TEXT = 'Xin chào, đây là giọng đọc thử của Lumfin.';
+export const VOICE_SAMPLE_TEXT_EN = 'Hi there, this is a voice sample from Lumfin. Save twelve percent more every month.';
+/** Câu nghe thử theo ngôn ngữ của giọng. */
+export const sampleTextFor = (voice) => (voiceLang(voice) === 'en' ? VOICE_SAMPLE_TEXT_EN : VOICE_SAMPLE_TEXT);
+export { voiceLang, detectLang };
 
 const hasPyModule = (m) => spawnSync(PY, ['-c', `import importlib.util,sys;sys.exit(0 if importlib.util.find_spec('${m}') else 1)`], { windowsHide: true, timeout: 20000 }).status === 0;
 let tools = null;
-/** Máy có VieNeu / edge-tts không (kiểm 1 lần mỗi tiến trình). */
+/** Máy có VieNeu / Kokoro / edge-tts không (kiểm 1 lần mỗi tiến trình). */
 export function ttsAvailable(refresh = false) {
-  if (!tools || refresh) tools = { vieneu: hasPyModule('vieneu'), edge: hasPyModule('edge_tts') };
+  if (!tools || refresh) tools = { vieneu: hasPyModule('vieneu'), kokoro: hasPyModule('kokoro') && hasPyModule('soundfile'), edge: hasPyModule('edge_tts') };
   return tools;
 }
 
-/** { engine, speaker } cho 1 giá trị voice. VieNeu không có trên máy → rơi về edge-tts cùng giới. */
+/** Giọng mặc định cho 1 ngôn ngữ ('vi' | 'en'). */
+export const defaultVoiceFor = (lang) => (lang === 'en' ? DEFAULT_VOICE_EN : DEFAULT_VOICE);
+
+/** { engine, speaker, lang } cho 1 giá trị voice. VieNeu/Kokoro không có trên máy → rơi về edge-tts cùng ngôn ngữ, cùng giới. */
 export function voiceEngine(voice) {
-  if (String(voice).startsWith('edge:')) return { engine: 'edge', speaker: voice.slice(5) };
+  const lang = voiceLang(voice);
+  if (String(voice).startsWith('edge:')) return { engine: 'edge', speaker: voice.slice(5), lang };
+  if (/^[a-z]{2}-[A-Z]{2}-\w+Neural$/.test(voice)) return { engine: 'edge', speaker: voice, lang };
+  if (isKokoroVoice(voice)) return ttsAvailable().kokoro ? { engine: 'kokoro', speaker: voice, lang } : { engine: 'edge', speaker: edgeVoiceFor(voice), lang };
   if (!ttsAvailable().vieneu) {
     const v = VIENEU_VOICES.find((x) => x.id === voice);
-    return { engine: 'edge', speaker: v?.gender === 'nữ' ? 'vi-VN-HoaiMyNeural' : 'vi-VN-NamMinhNeural' };
+    return { engine: 'edge', speaker: v?.gender === 'nữ' ? 'vi-VN-HoaiMyNeural' : 'vi-VN-NamMinhNeural', lang };
   }
-  return { engine: 'vieneu', speaker: voice };
+  return { engine: 'vieneu', speaker: voice, lang };
 }
 
 /** Chuẩn hoá + kiểm tuỳ chọn. Thiếu trường → auto / auto / true. */
@@ -47,8 +68,11 @@ export function normalizeAudioPrefs(a) {
   const music = String(a.music ?? 'auto').trim() || 'auto';
   if (!['auto', 'none', ...MUSIC_STYLES].includes(music)) throw new Error(`audio.music "${music}" không có (auto | none | ${MUSIC_STYLES.join(' | ')})`);
   const voice = String(a.voice ?? 'auto').trim() || 'auto';
-  const known = ['auto', 'none', ...VIENEU_VOICES.map((v) => v.id), ...EDGE_VOICES.map((v) => v.id)];
-  if (!known.includes(voice) && !/^edge:vi-VN-\w+Neural$/.test(voice)) throw new Error(`audio.voice "${voice}" không có (auto | none | tên giọng: ${VIENEU_VOICES.map((v) => v.id).join(', ')})`);
+  const known = ['auto', 'none', ...VIENEU_VOICES.map((v) => v.id), ...KOKORO_VOICES.map((v) => v.id), ...EDGE_VOICES.map((v) => v.id)];
+  // ngoài danh sách vẫn nhận: giọng Kokoro khác (am_puck…) và mọi giọng edge-tts dạng edge:xx-XX-…Neural
+  if (!known.includes(voice) && !isKokoroVoice(voice) && !/^edge:[a-z]{2}-[A-Z]{2}-\w+Neural$/.test(voice)) {
+    throw new Error(`audio.voice "${voice}" không có (auto | none | tên giọng: ${[...VIENEU_VOICES, ...KOKORO_VOICES].map((v) => v.id).join(', ')})`);
+  }
   const sfx = a.sfx === undefined ? true : !(a.sfx === false || a.sfx === 'false' || a.sfx === 0 || a.sfx === '0');
   return { music, voice, sfx };
 }
@@ -88,12 +112,20 @@ export function applyAudioPrefs(spec, prefs) {
 /** Danh sách cho UI / API. */
 export function audioOptions() {
   const t = ttsAvailable();
+  const edge = (lang) => (t.edge ? EDGE_VOICES.filter((v) => v.lang === lang) : []);
+  const hints = [
+    t.vieneu ? null : `Cài giọng đọc: pip install vieneu${t.edge ? ' (đang dùng edge-tts, cần mạng)' : ' (hoặc pip install edge-tts)'}`,
+    t.kokoro ? null : `Cài giọng Anh: pip install kokoro soundfile${t.edge ? ' (đang dùng edge-tts, cần mạng)' : ''}`,
+  ].filter(Boolean);
   return {
     music: [{ id: 'auto', name: 'Tự chọn theo mẫu' }, { id: 'none', name: 'Không nhạc' }, ...MUSIC_LIST.map((m) => ({ id: m.name, name: m.name, desc: m.desc }))],
+    // giọng có `lang` ('vi' | 'en'): UI nhóm theo <optgroup>. "auto" = đoán ngôn ngữ từ nội dung (có dấu tiếng Việt → vi).
     voices: [{ id: 'auto', name: 'Theo mẫu (chỉ đọc khi mẫu có lời)' }, { id: 'none', name: 'Không lời đọc' },
-      ...(t.vieneu ? VIENEU_VOICES : []), ...(t.edge ? EDGE_VOICES : [])],
-    vieneu: t.vieneu, edgeTts: t.edge,
-    hint: t.vieneu ? null : `Cài giọng đọc: pip install vieneu${t.edge ? ' (đang dùng edge-tts, cần mạng)' : ' (hoặc pip install edge-tts)'}`,
-    sampleText: VOICE_SAMPLE_TEXT,
+      ...(t.vieneu ? VIENEU_VOICES : []), ...edge('vi'), ...(t.kokoro ? KOKORO_VOICES : []), ...edge('en')],
+    langs: [{ id: 'vi', name: 'Tiếng Việt' }, { id: 'en', name: 'English' }],
+    vieneu: t.vieneu, kokoro: t.kokoro, edgeTts: t.edge,
+    hint: hints.length ? hints.join(' · ') : null,
+    hints,
+    sampleText: VOICE_SAMPLE_TEXT, sampleTextEn: VOICE_SAMPLE_TEXT_EN,
   };
 }

@@ -41,3 +41,4 @@ __pycache__/
 engine/audio/samples/voices/
 jobs/*/audio/
 _pr/
+_plans/

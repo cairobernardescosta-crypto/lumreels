@@ -27,7 +27,7 @@
     if (playingBtn === btn) { player.pause(); setBtn(btn, 'idle'); playingBtn = null; return; }
     if (playingBtn) { player.pause(); setBtn(playingBtn, 'idle'); }
     playingBtn = btn; setBtn(btn, 'load');
-    if (note) note.textContent = url.includes('voice=') ? 'Đang tạo giọng mẫu… (VieNeu lần đầu có thể mất vài phút)' : '';
+    if (note) note.textContent = url.includes('voice=') ? 'Đang tạo giọng mẫu… (lần đầu nạp mô hình có thể mất vài phút)' : '';
     try {
       const r = await fetch(url);
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'không tạo được bản nghe thử');
@@ -50,8 +50,16 @@
     const keep = keepLabel ? '<option value="">Giữ như hiện tại</option>' : '';
     const music = (opts?.music || [{ id: 'auto', name: 'Tự chọn theo mẫu' }]).map((m) =>
       `<option value="${esc(m.id)}" ${cur.music === m.id ? 'selected' : ''}>${esc(m.id === 'auto' || m.id === 'none' ? m.name : m.id + ' — ' + (m.desc || ''))}</option>`).join('');
-    const voices = (opts?.voices || [{ id: 'auto', name: 'Theo mẫu' }]).map((v) =>
-      `<option value="${esc(v.id)}" ${cur.voice === v.id ? 'selected' : ''}>${esc(v.engine ? `${v.name} · ${v.gender}, ${v.region} · ${v.style}` : v.name)}</option>`).join('');
+    // giọng nhóm theo ngôn ngữ (<optgroup> Tiếng Việt / English); auto/none đứng đầu, không nhóm.
+    // Giọng Anh đã có vùng + giới trong tên ("Heart (US, nữ)") nên chỉ thêm kiểu giọng.
+    const vOpt = (v) => `<option value="${esc(v.id)}" ${cur.voice === v.id ? 'selected' : ''}>${esc(!v.engine ? v.name
+      : v.lang === 'en' ? `${v.name} · ${v.style}` : `${v.name} · ${v.gender}, ${v.region} · ${v.style}`)}</option>`;
+    const allV = opts?.voices || [{ id: 'auto', name: 'Theo mẫu' }];
+    const langs = opts?.langs || [{ id: 'vi', name: 'Tiếng Việt' }, { id: 'en', name: 'English' }];
+    const voices = allV.filter((v) => !v.engine).map(vOpt).join('') + langs.map((l) => {
+      const vs = allV.filter((v) => v.engine && (v.lang || 'vi') === l.id);
+      return vs.length ? `<optgroup label="${esc(l.name)}">${vs.map(vOpt).join('')}</optgroup>` : '';
+    }).join('');
     return `
       <label class="field" for="${id}m">Nhạc nền</label>
       <div class="ap-row"><select id="${id}m" data-ap="music">${keep}${music}</select>
@@ -60,7 +68,7 @@
       <div class="ap-row"><select id="${id}v" data-ap="voice">${keep}${voices}</select>
         <button type="button" class="ap-play" data-prev="voice" data-label="Nghe thử giọng đọc" aria-label="Nghe thử giọng đọc">${ICON_PLAY}</button></div>
       <label class="ap-switch"><input type="checkbox" data-ap="sfx" ${cur.sfx === false ? '' : 'checked'} /><span class="ap-knob" aria-hidden="true"></span> Tiếng động gắn theo chuyển động</label>
-      ${opts?.hint ? `<div class="hint ap-hint">${esc(opts.hint)}</div>` : ''}
+      ${(opts?.hints || (opts?.hint ? [opts.hint] : [])).map((h) => `<div class="hint ap-hint">${esc(h)}</div>`).join('')}
       <div class="hint ap-note" aria-live="polite"></div>`;
   }
   function readControls(box) {
