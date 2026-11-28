@@ -113,10 +113,16 @@ def build(edl: dict, draft_captions: bool):
     if (fr.out_w, fr.out_h) != (OUT_W, OUT_H):
         fr.out_w, fr.out_h = OUT_W, OUT_H
     zooms = Zooms(edl, tl, fr, clip)
+    glass = Glass(edl, tl) if edl.get("graphics") else None
+    squeeze = Squeeze(edl, tl) if any(g.get("squeeze") for g in edl.get("graphics", [])) else None
     caps = DraftCaptions(edl, tl) if draft_captions and edl["captions"]["words"] else None
 
     def draw(frame, j, t):
         zooms.apply(frame, j, t)
+        if squeeze is not None:
+            squeeze.apply(frame, t)
+        if glass is not None:
+            glass.apply(frame, t)
         if caps is not None:
             caps.draw(frame, t)
 
@@ -175,6 +181,90 @@ class Zooms:
         y0 = min(max(cy - h * 0.42, 0.0), OUT_H - h)
         m = np.array([[s, 0.0, -x0 * s], [0.0, s, -y0 * s]], np.float64)
         frame[:] = cv2.warpAffine(frame, m, (OUT_W, OUT_H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+# ---- squeeze the picture while a graphic needs the room above a close face ----------------------------------------
+
+class Squeeze:
+    """edit/graphics.mjs sets `squeeze` {scale, anchorY} on a graphic when the face fills the frame: during that
+    graphic the whole picture shrinks about (centre, anchorY) — the chin stays put, the top of the head comes down —
+    eased in 0.3 s and out 0.25 s; around it, the same picture blurred and darkened."""
+
+    IN, OUT_ = 0.3, 0.25
+
+    def __init__(self, edl: dict, tl):
+        self.items = [(tl.to_output_nearest(float(g["start"])), tl.to_output_nearest(float(g["end"])),
+                       float(g["squeeze"]["scale"]), float(g["squeeze"]["anchorY"]))
+                      for g in edl.get("graphics", []) if g.get("squeeze")]
+
+    def at(self, t: float):
+        for t0, t1, k, ay in self.items:
+            if t0 <= t < t1:
+                e = min(_ease((t - t0) / self.IN), _ease((t1 - t) / self.OUT_))
+                return 1.0 - (1.0 - k) * e, ay
+        return 1.0, 0.0
+
+    def apply(self, frame, t: float) -> None:
+        s, ay = self.at(t)
+        if s > 0.999:
+            return
+        import cv2
+        import numpy as np
+
+        small = cv2.resize(frame, (OUT_W // 10, OUT_H // 10), interpolation=cv2.INTER_AREA)
+        bg = cv2.resize(cv2.GaussianBlur(small, (0, 0), 4), (OUT_W, OUT_H), interpolation=cv2.INTER_LINEAR)
+        m = np.array([[s, 0.0, OUT_W / 2 * (1 - s)], [0.0, s, ay * (1 - s)]], np.float64)
+        fg = cv2.warpAffine(frame, m, (OUT_W, OUT_H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        x0, y0 = int(np.ceil(OUT_W / 2 * (1 - s))), int(np.ceil(ay * (1 - s)))
+        x1, y1 = int(np.floor(x0 + OUT_W * s)) - 1, int(np.floor(y0 + OUT_H * s)) - 1
+        out = (bg.astype(np.float32) * 0.5).astype(np.uint8)
+        out[y0:y1, x0:x1] = fg[y0:y1, x0:x1]
+        frame[:] = out
+
+
+# ---- frosted glass under the graphics (edit/graphics.mjs draws the card itself in the HyperFrames layer) ----------
+
+class Glass:
+    """Blurs the video under each graphic's card (rounded box), fading in/out with the card, so the semi-dark card of the
+    overlay reads as frosted glass. Price tags and stickers are solid and get no glass."""
+
+    ENTER, LEAVE, RADIUS = 0.15, 0.22, 38
+
+    def __init__(self, edl: dict, tl):
+        import numpy as np
+
+        self.items = []
+        for g in edl.get("graphics", []):
+            b = g.get("box")
+            if not b or g["type"] in ("price_tag", "sticker"):
+                continue
+            x0, y0 = max(0, int(round(b["x"]))), max(0, int(round(b["y"])))
+            x1, y1 = min(OUT_W, int(round(b["x"] + b["w"]))), min(OUT_H, int(round(b["y"] + b["h"])))
+            if x1 - x0 < 8 or y1 - y0 < 8:
+                continue
+            r = max(4, int(self.RADIUS * float(b.get("scale", 1))))
+            yy, xx = np.mgrid[0:y1 - y0, 0:x1 - x0]
+            w, h = x1 - x0, y1 - y0
+            dx = np.maximum(np.maximum(r - xx, xx - (w - 1 - r)), 0)
+            dy = np.maximum(np.maximum(r - yy, yy - (h - 1 - r)), 0)
+            mask = np.clip(r + 0.5 - np.sqrt(dx * dx + dy * dy), 0, 1).astype(np.float32)[..., None]
+            self.items.append((tl.to_output_nearest(float(g["start"])), tl.to_output_nearest(float(g["end"])), x0, y0, x1, y1, mask))
+
+    def apply(self, frame, t: float) -> None:
+        import cv2
+        import numpy as np
+
+        for t0, t1, x0, y0, x1, y1, mask in self.items:
+            if not (t0 <= t < t1):
+                continue
+            a = min(_ease((t - t0) / self.ENTER), _ease((t1 - t) / self.LEAVE))
+            if a <= 0.01:
+                continue
+            reg = frame[y0:y1, x0:x1]
+            small = cv2.resize(reg, ((x1 - x0) // 4 or 1, (y1 - y0) // 4 or 1), interpolation=cv2.INTER_AREA)
+            blur = cv2.resize(cv2.GaussianBlur(small, (0, 0), 6), (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+            m = mask * a
+            frame[y0:y1, x0:x1] = (reg.astype(np.float32) * (1 - m) + blur.astype(np.float32) * m).astype(np.uint8)
 
 
 # ---- draft captions (PIL) -------------------------------------------------------------------------------------
@@ -384,6 +474,68 @@ def cmd_stills(edl_path: Path, out: Path, count: int, draft_captions: bool) -> d
     return {"out": str(out), "times": [round(t, 2) for t in times]}
 
 
+# What a graphic must keep clear of: the detector's own box (BlazeFace's box already runs wide of the cheeks and
+# below the chin) grown upward for the hair. Measured on the founder's review clip (28/11/2026): `head()` (+60% up,
+# +20% sides) came out about twice the visible head and left no room for any graphic in a close talking-head shot.
+GRAPHIC_HEAD = {"left": 0.04, "top": 0.20, "right": 0.04, "bottom": 0.04}
+
+
+def _graphic_head(face, k: int, near: int):
+    """The face at source frame k from the detector's own boxes (the nearest within `near` frames; the detector runs
+    on every frame but misses some), so B-roll without a face leaves the whole frame to the graphics; None when no
+    face is there. Boxes of implausible size are ignored."""
+    import numpy as np
+
+    from fx.core.layout import Rect
+
+    lo, hi = max(0, k - near), min(face.n - 1, k + near)
+    best = None
+    for i in range(lo, hi + 1):
+        x = face.raw[i, 0]
+        if not np.isnan(x) and not (0.05 * face.height <= face.raw[i, 3] <= 0.7 * face.height):
+            continue
+        if np.isnan(x) or (best is not None and abs(i - k) >= abs(best - k)):
+            continue
+        best = i
+    if best is None:
+        return None
+    x, y, w, h, _ = face.raw[best]
+    g = GRAPHIC_HEAD
+    return Rect(x - g["left"] * w, y - g["top"] * h, x + w + g["right"] * w, y + h + g["bottom"] * h)
+
+
+def cmd_faces(edl_path: Path, out: Path, step: float) -> dict:
+    """Head box in OUTPUT pixels (after reframe and zoom) every `step` s of the output: what graphics must avoid."""
+    edl = load_edl(edl_path)
+    clip, tl, fr, _draw = build(edl, False)
+    zooms = Zooms(edl, tl, fr, clip)
+    fps = clip.info.rate
+    rows = []
+    n = int(tl.duration / step) + 1
+    face = clip.face if clip.face.any() else None
+    near = int(round(0.5 * fps))
+    for m in range(n):
+        t = min(tl.duration, m * step)
+        k = tl.source_frame(int(round(t * fps)), fps, clip.info.frames)
+        head = _graphic_head(face, k, near) if face is not None else None
+        if head is None:
+            rows.append([round(t, 3), None])
+            continue
+        r = fr.to_output(head, k)
+        x0, y0, x1, y1 = r.x0, r.y0, r.x1, r.y1
+        s, cx, cy = zooms.scale_at(t)
+        if s > 1.001:
+            w, h = OUT_W / s, OUT_H / s
+            ox = min(max(cx - w / 2, 0.0), OUT_W - w)
+            oy = min(max(cy - h * 0.42, 0.0), OUT_H - h)
+            x0, x1, y0, y1 = (x0 - ox) * s, (x1 - ox) * s, (y0 - oy) * s, (y1 - oy) * s
+        bx = [round(max(0, x0)), round(max(0, y0)), round(min(OUT_W, x1)), round(min(OUT_H, y1))]
+        rows.append([round(t, 3), bx if bx[2] - bx[0] > 8 and bx[3] - bx[1] > 8 else None])
+    data = {"step": step, "found_share": round(float(clip.face.found_share), 3) if clip.face.any() else 0.0, "boxes": rows}
+    out.write_text(json.dumps(data), encoding="utf-8")
+    return {"out": str(out), "samples": len(rows)}
+
+
 # ---- qc ---------------------------------------------------------------------------------------------------------
 
 def cmd_qc(video_path: Path, out: Path) -> dict:
@@ -405,6 +557,8 @@ def main(argv=None) -> int:
     r.add_argument("--draft-captions", action="store_true"); r.add_argument("--no-check", action="store_true")
     s = sub.add_parser("stills"); s.add_argument("edl"); s.add_argument("--out", required=True)
     s.add_argument("--count", type=int, default=16); s.add_argument("--draft-captions", action="store_true")
+    f = sub.add_parser("faces"); f.add_argument("edl"); f.add_argument("--out", required=True)
+    f.add_argument("--step", type=float, default=0.25)
     q = sub.add_parser("qc"); q.add_argument("video"); q.add_argument("--out", required=True)
     args = ap.parse_args(argv)
     try:
@@ -414,6 +568,8 @@ def main(argv=None) -> int:
             res = cmd_render(Path(args.edl).resolve(), Path(args.out).resolve(), args.draft_captions, not args.no_check)
         elif args.cmd == "stills":
             res = cmd_stills(Path(args.edl).resolve(), Path(args.out).resolve(), args.count, args.draft_captions)
+        elif args.cmd == "faces":
+            res = cmd_faces(Path(args.edl).resolve(), Path(args.out).resolve(), args.step)
         else:
             res = cmd_qc(Path(args.video).resolve(), Path(args.out).resolve())
     except (ValueError, KeyError, FileNotFoundError) as e:

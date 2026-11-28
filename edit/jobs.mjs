@@ -95,13 +95,23 @@ export async function createEdit(input) {
   if (music && (!fs.existsSync(music) || !fs.statSync(music).isFile())) throw new Error(`không thấy file nhạc ${input.music}`);
   const info = await checkMedia(video, music);
   const content = String(input.content || '').slice(0, 2000);
+  const target = parseTarget(input.target);
+  if (target && target >= info.duration) throw Object.assign(new Error(`--target ${target} s không ngắn hơn video (${Math.round(info.duration)} s)`), { code: 400 });
   return writeJob(id, {
     status: 'queued', action: 'edit', step: null, stepIndex: -1, stepTotal: STEPS.length, pct: 0, note: '',
     source: video, sourceName: input.sourceName || path.basename(video), sourceSeconds: +info.duration.toFixed(2),
     style, music, musicName: input.musicName || (music ? path.basename(music) : null),
-    content, names: parseNames(input.names), draft: !!input.draft, llm: input.llm === 'off' ? 'off' : 'on',
+    content, names: parseNames(input.names), draft: !!input.draft, llm: input.llm === 'off' ? 'off' : 'on', target,
     createdAt: new Date().toISOString(), error: null, out: null, pid: process.pid,
   });
+}
+
+/** --target (giây của short muốn ra): rỗng → null; số nguyên 15–180, sai → throw 400. */
+export function parseTarget(v) {
+  if (v === undefined || v === null || v === '' || v === false) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 15 || n > 180) throw Object.assign(new Error('target phải là số giây 15–180 (vd 45)'), { code: 400 });
+  return Math.round(n);
 }
 
 // ---- khoá toàn máy ------------------------------------------------------------------------------------------------
@@ -189,7 +199,7 @@ export async function runEditJob(id, { log = () => {} } = {}) {
     let r;
     try {
       r = await editVideo(job.source, {
-        id, style: job.style, music: job.music, content: job.content, names: job.names, draft: job.draft, llm: job.llm, log, progress: onProgress(id),
+        id, style: job.style, music: job.music, content: job.content, names: job.names, draft: job.draft, llm: job.llm, target: job.target, log, progress: onProgress(id),
       });
     } catch (e) { r = { ok: false, id, error: e.message }; }
     const freed = cleanupEdit(id);
