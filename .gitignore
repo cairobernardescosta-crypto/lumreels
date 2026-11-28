@@ -40,3 +40,4 @@ __pycache__/
 *.pyc
 engine/audio/samples/voices/
 jobs/*/audio/
+_pr/

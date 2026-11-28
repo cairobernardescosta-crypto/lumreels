@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  <a href="https://reels.lumtek.net"><img alt="Xem 104 mẫu" src="https://img.shields.io/badge/xem_104_m%E1%BA%ABu-reels.lumtek.net-ff4f6d?style=for-the-badge"></a>
+  <a href="https://reels.lumtek.net"><img alt="Xem các mẫu" src="https://img.shields.io/badge/xem_m%E1%BA%ABu-reels.lumtek.net-ff4f6d?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-a46bff?style=for-the-badge"></a>
   <img alt="Node 22+" src="https://img.shields.io/badge/node-22%2B-3c873a?style=for-the-badge&logo=node.js&logoColor=white">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-s%E1%BA%B5n_s%C3%A0ng-111?style=for-the-badge">
 </p>
 
 <p align="center">
-  <b>LumReels</b> biến một đoạn chữ thành video dọc 1080×1920 theo một trong 104 mẫu phong cách.<br>
+  <b>LumReels</b> biến một đoạn chữ thành video dọc 1080×1920 theo một trong hơn 100 mẫu phong cách (mỗi tuần thêm mẫu mới).<br>
   Không cắt ghép footage, không kho template kéo thả: AI đọc bản mô tả phong cách rồi <b>viết một cảnh HTML/SVG/WebGL mới</b>, máy render ra MP4 có nhạc, tiếng động và giọng đọc tiếng Việt.
 </p>
 
@@ -25,7 +25,7 @@
 
 |  |  |
 |---|---|
-| 🎬 **104 mẫu phong cách** | Faceless, quảng cáo, đa phong cách: shader vũ trụ, 3D low-poly, giấy cắt, pixel 8-bit, risograph, terminal… Mỗi mẫu là một file mô tả bằng chữ (màu, font, bố cục, nhịp theo giây), không kèm video gốc. |
+| 🎬 **Hơn 100 mẫu phong cách** | Faceless, quảng cáo, đa phong cách: shader vũ trụ, 3D low-poly, giấy cắt, pixel 8-bit, risograph, terminal… Mỗi mẫu là một file mô tả bằng chữ (màu, font, bố cục, nhịp theo giây), không kèm video gốc. |
 | ✍️ **AI viết cảnh, không ghép template** | Claude viết cảnh mới cho từng nội dung, tự xem ảnh xem thử và sửa. Nút **Viết lại kịch bản** xếp chữ của mày vào đúng ô của mẫu. |
 | 🔊 **Âm thanh trọn gói** | 6 kiểu nhạc nền, ~30 tiếng động gắn theo chuyển động, giọng Việt (VieNeu chạy trên máy, dự phòng edge-tts), chuẩn −14 LUFS. Đổi nhạc/giọng không phải dựng lại hình. |
 | 🤖 **Cho AI agent gọi thẳng** | MCP server, CLI và REST. Claude, Codex hay agent bất kỳ: tạo video, gửi cảnh, xem thử, render, hẹn giờ, chép MP4 ra Google Drive. |
@@ -35,8 +35,8 @@
 ## Thư viện mẫu
 
 <p align="center">
-  <a href="https://reels.lumtek.net"><img src="docs/img/readme/mau.jpg" alt="Lưới 104 mẫu phong cách của LumReels" width="100%"></a>
-  <br><sub>Cả 104 mẫu đều đã dựng thử bằng chính LumReels. Bấm để xem video có tiếng trên <a href="https://reels.lumtek.net">reels.lumtek.net</a>.</sub>
+  <a href="https://reels.lumtek.net"><img src="docs/img/readme/mau.jpg" alt="Lưới mẫu phong cách của LumReels" width="100%"></a>
+  <br><sub>Mẫu nào cũng đã dựng thử bằng chính LumReels. Bấm để xem video có tiếng trên <a href="https://reels.lumtek.net">reels.lumtek.net</a>.</sub>
 </p>
 
 ## Chạy thử trong 2 phút
