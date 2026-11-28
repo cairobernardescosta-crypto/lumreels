@@ -1,0 +1,413 @@
+"""LumReels Edit: the Python side, built on the AskEditor pack's core (edit/askeditor/fx, MIT).
+
+    python -X utf8 lumedit.py analyze <proxy.mp4> --out analysis.json
+    python -X utf8 lumedit.py render <edl.json> --out base.mp4 [--draft-captions] [--no-check]
+    python -X utf8 lumedit.py stills <edl.json> --out preview.jpg [--count 16] [--draft-captions]
+    python -X utf8 lumedit.py qc <final.mp4> --out qc.json
+
+Talks to Node line by line: `@progress {json}` while it works, and one `@result {json}` at the end
+({"ok": true, ...} or {"ok": false, "error": "..."}). Exit 0 on success, 2 on bad input, 3 when setup
+is missing, 1 on any other failure.
+
+Everything in an EDL is in source seconds; the proxy shares the source's time axis. The render is
+one pass: AskEditor's Timeline (the kept stretches, with the source sound joined by 20 ms
+crossfades) and Framing (9:16 window following the face), then our zooms and draft captions drawn
+on each output frame.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+import time
+import traceback
+from functools import lru_cache
+from pathlib import Path
+
+PACK = Path(__file__).resolve().parents[1] / "askeditor"
+sys.path.insert(0, str(PACK))
+os.environ.setdefault("GLOG_minloglevel", "2")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+
+OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
+SAFE = (120 / 1080, 0.10, 960 / 1080, 0.80)  # x0, y0, x1, y1 as shares of the frame
+
+
+def emit(kind: str, obj: dict) -> None:
+    print(f"@{kind} " + json.dumps(obj, ensure_ascii=False), flush=True)
+
+
+def progress(step: str, **kw) -> None:
+    emit("progress", {"step": step, **kw})
+
+
+# ---- analyze ---------------------------------------------------------------------------------------------
+
+def cmd_analyze(proxy: Path, out: Path) -> dict:
+    from fx.core.clip import Clip
+    from fx.core import words as wordsmod
+
+    t0 = time.time()
+    clip = Clip(proxy)
+    info = clip.info
+    progress("words", note=f"chép lời ({os.environ.get('FX_WHISPER') or 'small.en'}, {wordsmod.LANG})")
+    ws = clip.words
+    t_words = time.time() - t0
+    progress("quiet")
+    quiet = clip.quiet
+    progress("face")
+    t1 = time.time()
+    face = clip.face
+    t_face = time.time() - t1
+    fps = info.rate
+    faces = []
+    step = max(1, int(round(fps / 2)))
+    for i in range(0, info.frames, step):
+        b = face.box(i) if face.any() else None
+        faces.append(None if b is None else [round(i / fps, 2), round(b.x0), round(b.y0), round(b.w), round(b.h)])
+    data = {
+        "proxy": str(proxy), "duration": round(info.duration, 3), "fps": fps, "frames": info.frames,
+        "width": info.width, "height": info.height,
+        "words": [{"i": i, "w": w.text, "s": round(w.start, 3), "e": round(w.end, 3), "p": round(w.prob, 3)}
+                  for i, w in enumerate(ws)],
+        "unsure": [{"w": w.text, "s": round(w.start, 3), "e": round(w.end, 3), "why": w.unsure} for w in clip.unsure],
+        "quiet": [[round(a, 3), round(b, 3)] for a, b in quiet],
+        "face": {"found_share": round(float(face.found_share), 3) if face.any() else 0.0,
+                 "every_half_second": [f for f in faces if f is not None]},
+        "hesitations": sorted(wordsmod.HESITATIONS),
+        "model": wordsmod.model_key("small.en"), "lang": wordsmod.LANG,
+        "seconds": {"words": round(t_words, 1), "face": round(t_face, 1), "total": round(time.time() - t0, 1)},
+    }
+    out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"out": str(out), "words": len(ws), "unsure": len(clip.unsure), "seconds": data["seconds"]}
+
+
+# ---- shared: the EDL as AskEditor objects ------------------------------------------------------------------
+
+def load_edl(path: Path) -> dict:
+    edl = json.loads(path.read_text(encoding="utf-8"))
+    if edl.get("version") != 1:
+        raise ValueError(f"EDL version {edl.get('version')!r} is not supported (want 1)")
+    return edl
+
+
+def build(edl: dict, draft_captions: bool):
+    from fx.core import framing as framing_mod
+    from fx.core.clip import Clip
+    from fx.core.timeline import Timeline
+
+    clip = Clip(edl["proxy"]["file"])
+    info = clip.info
+    if abs(info.rate - OUT_FPS) > 0.01:
+        raise ValueError(f"the proxy runs at {info.rate} fps; it must be the 30 fps proxy")
+    segs = tuple((float(k["start"]), min(float(k["end"]), info.duration)) for k in edl["keep"])
+    tl = Timeline(tuple((a, b) for a, b in segs if b - a > 1e-3))
+    mode = edl["reframe"]["mode"]
+    face = clip.face if mode == "face" else None
+    fr = framing_mod.plan(info.width, info.height, info.rate, info.frames, face, shape="9:16",
+                          size=(OUT_W, OUT_H), mode={"face": "track", "center": "center", "fill": "fill",
+                                                     "none": "center"}[mode])
+    if (fr.out_w, fr.out_h) != (OUT_W, OUT_H):
+        fr.out_w, fr.out_h = OUT_W, OUT_H
+    zooms = Zooms(edl, tl, fr, clip)
+    caps = DraftCaptions(edl, tl) if draft_captions and edl["captions"]["words"] else None
+
+    def draw(frame, j, t):
+        zooms.apply(frame, j, t)
+        if caps is not None:
+            caps.draw(frame, t)
+
+    return clip, tl, fr, draw
+
+
+# ---- zooms ---------------------------------------------------------------------------------------------------
+
+def _ease(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+class Zooms:
+    """Each zoom of the EDL on the output picture: a punch (in fast, hold, out) or a slow push, about
+    the face where the zoom begins (or the upper middle of the frame when no face is found)."""
+
+    PUNCH_IN, PUNCH_OUT = 0.08, 0.12
+
+    def __init__(self, edl: dict, tl, fr, clip):
+        self.items = []
+        fps = clip.info.rate
+        for z in edl["zooms"]:
+            t0 = tl.to_output_nearest(float(z["at"]))
+            k = tl.source_frame(int(round(t0 * fps)), fps, clip.info.frames)
+            cx, cy = OUT_W / 2, OUT_H * 0.40
+            head = clip.face.head(k) if clip.face.any() else None
+            if head is not None:
+                r = fr.to_output(head, k)
+                cx, cy = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
+            self.items.append((t0, float(z["dur"]), float(z["scale"]), z["kind"], cx, cy))
+
+    def scale_at(self, t: float):
+        for t0, dur, s, kind, cx, cy in self.items:
+            if t0 <= t < t0 + dur:
+                u = t - t0
+                if kind == "punch":
+                    k = _ease(u / self.PUNCH_IN) if u < self.PUNCH_IN else 1.0
+                    if u > dur - self.PUNCH_OUT:
+                        k = min(k, _ease((dur - u) / self.PUNCH_OUT))
+                else:  # push: a slow ease in over the whole stretch, a short way back at the end
+                    back = min(0.3, dur * 0.2)
+                    k = _ease(u / (dur - back)) if u < dur - back else _ease((dur - u) / back)
+                return 1.0 + (s - 1.0) * k, cx, cy
+        return 1.0, 0.0, 0.0
+
+    def apply(self, frame, j: int, t: float) -> None:
+        s, cx, cy = self.scale_at(t)
+        if s <= 1.001:
+            return
+        import cv2
+        import numpy as np
+
+        w, h = OUT_W / s, OUT_H / s
+        x0 = min(max(cx - w / 2, 0.0), OUT_W - w)
+        y0 = min(max(cy - h * 0.42, 0.0), OUT_H - h)
+        m = np.array([[s, 0.0, -x0 * s], [0.0, s, -y0 * s]], np.float64)
+        frame[:] = cv2.warpAffine(frame, m, (OUT_W, OUT_H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+# ---- draft captions (PIL) -------------------------------------------------------------------------------------
+
+STYLE_DRAFT = {
+    # text colour, highlight colour, active-word colour (None = no karaoke), size, uppercase
+    "sach-gon": ((255, 255, 255), (252, 232, 2), None, 76, False),
+    "phu-de-nay-mau": ((255, 255, 255), (252, 232, 2), (252, 232, 2), 92, True),
+}
+
+
+@lru_cache(maxsize=8)
+def _font(size: int):
+    from PIL import ImageFont
+
+    path = PACK / "fonts" / "BeVietnamPro" / "BeVietnamPro-800.ttf"
+    if not path.exists():
+        raise FileNotFoundError("Be Vietnam Pro is missing: run node edit/setup.mjs")
+    return ImageFont.truetype(str(path), size)
+
+
+def caption_cards(edl: dict, tl) -> list[dict]:
+    """The caption words in cards of at most maxWords, broken at a sentence end or a pause, timed
+    in output seconds. Shared by the draft and (through the same rule in Node) the main captions."""
+    cap = edl["captions"]
+    most = int(cap["maxWords"])
+    cards, cur = [], []
+    words = cap["words"]
+    for n, w in enumerate(words):
+        cur.append(w)
+        nxt = words[n + 1] if n + 1 < len(words) else None
+        ends = w["w"].rstrip().endswith((".", "?", "!", ",", ":", ";", "…"))
+        gap = (nxt["start"] - w["end"]) if nxt else 99
+        if len(cur) >= most or ends or gap > 0.45 or nxt is None:
+            cards.append(cur)
+            cur = []
+    out = []
+    for c in cards:
+        out.append({"words": c, "start": tl.to_output_nearest(c[0]["start"]),
+                    "end": tl.to_output_nearest(c[-1]["end"])})
+    for a, b in zip(out, out[1:]):  # no flicker between cards close together
+        if 0 <= b["start"] - a["end"] < 0.4:
+            a["end"] = b["start"]
+    for c in out:
+        c["end"] = max(c["end"], c["start"] + 0.25)
+        c["word_out"] = [tl.to_output_nearest(w["start"]) for w in c["words"]]
+    return out
+
+
+class DraftCaptions:
+    def __init__(self, edl: dict, tl):
+        cap = edl["captions"]
+        self.cards = caption_cards(edl, tl)
+        self.hi = set(cap["highlights"])
+        self.base, self.hcol, self.active, self.size, self.upper = STYLE_DRAFT.get(cap["style"], STYLE_DRAFT["sach-gon"])
+        self.cy = OUT_H * (0.70 if cap["position"] == "lower" else 0.58)
+        self.cache: dict = {}
+
+    def sprite(self, ci: int, active: int):
+        key = (ci, active)
+        if key in self.cache:
+            return self.cache[key]
+        import numpy as np
+        from PIL import Image, ImageDraw
+
+        card = self.cards[ci]
+        font = _font(self.size)
+        maxw = (SAFE[2] - SAFE[0]) * OUT_W - 20
+        # trailing , . ; : are not shown (? ! … stay), as in the HyperFrames captions
+        toks = [((w["w"].rstrip(",.;:") or w["w"]), w["i"]) for w in card["words"]]
+        toks = [(t.upper() if self.upper else t, i) for t, i in toks]
+        space = font.getlength(" ")
+        lines, line, lw = [], [], 0.0
+        for text, i in toks:
+            tw = font.getlength(text)
+            if line and lw + space + tw > maxw:
+                lines.append(line)
+                line, lw = [], 0.0
+            line.append((text, i, tw))
+            lw += (space if len(line) > 1 else 0) + tw
+        if line:
+            lines.append(line)
+        lh = int(self.size * 1.22)
+        stroke = max(4, self.size // 11)
+        W, H = int(maxw + 2 * stroke + 8), lh * len(lines) + 2 * stroke + 8
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        for li, ln in enumerate(lines):
+            total = sum(t[2] for t in ln) + space * (len(ln) - 1)
+            x = (W - total) / 2
+            y = stroke + 4 + li * lh
+            for k, (text, i, tw) in enumerate(ln):
+                col = self.base
+                if i in self.hi:
+                    col = self.hcol
+                if self.active is not None and i == active:
+                    col = self.active
+                d.text((x, y), text, font=font, fill=col + (255,), stroke_width=stroke, stroke_fill=(0, 0, 0, 255))
+                x += tw + space
+        arr = np.asarray(img)
+        self.cache[key] = arr
+        return arr
+
+    def rect(self, ci: int):
+        a = self.sprite(ci, -1)
+        h, w = a.shape[:2]
+        x0 = int(round((OUT_W - w) / 2))
+        y0 = int(round(min(self.cy - h / 2, SAFE[3] * OUT_H - h)))
+        return x0, y0, w, h
+
+    def draw(self, frame, t: float) -> None:
+        import numpy as np
+
+        for ci, c in enumerate(self.cards):
+            if c["start"] <= t < c["end"]:
+                active = -1
+                for w, wo in zip(c["words"], c["word_out"]):
+                    if t >= wo:
+                        active = w["i"]
+                spr = self.sprite(ci, active)
+                x0, y0, w, h = self.rect(ci)
+                region = frame[y0:y0 + h, x0:x0 + w]
+                alpha = spr[:, :, 3:4].astype(np.float32) / 255.0
+                region[:] = (spr[:, :, :3] * alpha + region * (1 - alpha)).astype(np.uint8)
+                return
+
+
+# ---- render / stills --------------------------------------------------------------------------------------------
+
+def cmd_render(edl_path: Path, out: Path, draft_captions: bool, check: bool) -> dict:
+    from fx.core import render as rmod
+
+    edl = load_edl(edl_path)
+    t0 = time.time()
+    clip, tl, fr, draw = build(edl, draft_captions)
+    n = tl.output_frames(clip.info.rate)
+    last = [0.0]
+
+    def drawing(frame, j, t):
+        draw(frame, j, t)
+        now = time.time()
+        if now - last[0] > 2.0 or j == n - 1:
+            last[0] = now
+            progress("render", done=j + 1, total=n, pct=round(100 * (j + 1) / n))
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fade = float(edl["audio"]["crossfadeMs"]) / 1000.0
+    res = rmod.render(clip, tl, fr, drawing, out, fade=fade, crf=18)
+    t_render = time.time() - t0
+    result = {"out": res["path"], "frames": res["frames"], "seconds_out": res["seconds_out"],
+              "joins": len(tl.joins), "framing": fr.note, "seconds": {"render": round(t_render, 1)}}
+    if check:
+        progress("overcut-check", note="nghe lại bản cắt, so từng chữ")
+        from fx.effects.clean_cut import overcut_check
+
+        t1 = time.time()
+        kept = [w for w in clip.words if tl.to_output((w.start + w.end) / 2) is not None]
+        oc = overcut_check(clip, kept, tl, Path(out), None)
+        result["overcut"] = {k: oc[k] for k in ("verdict", "lost", "chopped", "left_at_cut", "matched", "kept",
+                                                 "joins", "joins_cut_in_silence", "median_start_offset_s")}
+        result["seconds"]["overcut_check"] = round(time.time() - t1, 1)
+    return result
+
+
+def cmd_stills(edl_path: Path, out: Path, count: int, draft_captions: bool) -> dict:
+    from PIL import Image, ImageDraw
+
+    from fx.core import render as rmod
+
+    edl = load_edl(edl_path)
+    clip, tl, fr, draw = build(edl, draft_captions)
+    dur = tl.duration
+    times = [dur * (i + 0.5) / count for i in range(count)]
+    frames = rmod.still_frames(clip, tl, fr, draw, times)
+    cols = int(math.ceil(math.sqrt(count)))
+    rows = int(math.ceil(count / cols))
+    tw, th = 270, 480
+    sheet = Image.new("RGB", (cols * tw + (cols + 1) * 6, rows * (th + 32) + (rows + 1) * 6), (24, 24, 24))
+    d = ImageDraw.Draw(sheet)
+    for n, (t, f) in enumerate(frames):
+        img = Image.fromarray(f).resize((tw, th), Image.LANCZOS)
+        x, y = 6 + (n % cols) * (tw + 6), 6 + (n // cols) * (th + 32)
+        sheet.paste(img, (x, y))
+        d.text((x + 4, y + th + 6), f"{t:5.2f} s", fill=(230, 230, 230))
+    sheet.save(out, quality=88)
+    return {"out": str(out), "times": [round(t, 2) for t in times]}
+
+
+# ---- qc ---------------------------------------------------------------------------------------------------------
+
+def cmd_qc(video_path: Path, out: Path) -> dict:
+    from fx.effects import qc_check
+
+    r = qc_check.check(video_path, None, "reels", False, out.with_suffix(".md"))
+    findings = [{"check": f.check, "level": f.level, "what": f.what, "fix": f.fix} for f in r["findings"]]
+    data = {"verdict": r["verdict"], "findings": findings, "report": str(r["report"]), "sheet": str(r["sheet"]),
+            "seconds": round(r["seconds"], 1)}
+    out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return data
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="lumedit")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("analyze"); a.add_argument("proxy"); a.add_argument("--out", required=True)
+    r = sub.add_parser("render"); r.add_argument("edl"); r.add_argument("--out", required=True)
+    r.add_argument("--draft-captions", action="store_true"); r.add_argument("--no-check", action="store_true")
+    s = sub.add_parser("stills"); s.add_argument("edl"); s.add_argument("--out", required=True)
+    s.add_argument("--count", type=int, default=16); s.add_argument("--draft-captions", action="store_true")
+    q = sub.add_parser("qc"); q.add_argument("video"); q.add_argument("--out", required=True)
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "analyze":
+            res = cmd_analyze(Path(args.proxy).resolve(), Path(args.out).resolve())
+        elif args.cmd == "render":
+            res = cmd_render(Path(args.edl).resolve(), Path(args.out).resolve(), args.draft_captions, not args.no_check)
+        elif args.cmd == "stills":
+            res = cmd_stills(Path(args.edl).resolve(), Path(args.out).resolve(), args.count, args.draft_captions)
+        else:
+            res = cmd_qc(Path(args.video).resolve(), Path(args.out).resolve())
+    except (ValueError, KeyError, FileNotFoundError) as e:
+        emit("result", {"ok": False, "error": f"{type(e).__name__}: {e}"})
+        traceback.print_exc()
+        return 2
+    except Exception as e:  # noqa: BLE001
+        from fx.core.paths import NeedSetup
+
+        emit("result", {"ok": False, "error": f"{type(e).__name__}: {e}"})
+        traceback.print_exc()
+        return 3 if isinstance(e, NeedSetup) else 1
+    emit("result", {"ok": True, **res})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

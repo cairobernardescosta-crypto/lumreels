@@ -8,7 +8,9 @@
 //   node cli.mjs list [--json]
 //   node cli.mjs show <jobId>
 //   node cli.mjs templates [--json]
+//   node cli.mjs edit <video> --style <id> [--music file] [--content "dặn thêm"] [--draft] [--llm off] [--json]
 import fs from 'node:fs';
+import path from 'node:path';
 import { createJob, runJob, renderJob, runDue, listJobs, readJob, readLog, jobPaths, loadCatalog, hasGuidance, exportOutput } from './generator/jobs.mjs';
 import { parseArgs, probe } from './engine/lib.mjs';
 import { rewriteScript } from './generator/rewrite.mjs';
@@ -43,7 +45,11 @@ function usage() {
   audio-options [--json]   style nhạc + giọng đọc có trên máy
   list [--json]        danh sách job
   show <jobId>         trạng thái + log + đường dẫn
-  templates [--json]   mẫu nào đã có guidance`);
+  templates [--json]   mẫu nào đã có guidance
+  edit <video> --style <id> [--music file] [--content "dặn thêm"] [--draft] [--llm off] [--json]
+                       dựng lại video tự quay theo thẻ kiểu edit (edit-styles/<id>.md) → edits/<id>/out.mp4
+                       cắt ngập ngừng/nói lại (LLM), phụ đề tiếng Việt, zoom, reframe 9:16, nhạc tự hạ, sfx, −14 LUFS.
+                       --draft: phụ đề PIL vẽ thẳng (nhanh), mặc định phụ đề HyperFrames. Cài trước: node edit/setup.mjs`);
 }
 
 const readContent = (c) => (fs.existsSync(c) && fs.statSync(c).isFile() ? fs.readFileSync(c, 'utf8') : c);
@@ -76,6 +82,17 @@ try {
       else if (done.error) console.log('Lỗi: ' + done.error);
     }
     process.exit(done.status === 'error' ? 1 : 0);
+  } else if (cmd === 'edit') {
+    if (!pos[0]) { usage(); process.exit(2); }
+    const { editVideo } = await import('./edit/pipeline.mjs');
+    const r = await editVideo(pos[0], { style: typeof opt.style === 'string' ? opt.style : 'sach-gon', music: typeof opt.music === 'string' ? opt.music : undefined,
+      content: typeof opt.content === 'string' ? readContent(opt.content) : undefined, draft: !!opt.draft, llm: opt.llm === 'off' ? 'off' : 'on',
+      log: opt.json ? () => {} : console.log });
+    if (opt.json) out(r);
+    else console.log(r.ok ? `MP4: ${r.out}
+EDL: ${r.edl}
+Xem trước: ${path.join(r.dir, 'preview.jpg')}` : 'Lỗi: ' + r.error);
+    process.exit(r.ok ? 0 : 1);
   } else if (cmd === 'render') {
     if (!pos[0]) { usage(); process.exit(2); }
     const done = await renderJob(pos[0], { quality: opt.quality || 'looks', audio: opt.audio });

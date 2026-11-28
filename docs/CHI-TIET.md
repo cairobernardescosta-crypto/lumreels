@@ -48,6 +48,36 @@ Trạng thái: `scheduled → queued → generating → (waiting_agent) → prev
 Nút **Viết lại kịch bản** cạnh ô Nội dung (và `POST /api/rewrite {templateId, content, durationS}` → `{script, notes, engine, usage}`, CLI `node cli.mjs rewrite`, MCP `rewrite_script`): AI đọc §1–§3 và §10 guidance của mẫu, viết lại nội dung thành các ô nội dung đúng giới hạn ký tự, chia cảnh theo thời lượng; giữ ý, số liệu, thương hiệu, CTA; không bịa số liệu thật. Nội dung ≤ 4000 ký tự, tối đa 90 giây/lượt, server chỉ chạy 1 lượt một lúc (cách nhau ≥ 3 giây). Lõi: `generator/rewrite.mjs`.
 Engine: `api` (có `ANTHROPIC_API_KEY`, model `REWRITE_MODEL`) → `claude` (Claude Code headless `claude -p --tools ""`, không tool, không MCP, chạy trong thư mục tạm trống) → chưa có cả hai thì báo "Chưa cấu hình AI". Ở `auto`, khoá API bị từ chối (401/403) mà máy có Claude Code thì tự chuyển sang `claude` và ghi rõ trong kết quả (`fallbackFrom`).
 
+## Edit video (dựng lại video tự quay) — đợt 1: lõi + CLI
+Người dùng đưa video tự quay (nói trước máy), chọn **thẻ kiểu edit**; LumReels tự cắt chỗ ngập ngừng/nói lại, thêm phụ đề tiếng Việt, zoom, reframe 9:16, nhạc tự hạ khi nói, tiếng động, chỉnh −14 LUFS. Chưa có UI/REST/MCP (đợt 2).
+
+- Cài (một lần, chạy lại được): `node edit/setup.mjs [--cpu]` → venv riêng `edit/.venv` (không đụng Python hệ thống; cần Python 3.10–3.12 + ffmpeg), gói Python (~670 MB), cuBLAS + cuDNN nếu có GPU NVIDIA (~2 GB), model mặt/người MediaPipe (21 MB, kiểm SHA-256), font Be Vietnam Pro TTF (ghép từ `engine/fonts`), whisper **large-v3** (~3 GB, vào `~/.cache/huggingface`). Dòng cuối: `READY` / `NEED_PYTHON` / `NEED_FFMPEG` / `NEED_NETWORK` / `NEED_NPM`.
+- Chạy: `node cli.mjs edit <video> --style sach-gon|phu-de-nay-mau [--music nhac.mp3] [--content "dặn thêm"] [--draft] [--llm off] [--json]` → `edits/<id>/`.
+- Thẻ kiểu: `edit-styles/<id>.md` = khối `---json` (preset có version: ngưỡng lặng, số chữ phụ đề, zoom, mật độ, sfx, nhạc) + hướng dẫn cho LLM. Có `sach-gon` (cắt ngập ngừng, phụ đề 2–3 chữ, zoom nhẹ) và `phu-de-nay-mau` (từng chữ nảy màu, zoom 1–2 giây/cú, sfx mỗi cú).
+
+```
+video ─ edit/ingest.mjs   : ffprobe đủ (xoay, VFR, HDR, start_time) + SHA-256 → proxy.mov CFR 30 fps, H.264 SDR BT.709,
+                            đã xoay, GOP 1 s, tiếng PCM 48 kHz, cùng trục thời gian với nguồn (t = PTS − start_time)
+      ─ lumedit analyze   : whisper large-v3 tiếng Việt (GPU) + nghe lại chỗ nghi ngờ + canh mốc theo tiếng (AskEditor),
+                            khoảng lặng, mặt (BlazeFace) → analysis.json
+      ─ edit/planner.mjs  : Claude (Sonnet, không tool, `--tools ""`) đọc lời chép đánh số + thẻ kiểu → ĐỀ XUẤT NGỮ NGHĨA
+                            (bỏ khoảng chữ nào, chữ nhấn, zoom/sfx ở chữ nào, sửa chính tả). Code kiểm; sai → LLM sửa 1 vòng;
+                            vẫn sai → bỏ mục hỏng. Code dựng EDL: biên cắt (+0,18 s sau chữ, −0,10 s trước chữ), rút lặng,
+                            mật độ zoom, sfx theo zoom → edl.json (kiểm bằng edit/edl.mjs)
+      ─ lumedit stills    : preview.jpg (lưới 16 khung, phụ đề nháp)
+      ─ lumedit render    : 1 lượt: Timeline (đoạn giữ, tiếng gốc nối crossfade 20 ms) + Framing (cửa sổ 9:16 theo mặt) + zoom
+                            (+ phụ đề PIL nếu --draft) → base.mp4; rồi NGHE LẠI bản cắt, so từng chữ (lẹm/mất chữ ở vết cắt)
+      ─ edit/captions-hf  : phụ đề bản chính = cảnh HyperFrames nền trong suốt → captions.webm (VP9 alpha)
+      ─ edit/audio.mjs    : giọng gốc + nhạc người dùng (sidechain theo giọng, fade cuối) + sfx engine/audio/sfx.mjs → −14 LUFS, ≤ −1,5 dBTP
+      ─ ffmpeg            : base + phụ đề + tiếng → out.mp4 (1080×1920, 30 fps, H.264 + AAC)
+      ─ kiểm              : ffprobe kích thước/fps, đo LUFS, qc-check (AskEditor: khung đen/đứng, lặng, clipping, vùng an toàn…),
+                            preview-final.jpg (lưới 16 khung bản ra) → result.json
+```
+- **EDL** (`edit/edl.schema.json`, nguồn sự thật là zod trong `edit/edl.mjs`; `node edit/edl.mjs <edl.json>` để kiểm): `version`, `source` (sha256, xoay, VFR, HDR…), `proxy`, `output`, `keep[]` (đoạn giữ, giây nguồn), `removed[]` (lý do + chữ bị bỏ), `reframe`, `zooms[]`, `captions{style, renderer, maxWords, position, words[], highlights[]}`, `sfx[]`, `music`, `audio{crossfadeMs: 20, keepSourceAudio}`. Mọi mốc là **giây của nguồn**.
+- Mã AskEditor (MIT) chép vào `edit/askeditor/` (chỉ lõi + clean-cut/captions/qc-check); chỗ sửa ghi trong `edit/askeditor/VENDORED.md`. Python luôn chạy với `-X utf8` (Windows cp1252 làm vỡ chữ Việt). Biến: `LUMEDIT_WHISPER` (mặc định `large-v3`), `FX_DEVICE` (`auto|cuda|cpu`), `EDIT_MODEL` (model Claude, mặc định Sonnet), `LUMEDIT_PYTHON` (Python dùng để tạo venv).
+- Clip thử tổng hợp (khi chưa có clip người thật): `node edit/test/make-synth.mjs edits/_synth/synth.mp4 [--wide]` (nối hình + giọng sạch của vài job, chèn 1 khoảng lặng 1,6 s và 1 câu nói dở rồi nói lại; ghi kèm `.truth.json`).
+- Giới hạn đợt 1: 1 người nói, tiếng Việt; footage có nhạc nền to làm bước nghe lại loại nhiều chữ; reframe từ 1080p ngang phóng cửa sổ 608×1080 lên 1080×1920 (mờ hơn); chưa có sửa EDL bằng lời, UI, MCP.
+
 ## Cổng cho agent
 **MCP** (stdio): `node mcp/server.mjs` — tool `list_templates`, `get_template`, `rewrite_script`, `create_video` (`durationS` 3–600 hoặc `"1:30"`), `submit_scene`, `preview_job` (trả ảnh), `render_job`, `get_job`, `list_jobs`. Thử: `node scripts/mcp-smoke.mjs`.
 
