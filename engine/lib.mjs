@@ -175,8 +175,12 @@ export async function runHF(args, { cwd, onLine, timeoutMs = hfTimeoutMs(sceneDu
 
 export function run(cmd, args, opts = {}) {
   return new Promise((resolve) => {
-    const p = spawn(cmd, args, { windowsHide: true, ...opts });
+    const { timeoutMs, ...rest } = opts;
+    const p = spawn(cmd, args, { windowsHide: true, ...rest });
     let out = '';
+    const timer = timeoutMs ? setTimeout(() => { out += `
+[quá ${timeoutMs / 1000}s, dừng]`; p.kill('SIGKILL'); }, timeoutMs) : null;
+    p.on('close', () => timer && clearTimeout(timer));
     p.stdout?.on('data', (d) => (out += d));
     p.stderr?.on('data', (d) => (out += d));
     p.on('error', (e) => resolve({ code: -1, out: String(e) }));
