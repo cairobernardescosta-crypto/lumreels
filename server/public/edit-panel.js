@@ -30,7 +30,13 @@
       state.opts = await fetch('/api/edit-options').then((r) => r.json());
     } catch { $('#edSetup').hidden = false; $('#edSetupText').textContent = 'Không gọi được server.'; return; }
     const o = state.opts;
-    if (!o.ready) { $('#edSetup').hidden = false; $('#edSetupText').innerHTML = `${esc(o.note)}`; $('#edSetupCmd').textContent = o.setup; }
+    if (!o.ready) {
+      $('#edSetup').hidden = false;
+      $('#edSetupText').textContent = 'Phần Edit video cần thêm Python, model chép lời và model nhận mặt. Bấm Cài ngay, LumReels tự cài hết (chỉ làm một lần).';
+      $('#edSetupCmd').textContent = o.setup;
+      // đang cài dở (vd. tải lại trang giữa chừng) → hiện lại tiến độ
+      fetch('/api/edit-setup').then((r) => r.json()).then((st) => { if (st.running) watchInstall(); }).catch(() => {});
+    } else $('#edSetup').hidden = true;
     state.style = o.styles[0]?.id || null;
     $('#edStyles').innerHTML = o.styles.map((s, i) => `<button type="button" class="sty" role="radio" aria-checked="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-id="${esc(s.id)}"><span class="n">${esc(s.name)}</span><span class="d">${esc(s.summary)}</span></button>`).join('');
     $('#edMusic').innerHTML = '<option value="none">Không nhạc</option>'
@@ -39,6 +45,58 @@
     refreshGo();
     loadList();
   }
+  // ---- nút "Cài ngay": server chạy edit/setup.mjs, trang hỏi tiến độ mỗi 1,5 giây -----------------------------
+  const INSTALL_FAIL = {
+    NEED_PYTHON: 'Máy chưa có Python 3.10–3.12. Cài theo hướng dẫn dưới rồi bấm Cài lại.',
+    NEED_FFMPEG: 'Máy chưa có ffmpeg. Cài theo hướng dẫn dưới rồi bấm Cài lại.',
+    NEED_NETWORK: 'Tải bị lỗi, kiểm tra mạng rồi bấm Cài lại (phần đã tải xong không phải tải lại).',
+    NEED_NPM: 'Thiếu font của LumReels: chạy npm install ở thư mục LumReels rồi bấm Cài lại.',
+  };
+  let installTimer = null;
+  function paintInstall(st) {
+    const prog = $('#edInstallProg'); const step = $('#edInstallStep'); const btn = $('#edInstall');
+    prog.hidden = false;
+    const mm = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    step.className = 'ed-install-step';
+    if (st.running) {
+      step.textContent = `${st.step || 'Đang cài'}… (${mm(st.elapsedS || 0)})`;
+      btn.disabled = true; btn.textContent = 'Đang cài…';
+    } else if (st.ok) {
+      step.classList.add('ok'); step.textContent = `Cài xong sau ${mm(st.elapsedS || 0)}. Edit video đã sẵn sàng.`;
+    } else {
+      step.classList.add('bad'); step.textContent = INSTALL_FAIL[st.word] || 'Cài chưa xong. Xem chi tiết bên dưới rồi bấm Cài lại.';
+      btn.disabled = false; btn.textContent = 'Cài lại';
+    }
+    prog.classList.toggle('stop', !st.running);
+    $('#edInstallHint').hidden = !st.hint; $('#edInstallHint').textContent = st.hint || '';
+    const log = $('#edInstallLog'); const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+    log.textContent = (st.log || []).join(String.fromCharCode(10));
+    if (atEnd) log.scrollTop = log.scrollHeight;
+  }
+  function watchInstall() {
+    clearTimeout(installTimer);
+    const tick = async () => {
+      let st;
+      try { st = await fetch('/api/edit-setup').then((r) => r.json()); } catch { installTimer = setTimeout(tick, 3000); return; }
+      paintInstall(st);
+      if (st.running) { installTimer = setTimeout(tick, 1500); return; }
+      if (st.ok && st.ready) setTimeout(() => { state.opts = null; $('#edSetup').hidden = true; init(); }, 1200);
+    };
+    tick();
+  }
+  $('#edInstall').addEventListener('click', async () => {
+    $('#edInstall').disabled = true;
+    try {
+      const r = await fetch('/api/edit-setup', { method: 'POST' });
+      if (!r.ok && r.status !== 409) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
+      watchInstall();
+    } catch (e) {
+      $('#edInstall').disabled = false;
+      $('#edInstallProg').hidden = false; $('#edInstallStep').className = 'ed-install-step bad';
+      $('#edInstallStep').textContent = 'Không bắt đầu cài được: ' + e.message;
+    }
+  });
+
   // radiogroup: bấm hoặc mũi tên chọn kiểu; chỉ nút đang chọn nằm trong thứ tự Tab (roving tabindex)
   function pickStyle(b, focus) {
     state.style = b.dataset.id;

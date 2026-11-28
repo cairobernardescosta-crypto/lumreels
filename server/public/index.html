@@ -125,7 +125,17 @@
   <div class="ed-card ed-setup" id="edSetup" hidden>
     <h3>Chưa cài phần Edit video</h3>
     <p id="edSetupText"></p>
-    <div class="cmd" id="edSetupCmd">node edit/setup.mjs</div>
+    <div class="ed-setup-act">
+      <button type="button" class="ed-install" id="edInstall">Cài ngay</button>
+      <span class="ed-install-note">Tải khoảng 6 GB, mất 5–20 phút tuỳ mạng. Cứ để trang mở.</span>
+    </div>
+    <div class="ed-install-prog" id="edInstallProg" hidden>
+      <div class="ed-install-step" id="edInstallStep" role="status" aria-live="polite"></div>
+      <div class="ed-install-bar" aria-hidden="true"><span></span></div>
+      <div class="ed-install-hint" id="edInstallHint" hidden></div>
+      <details><summary>Xem chi tiết</summary><pre id="edInstallLog"></pre></details>
+    </div>
+    <details class="ed-setup-manual"><summary>Hoặc tự cài bằng lệnh</summary><div class="cmd" id="edSetupCmd">node edit/setup.mjs</div></details>
   </div>
   <div class="ed-card">
     <h2><span class="step">1</span>Video của bạn</h2>

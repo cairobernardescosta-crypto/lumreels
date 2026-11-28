@@ -1,6 +1,8 @@
 // REST cho Edit video (server/server.mjs gọi handleEditRoute). Chống DNS rebinding đã làm ở server (Host),
 // ở đây chặn thêm Origin lạ cho mọi lệnh ghi (trang web khác không gửi form upload/đường dẫn/xoá vào được).
 //   GET    /api/edit-options          → {ready, missing, setup, styles[], music[], maxUploadBytes}
+//   GET    /api/edit-setup            → tiến độ cài (nút "Cài ngay"): {running, step, ok, word, hint, elapsedS, log[]}
+//   POST   /api/edit-setup            → chạy node edit/setup.mjs nền (409 nếu đang cài)
 //   GET    /api/edits                 → danh sách
 //   POST   /api/edits                 → multipart (video ≤ 2 GB, music?, style, musicStyle?, content?, names?, draft?)
 //                                        hoặc JSON {path, style, music?(đường dẫn|tên nhạc tổng hợp), content?, names?, draft?}
@@ -15,6 +17,7 @@ import {
   ID_RE, EDITS, editDir, newEditId, createEdit, runEditJob, reviseEditJob, editView, listEdits, editStyles, editReady, readEditJob,
   markStaleEdits, deleteEdit,
 } from './jobs.mjs';
+import { installStatus, startInstall } from './setup-run.mjs';
 
 export const MAX_UPLOAD = 2 * 1024 ** 3; // 2 GB
 const MAX_BODY = MAX_UPLOAD + 200 * 1024 ** 2; // + nhạc + trường chữ
@@ -144,6 +147,12 @@ export async function handleEditRoute(req, res, p, { send, readBody, serveFile, 
 
   if (p === '/api/edit-options' && req.method === 'GET') {
     send(res, 200, { ...editReady(), styles: editStyles(), music: MUSIC_LIST.map((m) => ({ id: m.name, desc: m.desc })), maxUploadBytes: MAX_UPLOAD });
+    return true;
+  }
+  if (p === '/api/edit-setup' && req.method === 'GET') { send(res, 200, { ...installStatus(), ready: editReady().ready }); return true; }
+  if (p === '/api/edit-setup' && req.method === 'POST') {
+    const r = startInstall();
+    send(res, r.started ? 202 : 409, r.started ? installStatus() : { error: r.reason });
     return true;
   }
   if (p === '/api/edits' && req.method === 'GET') { send(res, 200, listEdits()); return true; }

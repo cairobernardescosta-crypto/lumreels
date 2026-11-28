@@ -12,6 +12,23 @@
 .ed-setup { grid-column: 1 / -1; border-left: 3px solid var(--warn); }
 .ed-setup h3 { margin: 0 0 6px; font: 700 20px/1.2 var(--cond); text-transform: uppercase; letter-spacing: .03em; }
 .ed-setup p { margin: 0; color: var(--ink-2); font-size: 15px; }
+.ed-setup-act { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; }
+.ed-install { min-height: 44px; padding: 0 22px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font: 800 18px/1 var(--cond); text-transform: uppercase; letter-spacing: .04em; cursor: pointer; }
+.ed-install:hover:not(:disabled) { filter: brightness(1.08); }
+.ed-install:disabled { opacity: .5; cursor: not-allowed; }
+.ed-install-note { color: var(--ink-3); font-size: 14px; }
+.ed-install-prog { margin-top: 14px; }
+.ed-install-step { font-weight: 600; font-size: 15px; }
+.ed-install-step.ok { color: var(--ok); } .ed-install-step.bad { color: var(--bad); }
+.ed-install-bar { height: 4px; margin: 8px 0 10px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+.ed-install-bar span { display: block; width: 30%; height: 100%; background: var(--accent); animation: edbar 1.4s ease-in-out infinite; }
+.ed-install-prog.stop .ed-install-bar { display: none; }
+@keyframes edbar { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .ed-install-bar span { animation: none; width: 100%; opacity: .5; } }
+.ed-install-hint { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; font: 400 13px/1.5 var(--mono); white-space: pre-wrap; color: var(--warn); background: rgba(242,201,76,.08); border: 1px solid rgba(242,201,76,.3); }
+.ed-install-prog summary, .ed-setup-manual summary { cursor: pointer; color: var(--ink-3); font-size: 14px; }
+.ed-install-prog pre { max-height: 220px; overflow: auto; margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--bg); font: 400 12px/1.45 var(--mono); color: var(--ink-2); white-space: pre-wrap; word-break: break-all; }
+.ed-setup-manual { margin-top: 12px; }
 
 .drop { display: grid; place-items: center; text-align: center; gap: 6px; min-height: 150px; padding: 18px; border: 2px dashed var(--line); border-radius: 14px; background: var(--bg); cursor: pointer; transition: border-color .15s, background .15s; }
 .drop:hover, .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
