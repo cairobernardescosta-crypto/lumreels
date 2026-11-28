@@ -22,6 +22,7 @@ npm start            # UI + API ở http://127.0.0.1:4400 (chỉ bind 127.0.0.1)
 | `REWRITE_MODEL` / `REWRITE_ENGINE` | model cho nút "Viết lại kịch bản" ở chế độ api (mặc định `claude-haiku-5-5`) / ép engine `api` hoặc `claude` (mặc định `auto`) |
 | `LUMREELS_HF_SLOTS` | số HyperFrames chạy song song trên máy (mặc định 3) |
 | `VIDEOAI_FONTCHECK=0` | tắt kiểm font lúc preview/render |
+| `LUMREELS_FULL_PROMPT=1` | nạp nguyên AUTHORING + guidance và cho 2 vòng sửa như bản cũ (mặc định: đề đã gọt theo kỹ thuật/font của mẫu, 1 vòng sửa, gom thao tác vào ít lượt; đo trên 3 mẫu: rẻ hơn ~20%) |
 
 Hướng dẫn nối agent (có hình): [docs/HUONG-DAN-KET-NOI-AGENT.md](HUONG-DAN-KET-NOI-AGENT.md).
 

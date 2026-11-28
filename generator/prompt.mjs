@@ -23,9 +23,64 @@ function audioRule(a, content = '') {
 ` : '';
 }
 
+// ---- gọt đề cho gọn (ít token): chỉ giữ phần liên quan tới mẫu đang dựng ----
+// Tắt bằng LUMREELS_FULL_PROMPT=1 (nạp nguyên AUTHORING + guidance như cũ).
+const THREE_ONLY = ['10.1', '10.2', '10.3', '10.4', '10.7', '10.9', '10.10', '10.11'];
+
+/** Tách markdown theo tiêu đề ##/### → [{ head, body }] (phần trước tiêu đề đầu tiên có head = ''). */
+function sections(md) {
+  const out = [];
+  let cur = { head: '', body: '' };
+  for (const line of md.split(/\r?\n/)) {
+    if (/^#{2,3} /.test(line)) { out.push(cur); cur = { head: line, body: '' }; } else cur.body += line + '\n';
+  }
+  out.push(cur);
+  return out;
+}
+const join = (secs) => secs.map((s) => (s.head ? s.head + '\n' : '') + s.body).join('').replace(/\n{3,}/g, '\n\n');
+
+export function techniquesOf(guidance) {
+  const m = guidance.match(/^technique:\s*\[?([^\]\n]*)\]?/m);
+  return m ? m[1].split(',').map((s) => s.trim().replace(/['"]/g, '')).filter(Boolean) : [];
+}
+
+/** Bảng "Guidance gọi X → dùng Y": chỉ giữ dòng có font guidance này nhắc tới. */
+function slimFontMap(body, guidance) {
+  const g = guidance.toLowerCase();
+  const lines = body.split('\n');
+  const kept = lines.filter((l) => {
+    if (!/^\|/.test(l) || /^\|\s*(Guidance ghi|---)/.test(l)) return true;
+    const names = l.split('|')[1].split(',').map((s) => s.replace(/\(.*?\)/g, '').trim().toLowerCase()).filter(Boolean);
+    return names.some((n) => g.includes(n));
+  });
+  return kept.filter((l) => /^\|/.test(l)).length > 2 ? kept.join('\n') : body;
+}
+
+export function slimAuthoring(authoring, guidance) {
+  const tech = techniquesOf(guidance);
+  const gl = tech.some((t) => /three|webgl|shader/i.test(t));
+  return join(sections(authoring).filter((s) => {
+    if (/^## 7\. Quy trình/.test(s.head)) return false; // trùng các bước trong đề
+    const sub = s.head.match(/^### (10\.\d+)/);
+    if (sub && THREE_ONLY.includes(sub[1]) && !gl) return false;
+    return true;
+  }).map((s) => (/^### Guidance gọi X/.test(s.head) ? { ...s, body: slimFontMap(s.body, guidance) } : s)));
+}
+
+export function slimGuidance(guidance, D) {
+  return join(sections(guidance).filter((s) => {
+    if (/^## 2\. Hợp với nội dung/.test(s.head)) return false; // chỉ dùng lúc chọn mẫu
+    if (/^## 10\. /.test(s.head) && D <= 8) return false; // chỉ cần khi video dài hơn 8 giây
+    return true;
+  }));
+}
+
 export function buildPrompt(job) {
-  const guidance = fs.readFileSync(path.join(ROOT, 'templates', 'guidance', `${job.templateId}.md`), 'utf8');
-  const authoring = fs.readFileSync(path.join(ROOT, 'engine', 'AUTHORING.md'), 'utf8');
+  const full = process.env.LUMREELS_FULL_PROMPT === '1';
+  const guidanceRaw = fs.readFileSync(path.join(ROOT, 'templates', 'guidance', `${job.templateId}.md`), 'utf8');
+  const authoringRaw = fs.readFileSync(path.join(ROOT, 'engine', 'AUTHORING.md'), 'utf8');
+  const guidance = full ? guidanceRaw : slimGuidance(guidanceRaw, job.durationS);
+  const authoring = full ? authoringRaw : slimAuthoring(authoringRaw, guidanceRaw);
   const D = job.durationS;
   const scaleNote = D === 8
     ? 'Thời lượng 8 giây: bám đúng bảng §6 Dòng thời gian của guidance.'
@@ -56,10 +111,17 @@ ${job.content}
    \`{ "templateId": "${job.templateId}", "durationS": ${D}, "slots": { <tên ô>: <giá trị> }, "calc": { "formula": "...", "assumptions": "...", "checks": "..." }, "notes": "chỗ phải rút gọn/đoán" }\`
    Nội dung thiếu ô bắt buộc thì tự đặt hợp lý và ghi vào notes. Không bịa số liệu thực tế (giá, lãi suất thật) — dùng đúng số người dùng đưa, còn lại ghi "giả định".
 3. Viết \`scene/index.html\` theo AUTHORING (khung bắt buộc, mọi khung là hàm của t, chỉ dùng ./lib, không gọi mạng) và GUIDANCE §4–§8. ${scaleNote}
-4. Chạy: \`node ../../engine/preview.mjs scene -o preview.jpg\`
+4. Chạy bằng Bash (không dùng PowerShell): \`node ../../engine/preview.mjs scene -o preview.jpg\`
 5. ${job.hasRef ? 'Mở `preview.jpg` và `ref-sheet.jpg` (video tham chiếu, cùng dạng lưới 4×4) đặt cạnh nhau.' : 'Mở `preview.jpg` (mẫu này không kèm ảnh tham chiếu: đối chiếu với mô tả §4–§7 của guidance).'} Trả lời từng câu §12 "Tự kiểm" (có/không) + soát: chữ tiếng Việt đủ dấu không bị cắt, số liệu khớp brief, không phần tử tràn khung, không chép chữ ví dụ của §3 vào video.
-6. Câu nào "không" thì sửa rồi chạy lại bước 4. Tối đa 2 vòng sửa.
+6. Câu nào "không" thì sửa rồi chạy lại bước 4. Tối đa ${full ? 2 : 1} vòng sửa.
 7. Không cần render MP4 (hệ thống tự render sau khi mày xong). Kết thúc bằng 5–8 dòng: kết quả Tự kiểm vòng cuối, chỗ còn lệch.
+${full ? '' : `
+## Làm gọn (mỗi lượt gọi công cụ tốn token: càng ít lượt càng tốt)
+- Mọi thứ cần đã có trong đề này${job.hasRef ? ' và `ref-sheet.jpg`' : ''}. KHÔNG ls / cat / glob / đọc file khác (scene.js, job.json, log…).
+- Ghi \`brief.json\`, \`scene/index.html\`, \`scene/audio.json\` bằng 3 lệnh Write gửi CÙNG MỘT lượt.
+- Sửa: gom MỌI chỗ sửa vào một lượt (nhiều Edit gửi cùng lúc; sửa quá 6 chỗ thì Write lại cả file), rồi preview lại 1 lần. Không chụp thêm khung lẻ trừ khi phải soát chữ nhỏ.
+- Không viết lời giải thích dài giữa các bước.
+`}
 
 ## Luật chung (áp cho mọi mẫu)
 - **Không chép ví dụ**: cột ví dụ ở §3 của guidance chỉ cho biết dạng ô. Mọi chữ, tên, số trên video lấy từ nội dung người dùng; thiếu thì tự đặt theo nội dung đó, không dùng chữ ví dụ.
