@@ -76,7 +76,7 @@ export async function runApi(job, dir, prompt, log, saveUsage = () => {}) {
 
   try {
     // ---- 1. sinh cảnh ----
-    const genModel = config.genModel();
+    const genModel = job.model?.id || config.genModel();
     log(`api: sinh cảnh bằng ${genModel}`);
     const genContent = [...(hasRef ? [img(refSheet)] : []), { type: 'text', text: prompt + API_NOTE }];
     let text = await call(genModel, 'sinh cảnh', genContent);

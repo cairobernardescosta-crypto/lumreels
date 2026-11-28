@@ -80,7 +80,17 @@
             <option value="manual">Agent ngoài</option>
           </select>
         </div>
+        <div class="span2">
+          <label class="field" for="model">Model viết cảnh</label>
+          <select id="model">
+            <option value="auto">Tự chọn theo mẫu</option>
+            <option value="opus">Opus (đẹp nhất, tốn nhất)</option>
+            <option value="sonnet">Sonnet (cân bằng)</option>
+            <option value="haiku">Haiku (rẻ nhất)</option>
+          </select>
+        </div>
       </div>
+      <div class="hint" id="modelHint"></div>
       <label class="field" for="runAt">Hẹn giờ dựng <span class="opt">(bỏ trống = dựng ngay)</span></label>
       <div class="when">
         <input id="runAt" type="datetime-local" step="60" />

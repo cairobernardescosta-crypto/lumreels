@@ -101,6 +101,7 @@
     selected = t;
     renderGrid();
     $('#picked').className = 'picked';
+    window.dispatchEvent(new Event('lumreels:picked'));
     $('#picked').innerHTML = `${t.thumb ? `<img src="${t.thumb}" alt="">` : ''}<div><div class="t">${t.id} · ${esc(t.name)}</div><div class="d">${esc(t.blurb || t.genre || '')}</div></div>`;
     updateGo();
   }
@@ -209,7 +210,7 @@
     try {
       const r = await fetch('/api/jobs', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ templateId: selected.id, content: $('#content').value, durationS: durS(), mode: $('#mode').value, runAt: runAtValue(), audio: window.LumAudio?.value() }),
+        body: JSON.stringify({ templateId: selected.id, content: $('#content').value, durationS: durS(), mode: $('#mode').value, model: $('#model').value, runAt: runAtValue(), audio: window.LumAudio?.value() }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || 'Tạo job lỗi');
@@ -282,7 +283,7 @@
       <div>
         <div class="head"><span class="st ${j.status} ${running ? 'run' : ''}">${STATUS[j.status] || j.status}</span>
           <span class="tt">Mẫu ${j.templateId} · ${esc(j.templateTitle || '')}</span></div>
-        <div class="jid">${j.id} · ${fmtDur(j.durationS)} · ${MODE_LABEL[j.engine || j.mode] || j.mode} ${out ? '· ' + out : ''}</div>
+        <div class="jid">${j.id} · ${fmtDur(j.durationS)} · ${MODE_LABEL[j.engine || j.mode] || j.mode}${j.model && j.model.alias && (j.engine || j.mode) !== 'manual' ? ' · ' + esc(j.model.alias) : ''} ${out ? '· ' + out : ''}</div>
         ${j.status === 'scheduled' ? `<div class="cost">Hẹn dựng lúc ${fmtTime(j.runAt)}</div>` : ''}
         ${j.usage ? `<div class="cost">API: ${(j.usage.inputTokens / 1000).toFixed(1)}k vào · ${(j.usage.outputTokens / 1000).toFixed(1)}k ra · ≈ $${j.usage.costUSD.toFixed(3)}</div>` : ''}
         ${j.output?.exported ? `<div class="cost">Đã chép ra: ${esc(j.output.exported)}</div>` : ''}
@@ -354,6 +355,21 @@
     }[m] + (cfg.outputDir ? ' Xong sẽ chép MP4 ra thư mục xuất.' : '');
   };
   $('#mode').addEventListener('change', modeHint);
+  // Model: tự chọn = Opus cho mẫu 3D/shader, Sonnet cho mẫu 2D (rẻ hơn, đủ tốt cho DOM/SVG/Canvas)
+  const MODEL_NAME = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
+  const heavy = (t) => (t?.technique || []).some((x) => /three|webgl|shader/i.test(x));
+  function modelHint() {
+    const m = $('#model').value;
+    const rec = selected ? (heavy(selected) ? 'opus' : 'sonnet') : null;
+    const recTxt = rec ? `Mẫu này ${heavy(selected) ? 'dựng 3D/shader' : 'là 2D'} → đề xuất ${MODEL_NAME[rec]}.` : 'Chọn mẫu để xem đề xuất.';
+    const opt = $('#model').querySelector('[value=auto]');
+    opt.textContent = rec ? `Tự chọn theo mẫu (${MODEL_NAME[rec]})` : 'Tự chọn theo mẫu';
+    const warn = m === 'haiku' && rec === 'opus' ? ' Haiku hay làm phẳng cảnh 3D, nên dùng Opus.' : m !== 'auto' && rec && m !== rec ? ` (đang chọn ${MODEL_NAME[m]} thay vì đề xuất)` : '';
+    $('#modelHint').textContent = recTxt + warn + ' Agent ngoài thì model do agent đó quyết.';
+  }
+  $('#model').addEventListener('change', modelHint);
+  window.addEventListener('lumreels:picked', modelHint);
+  modelHint();
   fetch('/api/config').then((r) => r.json()).then((c) => {
     cfg = c;
     $('#mode').value = c.defaultMode;

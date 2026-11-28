@@ -61,8 +61,9 @@ export const ALLOWED_TOOLS = [
   'Bash(node ../../engine/render.mjs:*)',
 ];
 
-export function claudeArgs({ maxTurns = 40 } = {}) {
+export function claudeArgs({ maxTurns = 40, model } = {}) {
   return [
+    ...(model ? ['--model', model] : []),
     '-p',
     '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'default',
@@ -76,12 +77,12 @@ export function claudeArgs({ maxTurns = 40 } = {}) {
 }
 
 /** Chạy claude headless, prompt qua stdin. Trả {ok, error?, result?}. */
-export function runClaude(cwd, prompt, log = console.log, { timeoutMs = 25 * 60 * 1000 } = {}) {
+export function runClaude(cwd, prompt, log = console.log, { timeoutMs = 25 * 60 * 1000, model } = {}) {
   const bin = findClaude();
   if (!bin) return Promise.resolve({ ok: false, error: 'Không tìm thấy lệnh claude (đặt CLAUDE_BIN hoặc thêm vào PATH)' });
   return new Promise((resolve) => {
-    log(`claude: ${bin} (cwd ${cwd})`);
-    const p = spawnClaude(claudeArgs(), { cwd, windowsHide: true, env: (({ ANTHROPIC_API_KEY, ...e }) => e)(process.env) });
+    log(`claude: ${bin}${model ? ' · model ' + model : ''} (cwd ${cwd})`);
+    const p = spawnClaude(claudeArgs({ model }), { cwd, windowsHide: true, env: (({ ANTHROPIC_API_KEY, ...e }) => e)(process.env) });
     const raw = fs.createWriteStream(path.join(cwd, 'claude.stream.jsonl'));
     let buf = '';
     let result = null;

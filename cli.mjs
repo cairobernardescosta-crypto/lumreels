@@ -21,7 +21,7 @@ const audioOpts = () => ({ music: opt.music === true ? undefined : opt.music, vo
 
 function usage() {
   console.log(`LumReels CLI
-  make --template <id> --content <file|chuỗi> [--duration 8] [--mode manual|claude|api|auto] [--at <giờ>] [--json]
+  make --template <id> --content <file|chuỗi> [--duration 8] [--mode manual|claude|api|auto] [--model auto|opus|sonnet|haiku] [--at <giờ>] [--json]
        --music <style|auto|none> --voice <tên giọng|auto|none> --no-sfx : âm thanh (mặc định auto, auto, có sfx)
        --duration: 3 giây → 10 phút, số giây (90) hoặc phút:giây (1:30, 10:00). Mặc định 8.
        manual (mặc định): ghi jobs/<id>/PROMPT.md, job ở trạng thái waiting_agent. Agent viết
@@ -62,7 +62,7 @@ try {
     if (!opt.template || !opt.content) { usage(); process.exit(2); }
     const content = readContent(String(opt.content));
     const mode = opt.mode || process.env.VIDEOAI_CLI_MODE || 'manual';
-    const job = createJob({ templateId: String(opt.template), content, durationS: opt.duration === true ? undefined : opt.duration, mode, runAt: opt.at, source: 'cli',
+    const job = createJob({ templateId: String(opt.template), content, durationS: opt.duration === true ? undefined : opt.duration, mode, model: typeof opt.model === 'string' ? opt.model : undefined, runAt: opt.at, source: 'cli',
       audio: (({ music, voice, sfx }) => ({ music: music ?? 'auto', voice: voice ?? 'auto', sfx: sfx ?? true }))(audioOpts()) });
     const p = jobPaths(job.id);
     const done = await runJob(job.id);

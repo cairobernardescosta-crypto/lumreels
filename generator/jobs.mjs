@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { config } from './config.mjs';
+import { config, resolveModel } from './config.mjs';
 import { buildPrompt } from './prompt.mjs';
 import { runClaude, findClaude } from './claude.mjs';
 import { runApi } from './api.mjs';
@@ -128,6 +128,7 @@ export function createJob(input) {
   if (!MODES.includes(mode)) throw new Error(`Chế độ không hợp lệ: ${mode} (auto|api|claude|manual|agent)`);
   const runAt = parseRunAt(input.runAt);
   const audio = normalizeAudioPrefs(input.audio); // {music, voice, sfx} — xem engine/audio/prefs.mjs
+  const model = resolveModel(input.model, tpl.technique); // auto → Opus (3D/shader) | Sonnet (2D)
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(2, 14);
   const id = `${stamp}-${templateId}-${crypto.randomBytes(2).toString('hex')}`;
   const dir = path.join(JOBS, id);
@@ -136,13 +137,13 @@ export function createJob(input) {
   const hasRef = fs.existsSync(sheet);
   if (hasRef) fs.copyFileSync(sheet, path.join(dir, 'ref-sheet.jpg'));
   const job = {
-    id, templateId, templateTitle: tpl.name, content, durationS, aspect, mode, hasRef, audio,
+    id, templateId, templateTitle: tpl.name, content, durationS, aspect, mode, hasRef, audio, model,
     status: runAt && new Date(runAt) > new Date() ? 'scheduled' : 'queued',
     runAt, source: input.source || 'api', createdAt: new Date().toISOString(),
   };
   fs.writeFileSync(path.join(dir, 'PROMPT.md'), buildPrompt(job));
   writeJob(job);
-  logTo(job)(`tạo job: mẫu ${templateId} "${tpl.name}", ${durationS}s, chế độ ${mode}${runAt ? ', hẹn ' + runAt : ''} (từ ${job.source})`);
+  logTo(job)(`tạo job: mẫu ${templateId} "${tpl.name}", ${durationS}s, chế độ ${mode}, model ${model.alias} (${model.why})${runAt ? ', hẹn ' + runAt : ''} (từ ${job.source})`);
   return job;
 }
 
@@ -201,7 +202,7 @@ export async function runJob(id, { force = false } = {}) {
     const prompt = fs.readFileSync(path.join(jobDir(id), 'PROMPT.md'), 'utf8');
     const r = engine === 'api'
       ? await runApi(job, jobDir(id), prompt, log, (usage) => update(id, { usage }))
-      : await runClaude(jobDir(id), prompt, log, { timeoutMs: claudeTimeoutMs(job.durationS) });
+      : await runClaude(jobDir(id), prompt, log, { timeoutMs: claudeTimeoutMs(job.durationS), model: job.model?.alias || job.model?.id }); // Claude Code nhận alias (opus/sonnet/haiku = bản mới nhất)
     if (!r.ok) return setStatus(job, 'error', { error: r.error });
     return await renderJob(id, { claimed: true });
   } finally {

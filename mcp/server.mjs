@@ -94,15 +94,16 @@ server.registerTool('create_video', {
     templateId: z.string().regex(/^\d{1,3}$/),
     content: z.string().min(5).max(4000),
     mode: z.enum(['auto', 'agent']).default('auto'),
+    model: z.enum(['auto', 'opus', 'sonnet', 'haiku']).optional().describe('Model viết cảnh (chế độ auto). auto = Opus cho mẫu 3D/shader, Sonnet cho mẫu 2D.'),
     durationS: z.union([z.number().min(3).max(MAX_DURATION_S), z.string().regex(/^\s*\d{1,4}\s*s?\s*$|^\s*\d{1,2}:[0-5]\d\s*$/)]).optional()
       .describe('Thời lượng: 3 giây → 10 phút; số giây (90) hoặc "phút:giây" ("1:30"). Mặc định 8. > 60s: chia nhiều cảnh, render lâu (8s video ≈ 20–60s render) và tốn token hơn.'),
     runAt: z.string().optional(),
     audio: audioSchema.optional().describe('Âm thanh. Mặc định {music:"auto", voice:"auto", sfx:true}: AI chọn nhạc/tiếng động theo mẫu, chỉ đọc lời khi mẫu có narration.'),
   },
-}, async ({ templateId, content, mode, durationS, runAt, audio }) => {
+}, async ({ templateId, content, mode, model, durationS, runAt, audio }) => {
   let job;
   try {
-    job = createJob({ templateId, content, durationS, mode: mode === 'agent' ? 'manual' : 'auto', runAt, source: 'mcp', audio });
+    job = createJob({ templateId, content, durationS, mode: mode === 'agent' ? 'manual' : 'auto', model, runAt, source: 'mcp', audio });
   } catch (e) { return fail(e.message); }
   const p = jobPaths(job.id);
   if (job.status === 'scheduled') {

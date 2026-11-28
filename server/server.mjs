@@ -219,7 +219,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/jobs' && req.method === 'GET') return send(res, 200, listJobs().map((j) => jobView(j)));
     if (p === '/api/jobs' && req.method === 'POST') {
       const body = await readBody(req);
-      const job = createJob({ templateId: body.templateId, content: body.content, durationS: body.durationS, aspect: body.aspect, mode: body.mode || DEFAULT_MODE, runAt: body.runAt, source: body.source || 'web', audio: body.audio });
+      const job = createJob({ templateId: body.templateId, content: body.content, durationS: body.durationS, aspect: body.aspect, mode: body.mode || DEFAULT_MODE, model: body.model, runAt: body.runAt, source: body.source || 'web', audio: body.audio });
       if (job.status === 'scheduled') { /* bộ hẹn giờ sẽ chạy khi tới giờ */ }
       else if (resolveMode(job.mode) === 'manual') await runJob(job.id); // chỉ chuyển sang waiting_agent
       else enqueueJob(job.id, () => runJob(job.id));
