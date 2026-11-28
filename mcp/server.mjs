@@ -11,9 +11,19 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import {
-  ROOT, loadCatalog, templateName, hasGuidance, guidancePath, createJob, runJob, renderJob, previewJob, submitScene,
+  ROOT, MAX_DURATION_S, loadCatalog, templateName, hasGuidance, guidancePath, createJob, runJob, renderJob, previewJob, submitScene,
   readJob, listJobs, readLog, jobPaths, jobDir, resolveMode, jobActive,
 } from '../generator/jobs.mjs';
+import { rewriteScript } from '../generator/rewrite.mjs';
+import { reAudio, listVersions, saveAudioSpec } from '../generator/audio-job.mjs';
+import { MUSIC_STYLES } from '../engine/audio/music.mjs';
+import { audioOptions } from '../engine/audio/prefs.mjs';
+
+const audioSchema = z.object({
+  music: z.string().optional().describe(`auto | none | ${MUSIC_STYLES.join(' | ')}`),
+  voice: z.string().optional().describe('auto | none | tên giọng (xem set_audio / audio-options), vd "Hải Đăng", "Trúc Ly", "edge:vi-VN-HoaiMyNeural"'),
+  sfx: z.boolean().optional(),
+});
 
 const AUTHORING = path.join(ROOT, 'engine', 'AUTHORING.md');
 const text = (t) => ({ type: 'text', text: t });
@@ -26,7 +36,7 @@ function jobSummary(j) {
   return {
     jobId: j.id, status: j.status, templateId: j.templateId, templateTitle: templateName(j.templateId) || j.templateTitle, mode: j.mode, engine: j.engine,
     runAt: j.runAt || null, error: j.error || null, content: j.content.slice(0, 200), createdAt: j.createdAt, updatedAt: j.updatedAt,
-    output: j.output || null, usage: j.usage ? { costUSD: j.usage.costUSD, inputTokens: j.usage.inputTokens, outputTokens: j.usage.outputTokens } : null,
+    output: j.output || null, audio: j.audio || null, audioStatus: j.audioStatus || null, audioError: j.audioError || null, usage: j.usage ? { costUSD: j.usage.costUSD, inputTokens: j.usage.inputTokens, outputTokens: j.usage.outputTokens } : null,
     files: { mp4: fs.existsSync(p.mp4) ? p.mp4 : null, preview: fs.existsSync(p.preview) ? p.preview : null, scene: p.sceneHtml },
   };
 }
@@ -84,13 +94,15 @@ server.registerTool('create_video', {
     templateId: z.string().regex(/^\d{1,3}$/),
     content: z.string().min(5).max(4000),
     mode: z.enum(['auto', 'agent']).default('auto'),
-    durationS: z.number().min(3).max(60).optional(),
+    durationS: z.union([z.number().min(3).max(MAX_DURATION_S), z.string().regex(/^\s*\d{1,4}\s*s?\s*$|^\s*\d{1,2}:[0-5]\d\s*$/)]).optional()
+      .describe('Thời lượng: 3 giây → 10 phút; số giây (90) hoặc "phút:giây" ("1:30"). Mặc định 8. > 60s: chia nhiều cảnh, render lâu (8s video ≈ 20–60s render) và tốn token hơn.'),
     runAt: z.string().optional(),
+    audio: audioSchema.optional().describe('Âm thanh. Mặc định {music:"auto", voice:"auto", sfx:true}: AI chọn nhạc/tiếng động theo mẫu, chỉ đọc lời khi mẫu có narration.'),
   },
-}, async ({ templateId, content, mode, durationS, runAt }) => {
+}, async ({ templateId, content, mode, durationS, runAt, audio }) => {
   let job;
   try {
-    job = createJob({ templateId, content, durationS, mode: mode === 'agent' ? 'manual' : 'auto', runAt, source: 'mcp' });
+    job = createJob({ templateId, content, durationS, mode: mode === 'agent' ? 'manual' : 'auto', runAt, source: 'mcp', audio });
   } catch (e) { return fail(e.message); }
   const p = jobPaths(job.id);
   if (job.status === 'scheduled') {
@@ -114,12 +126,28 @@ server.registerTool('create_video', {
   return { content: [json({ jobId: job.id, status: 'queued', engine: resolveMode('auto'), note: 'Đang tự sinh cảnh + render (1–5 phút) ở tiến trình nền. Gọi get_job để xem trạng thái.' })] };
 });
 
+server.registerTool('rewrite_script', {
+  title: 'Viết lại kịch bản',
+  description: 'Viết lại nội dung thô thành kịch bản hợp mẫu (theo §1–§3 và §10 của guidance: ô nội dung, giới hạn ký tự) và thời lượng. Giữ đúng ý, số liệu, thương hiệu, CTA; không bịa số liệu thật. Trả {script, notes, engine, usage}; dùng script làm content cho create_video. Mất 20–90 giây. Engine: Claude API (REWRITE_MODEL) → Claude Code headless.',
+  inputSchema: {
+    templateId: z.string().regex(/^\d{1,3}$/),
+    content: z.string().min(10).max(4000),
+    durationS: z.union([z.number().min(3).max(MAX_DURATION_S), z.string().max(8)]).optional(),
+  },
+}, async ({ templateId, content, durationS }) => {
+  try {
+    return { content: [json(await rewriteScript({ templateId, content, durationS }))] };
+  } catch (e) { return fail(e.message); }
+});
+
 server.registerTool('submit_scene', {
   title: 'Nộp cảnh HTML',
-  description: 'Ghi jobs/<jobId>/scene/index.html (chỉ trong thư mục job). Kiểm tĩnh như engine (không gọi mạng, không Math.random/Date.now, đủ VideoScene.define…). Lỗi → giữ bản cũ và trả danh sách lỗi.',
-  inputSchema: { jobId: z.string().regex(/^[\w-]{1,80}$/), html: z.string().min(50).max(2_000_000), brief: z.union([z.string(), z.record(z.string(), z.any())]).optional() },
-}, async ({ jobId, html, brief }) => {
+  description: 'Ghi jobs/<jobId>/scene/index.html (chỉ trong thư mục job) và scene/audio.json (nhạc + tiếng động + lời, AUTHORING §9; thiếu thì video không tiếng). Kiểm tĩnh như engine (không gọi mạng, không Math.random/Date.now, đủ VideoScene.define…). Lỗi → giữ bản cũ và trả danh sách lỗi.',
+  inputSchema: { jobId: z.string().regex(/^[\w-]{1,80}$/), html: z.string().min(50).max(2_000_000), brief: z.union([z.string(), z.record(z.string(), z.any())]).optional(),
+    audio: z.union([z.string(), z.record(z.string(), z.any())]).optional().describe('Nội dung scene/audio.json (AUTHORING §9)') },
+}, async ({ jobId, html, brief, audio }) => {
   try {
+    if (audio !== undefined) await saveAudioSpec(jobId, audio);
     const r = submitScene(jobId, html, brief);
     return r.ok ? { content: [json({ ok: true, warnings: r.warnings, meta: r.meta, next: 'Gọi preview_job để xem lưới 16 khung.' })] }
       : { isError: true, content: [json({ ok: false, errors: r.errors, warnings: r.warnings })] };
@@ -157,7 +185,7 @@ server.registerTool('preview_job', {
 
 server.registerTool('render_job', {
   title: 'Render MP4',
-  description: 'Preview + render MP4 1080×1920 30fps (khoảng 30–60 giây), rồi chép ra OUTPUT_DIR nếu có. Chờ tối đa ~110 giây; lâu hơn thì trả trạng thái và mày gọi get_job.',
+  description: 'Preview + render MP4 1080×1920 30fps (video 8 giây mất khoảng 20–60 giây; video dài tăng theo tỉ lệ), rồi chép ra OUTPUT_DIR nếu có. Chờ tối đa ~110 giây; lâu hơn thì trả trạng thái và mày gọi get_job.',
   inputSchema: { jobId: z.string().regex(/^[\w-]{1,80}$/) },
 }, async ({ jobId }) => {
   try {
@@ -172,6 +200,28 @@ server.registerTool('render_job', {
     if (done?.status === 'error') return { isError: true, content: [json(j)] };
     if (done?.status !== 'done') j.note = 'Render vẫn đang chạy ở tiến trình nền (máy bận). Gọi get_job sau 1 phút.';
     return { content: [json(j)] };
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('set_audio', {
+  title: 'Đổi tiếng video đã dựng',
+  description: [
+    'Trộn tiếng mới (nhạc / giọng đọc / tiếng động) và ghép vào hình ĐÃ DỰNG, không dựng lại hình. out.mp4 thành bản mới nhất, bản cũ giữ ở versions/out-<n>.mp4.',
+    'Trường bỏ trống = giữ như hiện tại. Chọn giọng mà video chưa có lời đọc → AI viết 1–3 câu ngắn. Gọi không tham số (chỉ jobId) để xem lựa chọn + các bản đang có.',
+    'VieNeu (giọng trên máy) đọc mất 1–10 phút tuỳ máy; chờ tối đa ~100 giây, lâu hơn thì gọi get_job.',
+  ].join(' '),
+  inputSchema: { jobId: z.string().regex(/^[\w-]{1,80}$/), music: audioSchema.shape.music, voice: audioSchema.shape.voice, sfx: audioSchema.shape.sfx },
+}, async ({ jobId, music, voice, sfx }) => {
+  try {
+    if (!readJob(jobId)) return fail('Không thấy job ' + jobId);
+    if (music === undefined && voice === undefined && sfx === undefined) {
+      const o = audioOptions();
+      return { content: [json({ current: readJob(jobId).audio || null, versions: listVersions(jobId), music: o.music.map((m) => m.id), voices: o.voices.map((v) => v.id), hint: o.hint })] };
+    }
+    const run = reAudio(jobId, { music, voice, sfx });
+    const r = await Promise.race([run, new Promise((res) => setTimeout(() => res(null), 100_000))]);
+    if (!r) { run.catch(() => {}); return { content: [json({ pending: true, note: 'Đang trộn tiếng (VieNeu đọc lâu). Gọi get_job sau 1–2 phút; xong khi audioStatus = "done".' })] }; }
+    return { content: [json({ ok: true, file: r.file, version: r.version, lufs: +r.lufs.toFixed(1), warnings: r.warnings, voice: r.voice, versions: listVersions(jobId) })] };
   } catch (e) { return fail(e.message); }
 });
 

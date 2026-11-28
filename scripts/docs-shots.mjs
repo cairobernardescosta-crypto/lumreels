@@ -35,8 +35,20 @@ await page.evaluate(() => {
   el.dispatchEvent(new Event('input', { bubbles: true }));
   document.querySelector('#mode').dispatchEvent(new Event('change', { bubbles: true }));
 });
+// thời lượng tự gõ: "1:30" → 90 giây, hiện cảnh báo video dài
+await page.click('#duration', { clickCount: 3 });
+await page.type('#duration', '1:30');
 const form = await page.$('.compose .sticky');
 await form.screenshot({ path: path.join(IMG, 'ui-form-hen-gio.png') });
+
+// 2b. Viết lại kịch bản (gọi AI thật, 20–90 giây): chỉ chạy khi DOCS_REWRITE=1
+if (process.env.DOCS_REWRITE === '1') {
+  await page.evaluate(() => { document.querySelector('#runAt').value = ''; document.querySelector('#runAt').dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.click('.pre[data-dur="15"]');
+  await page.click('#rewrite');
+  await page.waitForFunction(() => { const b = document.querySelector('#rwBox'); return !b.hidden && !b.classList.contains('load'); }, { timeout: 110000 });
+  await form.screenshot({ path: path.join(IMG, 'ui-viet-lai.png') });
+}
 
 // 3. Danh sách job
 await page.evaluate(() => window.scrollTo(0, 0));

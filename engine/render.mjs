@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { syncLib, lintScene, runHF, run, parseArgs, probe } from './lib.mjs';
 import { fontCheck } from './fontcheck.mjs';
 import { loadAudioSpec, addAudio } from './audio/mix.mjs';
+import { applyAudioPrefs } from './audio/prefs.mjs';
 
-export async function render(sceneDir, outFile, { audio, quality = 'looks', log = console.log } = {}) {
+export async function render(sceneDir, outFile, { audio, audioPrefs, quality = 'looks', log = console.log } = {}) {
   sceneDir = path.resolve(sceneDir);
   outFile = path.resolve(outFile || path.join(sceneDir, 'out.mp4'));
   syncLib(sceneDir);
@@ -25,7 +26,8 @@ export async function render(sceneDir, outFile, { audio, quality = 'looks', log 
   // --audio file (ghép thẳng 1 file) được ưu tiên hơn audio.json.
   let audioSpec = null;
   if (!audio) {
-    try { audioSpec = loadAudioSpec(sceneDir); } catch (e) { log('LỖI: ' + e.message); return { ok: false, errors: [e.message] }; }
+    // audioPrefs (tuỳ chọn của job: {music, voice, sfx, fallbackStyle}) ghi đè audio.json; không có audio.json mà có nhạc fallback thì vẫn có tiếng
+    try { audioSpec = applyAudioPrefs(loadAudioSpec(sceneDir), audioPrefs); } catch (e) { log('LỖI: ' + e.message); return { ok: false, errors: [e.message] }; }
   }
   const silent = audio ? outFile.replace(/\.mp4$/i, '.video.mp4') : audioSpec ? outFile.replace(/\.mp4$/i, '.silent.mp4') : outFile;
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
@@ -58,7 +60,7 @@ export async function render(sceneDir, outFile, { audio, quality = 'looks', log 
   }
   let audioRes = null;
   if (audioSpec) {
-    try { audioRes = await addAudio(sceneDir, silent, outFile, { log }); }
+    try { audioRes = await addAudio(sceneDir, silent, outFile, { log, spec: audioSpec }); }
     catch (e) { log('CẢNH BÁO: trộn âm thanh lỗi, giữ video không tiếng: ' + e.message); fs.copyFileSync(silent, outFile); audioRes = { ok: false, error: e.message }; }
   }
   const info = await probe(outFile);

@@ -13,6 +13,26 @@
   // datetime-local trả giờ máy không múi giờ → đổi sang ISO có múi giờ để server hiểu đúng.
   const runAtValue = () => { const v = $('#runAt').value; return v ? new Date(v).toISOString() : undefined; };
 
+  // Thời lượng: số giây (90, 90s) hoặc phút:giây (1:30). Cùng luật với generator/jobs.mjs parseDuration.
+  const DUR_MIN = 3, DUR_MAX = 600;
+  function parseDur(v) {
+    const t = String(v ?? '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!t) return { error: 'Nhập thời lượng, vd 8 hoặc 1:30' };
+    let m, s;
+    if ((m = /^(\d{1,4})(?:s|giây|giay)?$/.exec(t))) s = Number(m[1]);
+    else if ((m = /^(\d{1,2}):([0-5]\d)$/.exec(t))) s = Number(m[1]) * 60 + Number(m[2]);
+    else if ((m = /^(\d{1,2})(?:m|p|phút|phut)$/.exec(t))) s = Number(m[1]) * 60;
+    else return { error: 'Gõ số giây (90) hoặc phút:giây (1:30)' };
+    if (s < DUR_MIN) return { error: 'Ngắn nhất 3 giây' };
+    if (s > DUR_MAX) return { error: 'Dài nhất 10 phút (10:00)' };
+    return { s };
+  }
+  const fmtDur = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+  // Khoảng thời gian ước tính: "40–120 giây", "4–11 phút", "2–5 giờ"… (đơn vị theo đầu trên)
+  const fmtRange = (a, b) => (b < 120 ? `${Math.round(a)}–${Math.round(b)} giây`
+    : b < 7200 ? `${Math.max(1, Math.round(a / 60))}–${Math.round(b / 60)} phút` : `${(a / 3600).toFixed(1).replace('.', ',')}–${(b / 3600).toFixed(1).replace('.', ',')} giờ`);
+  const durS = () => parseDur($('#duration').value).s;
+
   let templates = [];
   let selected = null;
   let cat = '';
@@ -81,10 +101,86 @@
   function updateGo() {
     const n = $('#content').value.length;
     $('#chars').textContent = n;
-    const ok = !!selected && $('#content').value.trim().length >= 10;
+    const enough = $('#content').value.trim().length >= 10;
+    const dur = !!durS();
+    const ok = !!selected && enough && dur;
     $('#go').disabled = !ok;
-    $('#go').title = !selected ? 'Chọn 1 mẫu trước' : ok ? '' : 'Nội dung tối thiểu 10 ký tự';
+    $('#go').title = !selected ? 'Chọn 1 mẫu trước' : !enough ? 'Nội dung tối thiểu 10 ký tự' : !dur ? 'Thời lượng chưa đúng' : '';
+    const rw = $('#rewrite');
+    rw.disabled = !ok || rwBusy;
+    rw.title = rwBusy ? 'Đang viết lại…' : !selected ? 'Chọn 1 mẫu trước' : !enough ? 'Gõ nội dung trước (tối thiểu 10 ký tự)' : !dur ? 'Thời lượng chưa đúng' : '';
   }
+
+  // ---------- thời lượng ----------
+  function updateDur() {
+    const r = parseDur($('#duration').value);
+    $('#duration').setAttribute('aria-invalid', r.error ? 'true' : 'false');
+    document.querySelectorAll('.pre').forEach((b) => b.classList.toggle('on', Number(b.dataset.dur) === r.s));
+    const hint = $('#durHint');
+    hint.classList.toggle('bad', !!r.error);
+    hint.textContent = r.error ? r.error + '.' : r.s >= 60 ? `= ${r.s} giây (${fmtDur(r.s)}).` : `= ${r.s} giây. Gõ số giây (90) hoặc phút:giây (1:30).`;
+    const warn = $('#durWarn');
+    if (r.s > 60) {
+      warn.hidden = false;
+      warn.textContent = `Video dài ${fmtDur(r.s)}: render ước tính ${fmtRange(r.s / 8 * 20, r.s / 8 * 60)} (đo thực tế: video 8 giây mất 20–60 giây render), chưa tính lúc AI viết cảnh. `
+        + `AI phải viết khoảng ${Math.round(r.s / 8)} cảnh nối nhau nên tốn token và chi phí hơn hẳn video 8 giây.`;
+    } else warn.hidden = true;
+    updateGo();
+  }
+
+  // ---------- viết lại kịch bản ----------
+  let rwBusy = false;
+  let rwResult = null; // bản AI vừa viết, chưa dùng
+  let rwUndo = null;   // nội dung trước khi bấm "Dùng bản này"
+  function rwShow(cls, html) { const b = $('#rwBox'); b.className = 'rw ' + cls; b.innerHTML = html; b.hidden = !html; }
+  async function rewrite() {
+    if (rwBusy || !selected) return;
+    const dur = durS();
+    rwBusy = true; rwResult = null;
+    const btn = $('#rewrite');
+    btn.classList.add('busy'); btn.querySelector('span').textContent = 'Đang viết lại';
+    updateGo();
+    rwShow('load', `Đang viết lại cho mẫu ${esc(selected.id)} · ${fmtDur(dur)}… (thường 20–60 giây)`);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 100_000);
+    try {
+      const r = await fetch('/api/rewrite', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
+        body: JSON.stringify({ templateId: selected.id, content: $('#content').value, durationS: dur }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+      rwResult = j;
+      const eng = j.engine === 'api' ? 'Claude API' : 'Claude Code';
+      const cost = j.usage?.costUSD != null ? ` · ≈ $${Number(j.usage.costUSD).toFixed(3)}` : '';
+      rwShow('', `<div class="rw-h"><span>Bản viết lại · mẫu ${esc(j.templateId)} · ${fmtDur(j.durationS)}</span><span class="eng">${eng}${cost}</span></div>
+        <pre id="rwScript">${esc(j.script)}</pre>
+        ${j.notes ? `<div class="rw-n">${esc(j.notes)}</div>` : ''}
+        ${j.fallbackFrom ? `<div class="rw-n">Đã chuyển sang Claude Code vì ${esc(j.fallbackFrom)}.</div>` : ''}
+        <div class="rw-a"><button type="button" class="use" data-rw="use">Dùng bản này</button><button type="button" data-rw="drop">Bỏ</button></div>`);
+    } catch (e) {
+      rwShow('err-box', esc(e.name === 'AbortError' ? 'Quá 100 giây chưa xong, đã dừng chờ. Bấm lại thử.' : e.message));
+    } finally {
+      clearTimeout(timer);
+      rwBusy = false;
+      btn.classList.remove('busy'); btn.querySelector('span').textContent = 'Viết lại kịch bản';
+      updateGo();
+    }
+  }
+  $('#rwBox').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-rw]')?.dataset.rw;
+    if (!a) return;
+    if (a === 'use' && rwResult) {
+      rwUndo = $('#content').value;
+      $('#content').value = rwResult.script.slice(0, 4000);
+      rwResult = null;
+      rwShow('', '<div class="rw-h"><span>Đã thay nội dung bằng bản viết lại.</span></div><div class="rw-a"><button type="button" data-rw="undo">Hoàn tác</button><button type="button" data-rw="close">Đóng</button></div>');
+    } else if (a === 'undo' && rwUndo !== null) {
+      $('#content').value = rwUndo; rwUndo = null;
+      rwShow('', '');
+    } else { rwResult = null; rwShow('', ''); }
+    updateGo();
+  });
 
   async function submit() {
     $('#formErr').textContent = '';
@@ -93,7 +189,7 @@
     try {
       const r = await fetch('/api/jobs', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ templateId: selected.id, content: $('#content').value, durationS: Number($('#duration').value), mode: $('#mode').value, runAt: runAtValue() }),
+        body: JSON.stringify({ templateId: selected.id, content: $('#content').value, durationS: durS(), mode: $('#mode').value, runAt: runAtValue(), audio: window.LumAudio?.value() }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || 'Tạo job lỗi');
@@ -166,7 +262,7 @@
       <div>
         <div class="head"><span class="st ${j.status} ${running ? 'run' : ''}">${STATUS[j.status] || j.status}</span>
           <span class="tt">Mẫu ${j.templateId} · ${esc(j.templateTitle || '')}</span></div>
-        <div class="jid">${j.id} · ${j.durationS}s · ${MODE_LABEL[j.engine || j.mode] || j.mode} ${out ? '· ' + out : ''}</div>
+        <div class="jid">${j.id} · ${fmtDur(j.durationS)} · ${MODE_LABEL[j.engine || j.mode] || j.mode} ${out ? '· ' + out : ''}</div>
         ${j.status === 'scheduled' ? `<div class="cost">Hẹn dựng lúc ${fmtTime(j.runAt)}</div>` : ''}
         ${j.usage ? `<div class="cost">API: ${(j.usage.inputTokens / 1000).toFixed(1)}k vào · ${(j.usage.outputTokens / 1000).toFixed(1)}k ra · ≈ $${j.usage.costUSD.toFixed(3)}</div>` : ''}
         ${j.output?.exported ? `<div class="cost">Đã chép ra: ${esc(j.output.exported)}</div>` : ''}
@@ -209,6 +305,9 @@
     renderGrid();
   }));
   $('#content').addEventListener('input', updateGo);
+  $('#rewrite').addEventListener('click', rewrite);
+  $('#duration').addEventListener('input', updateDur);
+  document.querySelectorAll('.pre').forEach((b) => b.addEventListener('click', () => { $('#duration').value = b.dataset.dur; updateDur(); }));
   $('#go').addEventListener('click', submit);
   $('#vClose').addEventListener('click', closeViewer);
   $('#viewer').addEventListener('cancel', (e) => { e.preventDefault(); closeViewer(); });
@@ -242,6 +341,7 @@
     if (!c.apiAvailable) $('#mode').querySelector('[value=api]').disabled = true;
     modeHint();
   }).catch(() => {});
+  updateDur();
   loadTemplates();
   loadJobs();
 })();

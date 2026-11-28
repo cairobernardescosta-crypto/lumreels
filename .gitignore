@@ -38,3 +38,5 @@ site/publish.sh
 # python
 __pycache__/
 *.pyc
+engine/audio/samples/voices/
+jobs/*/audio/

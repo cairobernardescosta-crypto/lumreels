@@ -126,11 +126,14 @@ Agent sẽ dùng các công cụ:
 |---|---|
 | `list_templates` | Tìm mẫu theo nhóm/từ khoá, có độ khó |
 | `get_template` | Đọc hướng dẫn phong cách của mẫu + luật viết cảnh |
-| `create_video` | Tạo job. `auto` = app tự dựng; `agent` = agent tự viết cảnh. Có `runAt` để hẹn giờ |
+| `rewrite_script` | Viết lại nội dung thô thành kịch bản đúng ô nội dung của mẫu + thời lượng (giữ số liệu, tên kênh, CTA). Mất 20–90 giây |
+| `create_video` | Tạo job. `auto` = app tự dựng; `agent` = agent tự viết cảnh. `durationS` 3 giây → 10 phút (`90` hoặc `"1:30"`, mặc định 8). Có `runAt` để hẹn giờ |
 | `submit_scene` | Agent nộp cảnh HTML (app kiểm lỗi trước khi nhận) |
 | `preview_job` | Trả ảnh 16 khung để agent tự nhìn, kèm ảnh mẫu gốc để so |
 | `render_job` | Ra MP4, chép ra thư mục xuất |
 | `get_job` / `list_jobs` | Xem trạng thái, lỗi, chi phí |
+
+Video dài hơn 60 giây: AI chia thành nhiều cảnh 6–10 giây nối nhau, render lâu theo tỉ lệ (video 8 giây mất 20–60 giây render, nên 1:30 mất khoảng 4–11 phút) và tốn token hơn.
 
 `auto` dùng Claude API (tốn tiền theo token, chi phí ghi trong job). `agent` dùng chính gói Claude/ChatGPT của mày để viết cảnh, app chỉ render.
 
@@ -151,7 +154,13 @@ Mỗi video render xong được chép vào đó với tên `<ngày>-<mẫu>-<v�
 ### Cách 1: ngay trong app (app phải đang bật)
 Trên web: điền nội dung, ô **Hẹn giờ dựng** chọn giờ, bấm **Hẹn dựng video**.
 
-![Form nội dung có ô hẹn giờ 7:00 sáng mai](img/ui-form-hen-gio.png)
+![Form nội dung: thời lượng tự gõ 1:30 kèm cảnh báo video dài, ô hẹn giờ 7:00 sáng mai](img/ui-form-hen-gio.png)
+
+Ô **Thời lượng** nhận số giây (`90`) hoặc phút:giây (`1:30`, `10:00`), từ 3 giây tới 10 phút; nút 8s/15s/30s/60s để chọn nhanh.
+
+Nút **Viết lại kịch bản** (cạnh ô Nội dung): AI xếp nội dung mày gõ vào đúng ô của mẫu đang chọn và thời lượng đang nhập, giữ nguyên số liệu, tên kênh, CTA. Xem trước rồi bấm **Dùng bản này** (bấm **Hoàn tác** để lấy lại bản cũ).
+
+![Bản viết lại cho mẫu 009, 15 giây](img/ui-viet-lai.png)
 
 Job hiện nhãn **Đã hẹn** kèm giờ. Tới giờ, app tự dựng (app kiểm 15 giây một lần).
 
@@ -191,7 +200,8 @@ App đang bật cũng không sao. Hai bên tranh nhau một job thì chỉ một
 
 ```powershell
 node cli.mjs templates                       # mẫu nào dùng được
-node cli.mjs make --template 009 --content noidung.txt --mode agent
+node cli.mjs rewrite --template 009 --content noidung.txt --duration 30   # in kịch bản viết lại
+node cli.mjs make --template 009 --content noidung.txt --mode agent --duration 1:30
 #   → in đường dẫn PROMPT.md; agent viết jobs\<id>\scene\index.html
 node cli.mjs render <jobId>                   # preview + MP4 (+ chép ra OUTPUT_DIR)
 node cli.mjs list
@@ -204,7 +214,8 @@ Invoke-RestMethod -Method Post http://127.0.0.1:4400/api/jobs -ContentType "appl
 | Lệnh | Việc |
 |---|---|
 | `GET /api/templates` | danh sách mẫu |
-| `POST /api/jobs` | tạo job `{templateId, content, durationS, mode, runAt}` |
+| `POST /api/jobs` | tạo job `{templateId, content, durationS, mode, runAt}` (`durationS` 3–600 hoặc `"1:30"`) |
+| `POST /api/rewrite` | viết lại kịch bản `{templateId, content, durationS}` → `{script, notes, engine, usage}` |
 | `POST /api/jobs/<id>/scene` | nộp cảnh `{html, brief}` |
 | `POST /api/jobs/<id>/preview` | dựng preview.jpg |
 | `POST /api/jobs/<id>/render` | render MP4 |

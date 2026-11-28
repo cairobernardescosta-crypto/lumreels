@@ -3,7 +3,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const fmt = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+/** Tuỳ chọn âm thanh người dùng đã chọn (job.audio = {music, voice, sfx}) → luật thêm cho audio.json. */
+function audioRule(a) {
+  if (!a || typeof a !== 'object') return '';
+  const r = [];
+  if (a.music === 'none') r.push('KHÔNG nhạc nền: `"music": null`');
+  else if (a.music && a.music !== 'auto') r.push(`nhạc nền dùng đúng \`"style": "${a.music}"\``);
+  if (a.sfx === false) r.push('KHÔNG tiếng động: `"sfx": []`');
+  if (a.voice === 'none') r.push('KHÔNG lời đọc: `"voice": null` (kể cả mẫu có narration)');
+  else if (a.voice && a.voice !== 'auto') r.push(`CÓ lời đọc (kể cả mẫu không có narration), \`"speaker": "${a.voice}"\`: 1–3 câu ngắn bám nội dung trên màn hình, câu cuối nói tên thương hiệu/CTA nếu có`);
+  return r.length ? `  - Người dùng đã chọn âm thanh: ${r.join('; ')}.
+` : '';
+}
 
 export function buildPrompt(job) {
   const guidance = fs.readFileSync(path.join(ROOT, 'templates', 'guidance', `${job.templateId}.md`), 'utf8');
@@ -12,6 +26,16 @@ export function buildPrompt(job) {
   const scaleNote = D === 8
     ? 'Thời lượng 8 giây: bám đúng bảng §6 Dòng thời gian của guidance.'
     : `Thời lượng ${D} giây (guidance viết cho 8 giây): nếu ${D} < 8 thì co các mốc §6 theo tỉ lệ ${D}/8; nếu ${D} > 8 thì làm theo §10 "Khi nội dung dài hơn 8 giây".`;
+  const scenes = Math.max(2, Math.round(D / 8));
+  const longNote = D > 12 ? `
+
+## Video dài ${D} giây (${fmt(D)}): nhiều cảnh nối nhau
+Guidance viết cho 1 màn 8 giây. Với ${D} giây, làm theo §10 "Khi nội dung dài hơn 8 giây" của guidance:
+- Chia nội dung thành khoảng ${scenes} cảnh nối nhau, mỗi cảnh 6–10 giây (không cảnh nào < 5s hay > 12s). Ghi danh sách cảnh vào \`brief.json\` trường \`scenes\`: \`[{ "from": 0, "to": 8, "y": "ý chính", "slots": {…} }, …]\`; mỗi cảnh có ô nội dung riêng theo §3.
+- Giữ phần tử xuyên suốt §10 nêu (khung nền, nhãn kênh, băng chạy…) trôi liên tục qua mọi cảnh; chỉ phần nội dung đổi. Chuyển cảnh theo cách §10 mô tả (nếu §10 không nói thì quét/xoá ≤ 0,5s, cùng chất mẫu). CTA/thẻ kết chỉ ở cảnh cuối.
+- Mỗi khung là HÀM THUẦN của t: tính cảnh hiện tại bằng \`i = cảnh chứa t\`, \`p = (t − from_i)/(to_i − from_i)\`; dựng lại trạng thái từ đầu theo t, KHÔNG cộng dồn biến qua các khung, không phụ thuộc khung trước (engine seek nhảy cóc).
+- Hiệu năng: mỗi lần \`render(t)\` phải xong < 1 giây kể cả ở giây cuối. Không tạo phần tử DOM/mesh mới trong render(t) (dựng sẵn 1 lần, chỉ đổi thuộc tính), không vòng lặp tỉ lệ với t, ẩn (display:none / visible=false) phần tử của cảnh không hiện.
+- Âm thanh: sfx khoảng 1 cái mỗi 1–1,5 giây theo đúng mốc chuyển động; nhạc nền phủ đủ ${D} giây.` : '';
   return `# Việc: dựng 1 cảnh video từ mẫu ${job.templateId} "${job.templateTitle}"
 
 Mày là AI dựng cảnh. Thư mục làm việc hiện tại là thư mục job \`${job.id}\`.
@@ -39,9 +63,9 @@ ${job.content}
 - **Đổi chủ thể**: người dùng có thể đổi nhân vật/đồ vật của mẫu (cây → heo đất, mèo → chó…). Giữ nguyên chất liệu, bảng màu nền, bố cục, nhịp và SỐ trạng thái của chủ thể như mẫu. Màu riêng của chủ thể được đổi cho hợp, nhưng độ tương phản giữa các trạng thái (vd khoẻ/héo, đầy/rỗng) phải rõ như mẫu.
 - **Đúng kỹ thuật**: frontmatter \`technique\` của guidance có \`three\` hoặc \`webgl-shader\` thì PHẢI dựng phần đó bằng Three.js / shader WebGL thật (./lib/vendor/three.module.js), không hạ xuống 2D phẳng. Chỉ được đổi nếu ghi rõ lý do trong brief.json (trường \`technique_note\`).
 - Font: chỉ dùng font trong AUTHORING §4, theo bảng ánh xạ ở đó.
-- **Âm thanh (bắt buộc)**: ghi kèm \`scene/audio.json\` theo AUTHORING §9 — thiếu file này video ra không tiếng. Chọn \`music.style\` hợp §9 "Âm thanh" của guidance; 6–15 sfx (cho 8 giây) đặt \`t\` đúng các mốc chuyển động mày vừa viết trong \`render(t)\`; \`voice\` chỉ khi frontmatter guidance có \`narration: true\`, mỗi câu ngắn, đọc xong trước mốc câu sau. Hệ thống tự trộn và ghép lúc render.
-
-Chỉ được: đọc file, ghi/sửa file trong thư mục job này, chạy đúng 2 lệnh preview/render ở trên. Không cài gì, không gọi mạng.
+- **Âm thanh (bắt buộc)**: ghi kèm \`scene/audio.json\` theo AUTHORING §9 — thiếu file này video ra không tiếng. Chọn \`music.style\` hợp §9 "Âm thanh" của guidance; 6–15 sfx cho 8 giây (video dài hơn thì tăng theo tỉ lệ) đặt \`t\` đúng các mốc chuyển động mày vừa viết trong \`render(t)\`; \`voice\` chỉ khi frontmatter guidance có \`narration: true\`, mỗi câu ngắn, đọc xong trước mốc câu sau. Hệ thống tự trộn và ghép lúc render.
+${audioRule(job.audio)}
+Chỉ được: đọc file, ghi/sửa file trong thư mục job này, chạy đúng 2 lệnh preview/render ở trên. Không cài gì, không gọi mạng.${longNote}
 
 ---
 # GUIDANCE mẫu ${job.templateId}

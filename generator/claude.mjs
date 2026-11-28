@@ -43,7 +43,7 @@ export function runClaude(cwd, prompt, log = console.log, { timeoutMs = 25 * 60 
   if (!bin) return Promise.resolve({ ok: false, error: 'Không tìm thấy lệnh claude (đặt CLAUDE_BIN hoặc thêm vào PATH)' });
   return new Promise((resolve) => {
     log(`claude: ${bin} (cwd ${cwd})`);
-    const p = spawn(bin, claudeArgs(), { cwd, windowsHide: true, env: { ...process.env } });
+    const p = spawn(bin, claudeArgs(), { cwd, windowsHide: true, env: (({ ANTHROPIC_API_KEY, ...e }) => e)(process.env) });
     const raw = fs.createWriteStream(path.join(cwd, 'claude.stream.jsonl'));
     let buf = '';
     let result = null;

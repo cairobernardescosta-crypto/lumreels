@@ -40,15 +40,34 @@
     <div class="sticky">
       <h2 id="h-compose"><span class="step">2</span>Nội dung</h2>
       <div id="picked" class="picked empty">Chưa chọn mẫu. Bấm 1 mẫu sáng màu bên trái.</div>
-      <label class="field" for="content">Nội dung video</label>
+      <div class="field-head">
+        <label class="field" for="content">Nội dung video</label>
+        <button type="button" id="rewrite" class="ghost" disabled aria-describedby="rwHint">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
+          <span>Viết lại kịch bản</span>
+        </button>
+      </div>
       <textarea id="content" rows="7" maxlength="4000" placeholder="Ví dụ: Mỗi tháng bỏ 3 triệu vào quỹ chỉ số, lãi giả định 10%/năm, sau 20 năm có bao nhiêu? Kênh: Lumfin. CTA: Theo dõi để biết thêm mẹo tiền"></textarea>
       <div class="hint"><span id="chars">0</span>/4000 ký tự · ghi luôn tên kênh và CTA nếu có</div>
-      <div class="row">
-        <div>
-          <label class="field" for="duration">Thời lượng</label>
-          <select id="duration"><option value="8" selected>8 giây</option><option value="6">6 giây</option><option value="12">12 giây</option><option value="16">16 giây</option></select>
+      <div class="hint" id="rwHint">Viết lại kịch bản: AI xếp nội dung vào đúng ô của mẫu đang chọn và thời lượng bên dưới, giữ nguyên số liệu, tên kênh, CTA.</div>
+      <div id="rwBox" class="rw" hidden aria-live="polite"></div>
+
+      <label class="field" for="duration">Thời lượng <span class="opt">(3 giây – 10 phút)</span></label>
+      <div class="dur">
+        <input id="duration" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="8"
+               placeholder="8" aria-describedby="durHint" />
+        <div class="presets" role="group" aria-label="Chọn nhanh thời lượng">
+          <button type="button" class="pre on" data-dur="8">8s</button>
+          <button type="button" class="pre" data-dur="15">15s</button>
+          <button type="button" class="pre" data-dur="30">30s</button>
+          <button type="button" class="pre" data-dur="60">60s</button>
         </div>
-        <div>
+      </div>
+      <div class="hint" id="durHint">Gõ số giây (90) hoặc phút:giây (1:30).</div>
+      <div class="warn" id="durWarn" hidden></div>
+      <div id="audioPanel" aria-label="Âm thanh"></div>
+      <div class="row">
+        <div class="span2">
           <label class="field" for="mode">Ai dựng cảnh</label>
           <select id="mode">
             <option value="auto">Tự động</option>
@@ -84,6 +103,7 @@
   <p class="dlg-desc" id="vDesc"></p>
 </dialog>
 
+<script src="/audio-panel.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

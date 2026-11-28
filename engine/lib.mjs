@@ -43,7 +43,7 @@ export async function acquireSlot({ max = Number(process.env.LUMREELS_HF_SLOTS) 
         try {
           const pid = Number(fs.readFileSync(f, 'utf8'));
           const age = Date.now() - fs.statSync(f).mtimeMs;
-          if (!pid || !pidAlive(pid) || age > 20 * 60 * 1000) fs.rmSync(f, { force: true }); // chỗ của tiến trình đã chết / kẹt > 20 phút
+          if (!pid || !pidAlive(pid) || age > hfTimeoutMs(600) + 60 * 1000) fs.rmSync(f, { force: true }); // chỗ của tiến trình đã chết / kẹt quá trần render dài nhất
         } catch { /* file vừa bị nhả */ }
       }
     }
@@ -141,8 +141,17 @@ export function lintFonts(html) {
   return { errors, warnings, used: [...used] };
 }
 
-/** Chạy CLI HyperFrames: chờ chỗ trống (acquireSlot), có giới hạn thời gian (mặc định 10 phút) để không treo vô hạn. */
-export async function runHF(args, { cwd, onLine, timeoutMs = 10 * 60 * 1000 } = {}) {
+/** Giới hạn 1 lượt HyperFrames theo thời lượng cảnh: 10 phút + 2 phút cho mỗi 8 giây video, trần 3 giờ. */
+export function hfTimeoutMs(durationS = 8) {
+  return Math.min(180, 10 + 2 * Math.ceil(Math.max(0, Number(durationS) || 8) / 8)) * 60 * 1000;
+}
+/** data-duration của <sceneDir>/index.html (args[1] của snapshot/render); không đọc được → 8. */
+function sceneDuration(sceneDir) {
+  try { return Number(/data-duration=["']([\d.]+)["']/.exec(fs.readFileSync(path.join(sceneDir, 'index.html'), 'utf8'))?.[1]) || 8; } catch { return 8; }
+}
+
+/** Chạy CLI HyperFrames: chờ chỗ trống (acquireSlot), có giới hạn thời gian (theo thời lượng cảnh, hfTimeoutMs) để không treo vô hạn. */
+export async function runHF(args, { cwd, onLine, timeoutMs = hfTimeoutMs(sceneDuration(args[1] || cwd || '.')) } = {}) {
   const release = await acquireSlot({ onWait: () => onLine?.('chờ chỗ chạy HyperFrames (đang có nhiều render cùng lúc)…') });
   try {
     return await new Promise((resolve) => {

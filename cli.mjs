@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // CLI cho người và AI agent.
 //   node cli.mjs make --template 009 --content <file|chuỗi> [--duration 8] [--mode manual|agent|claude|api|auto] [--at 2026-11-28T07:00] [--json]
+//   node cli.mjs rewrite --template 009 --content <file|chuỗi> [--duration 30] [--engine auto|api|claude] [--json]
 //   node cli.mjs run-due            (chạy các job hẹn giờ đã tới giờ — cho Windows Task Scheduler)
 //   node cli.mjs render <jobId> [--quality draft|looks|delivery] [--audio file]
 //   node cli.mjs audio <jobId> [--export]   (trộn + ghép tiếng theo scene/audio.json, không render lại hình)
@@ -10,38 +11,59 @@
 import fs from 'node:fs';
 import { createJob, runJob, renderJob, runDue, listJobs, readJob, readLog, jobPaths, loadCatalog, hasGuidance, exportOutput } from './generator/jobs.mjs';
 import { parseArgs, probe } from './engine/lib.mjs';
+import { rewriteScript } from './generator/rewrite.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const { pos, opt } = parseArgs(rest);
 const out = (o) => console.log(opt.json ? JSON.stringify(o, null, 2) : o);
+/** --music <style|auto|none> --voice <tên|auto|none> --no-sfx → {music, voice, sfx}; trường không truyền = undefined (giữ như cũ). */
+const audioOpts = () => ({ music: opt.music === true ? undefined : opt.music, voice: opt.voice === true ? undefined : opt.voice, sfx: opt['no-sfx'] ? false : opt.sfx ? true : undefined });
 
 function usage() {
   console.log(`LumReels CLI
   make --template <id> --content <file|chuỗi> [--duration 8] [--mode manual|claude|api|auto] [--at <giờ>] [--json]
+       --music <style|auto|none> --voice <tên giọng|auto|none> --no-sfx : âm thanh (mặc định auto, auto, có sfx)
+       --duration: 3 giây → 10 phút, số giây (90) hoặc phút:giây (1:30, 10:00). Mặc định 8.
        manual (mặc định): ghi jobs/<id>/PROMPT.md, job ở trạng thái waiting_agent. Agent viết
                           jobs/<id>/brief.json + scene/index.html rồi gọi: node cli.mjs render <id>
        claude: chạy Claude Code headless sinh cảnh, rồi tự render.
        api: gọi Anthropic API (ANTHROPIC_API_KEY trong .env). auto: api → claude → manual.
        --at 2026-11-28T07:00 : hẹn giờ (giờ máy). Job ở trạng thái scheduled; server đang bật tự chạy,
                               hoặc Task Scheduler gọi: node cli.mjs run-due
+  rewrite --template <id> --content <file|chuỗi> [--duration 8] [--engine auto|api|claude] [--json]
+                       viết lại nội dung thành kịch bản hợp mẫu + thời lượng (in ra, không tạo job)
   run-due              chạy mọi job hẹn giờ đã tới giờ
   run <jobId>          chạy trọn 1 job (sinh cảnh + render), bỏ qua giờ hẹn
   render <jobId> [--quality draft|looks|delivery] [--audio file]   preview.jpg + out.mp4
                        (có scene/audio.json thì tự trộn nhạc + sfx + lời và ghép vào out.mp4)
-  audio <jobId> [--export] [--json]   chỉ trộn tiếng theo scene/audio.json và ghép vào out.mp4 đã có,
-                       KHÔNG render lại hình (bản không tiếng giữ ở out.silent.mp4). --export: chép ra OUTPUT_DIR
+  audio <jobId> [--music <style|auto|none>] [--voice <tên|auto|none>] [--no-sfx] [--export] [--json]
+                       trộn tiếng mới theo scene/audio.json (+ tuỳ chọn) và ghép vào hình đã dựng, KHÔNG render lại hình.
+                       out.mp4 = bản mới nhất, bản cũ → versions/out-<n>.mp4, hình không tiếng: out.silent.mp4.
+                       Chọn giọng mà chưa có lời đọc → AI viết lời ngắn. --export: chép ra OUTPUT_DIR
+  audio-options [--json]   style nhạc + giọng đọc có trên máy
   list [--json]        danh sách job
   show <jobId>         trạng thái + log + đường dẫn
   templates [--json]   mẫu nào đã có guidance`);
 }
 
+const readContent = (c) => (fs.existsSync(c) && fs.statSync(c).isFile() ? fs.readFileSync(c, 'utf8') : c);
+
 try {
-  if (cmd === 'make') {
+  if (cmd === 'rewrite') {
     if (!opt.template || !opt.content) { usage(); process.exit(2); }
-    const c = String(opt.content);
-    const content = fs.existsSync(c) && fs.statSync(c).isFile() ? fs.readFileSync(c, 'utf8') : c;
+    const r = await rewriteScript({ templateId: String(opt.template), content: readContent(String(opt.content)), durationS: opt.duration === true ? undefined : opt.duration, engine: typeof opt.engine === 'string' ? opt.engine : undefined });
+    if (opt.json) out(r);
+    else {
+      console.log(r.script + (r.notes ? `\n\n--- ghi chú ---\n${r.notes}` : ''));
+      console.error(`\n(engine ${r.engine}${r.fallbackFrom ? ', sau khi ' + r.fallbackFrom : ''}${r.usage ? `, ${r.usage.inputTokens} token vào / ${r.usage.outputTokens} ra${r.usage.costUSD != null ? ` ≈ $${r.usage.costUSD}` : ''}` : ''})`);
+    }
+    process.exit(0);
+  } else if (cmd === 'make') {
+    if (!opt.template || !opt.content) { usage(); process.exit(2); }
+    const content = readContent(String(opt.content));
     const mode = opt.mode || process.env.VIDEOAI_CLI_MODE || 'manual';
-    const job = createJob({ templateId: String(opt.template), content, durationS: Number(opt.duration) || 8, mode, runAt: opt.at, source: 'cli' });
+    const job = createJob({ templateId: String(opt.template), content, durationS: opt.duration === true ? undefined : opt.duration, mode, runAt: opt.at, source: 'cli',
+      audio: (({ music, voice, sfx }) => ({ music: music ?? 'auto', voice: voice ?? 'auto', sfx: sfx ?? true }))(audioOpts()) });
     const p = jobPaths(job.id);
     const done = await runJob(job.id);
     if (opt.json) out({ ...done, paths: p });
@@ -65,20 +87,23 @@ try {
     }
     process.exit(done.status === 'done' ? 0 : 1);
   } else if (cmd === 'audio') {
-    // Chỉ trộn + ghép tiếng theo scene/audio.json vào video đã render, KHÔNG render lại hình.
+    // Trộn tiếng mới + ghép vào hình đã dựng, KHÔNG render lại hình. Bản cũ (nếu có tiếng) → versions/out-<n>.mp4.
     if (!pos[0]) { usage(); process.exit(2); }
-    const p = jobPaths(pos[0]);
-    const silent = p.mp4.replace(/\.mp4$/i, '.silent.mp4');
-    if (!fs.existsSync(p.mp4) && !fs.existsSync(silent)) { console.error(`Chưa có ${p.mp4}: render trước (node cli.mjs render ${pos[0]})`); process.exit(1); }
-    // out.mp4 chưa có tiếng (vừa render xong) → nó là bản hình mới nhất: chép thành out.silent.mp4
-    const hasAudio = fs.existsSync(p.mp4) && (await probe(p.mp4))?.streams?.some((s) => !s.width);
-    if (fs.existsSync(p.mp4) && (!hasAudio || !fs.existsSync(silent))) fs.copyFileSync(p.mp4, silent);
-    const { addAudio } = await import('./engine/audio/mix.mjs');
-    const res = await addAudio(p.scene, silent, p.mp4, { log: (l) => console.log(l), seedKey: pos[0] });
-    if (opt.export) { const j = readJob(pos[0]); if (j) exportOutput(j, (l) => console.log(l)); }
-    if (opt.json) out({ ...res, silent });
-    else console.log(`MP4: ${p.mp4}\nKhông tiếng: ${silent}${res.warnings.length ? `\n${res.warnings.length} cảnh báo âm thanh (xem trên)` : ''}`);
+    const { reAudio } = await import('./generator/audio-job.mjs');
+    const res = await reAudio(pos[0], audioOpts(), { log: (l) => console.log(l), exportOut: !!opt.export });
+    if (opt.json) out(res);
+    else console.log(`MP4: ${jobPaths(pos[0]).mp4} (bản ${res.version})${res.warnings.length ? `
+${res.warnings.length} cảnh báo âm thanh (xem trên)` : ''}`);
     process.exit(0);
+  } else if (cmd === 'audio-options') {
+    const { audioOptions } = await import('./engine/audio/prefs.mjs');
+    const o = audioOptions();
+    if (opt.json) out(o);
+    else {
+      console.log('Nhạc: ' + o.music.map((m) => m.id).join(', '));
+      console.log('Giọng: ' + o.voices.map((v) => v.id).join(', '));
+      if (o.hint) console.log(o.hint);
+    }
   } else if (cmd === 'run') {
     // Chạy trọn 1 job (sinh cảnh theo chế độ + render). MCP dùng lệnh này ở tiến trình tách riêng.
     if (!pos[0]) { usage(); process.exit(2); }

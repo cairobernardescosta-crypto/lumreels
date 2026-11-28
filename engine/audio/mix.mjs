@@ -20,6 +20,12 @@ export function loadAudioSpec(sceneDir) {
   if (!fs.existsSync(f)) return null;
   let spec;
   try { spec = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { throw new Error(`audio.json không phải JSON hợp lệ: ${e.message}`); }
+  return validateAudioSpec(spec);
+}
+
+/** Kiểm 1 spec audio (cùng dạng audio.json). Ném lỗi nếu sai luật, trả lại spec. */
+export function validateAudioSpec(spec) {
+  if (!spec || typeof spec !== 'object') throw new Error('audio.json phải là object');
   const errs = [];
   if (spec.music) {
     if (!MUSIC_STYLES.includes(spec.music.style)) errs.push(`music.style "${spec.music.style}" không có (có: ${MUSIC_STYLES.join(', ')})`);
@@ -58,8 +64,8 @@ export async function measureLoudness(file) {
  * Dựng file trộn WAV dài đúng `duration` giây. workDir: nơi chứa sfx/nhạc/giọng sinh ra (cache).
  * Trả { wav, warnings, voice: [{t,text,dur}] }.
  */
-export async function buildMix(sceneDir, { duration, workDir, log = console.log, seedKey } = {}) {
-  const spec = loadAudioSpec(sceneDir);
+export async function buildMix(sceneDir, { duration, workDir, log = console.log, seedKey, spec: given } = {}) {
+  const spec = given ? validateAudioSpec(given) : loadAudioSpec(sceneDir);
   if (!spec) throw new Error('Không có scene/audio.json');
   fs.mkdirSync(workDir, { recursive: true });
   const warnings = [];
@@ -145,13 +151,13 @@ export async function videoDuration(file) {
 }
 
 /**
- * Trộn theo sceneDir/audio.json và ghép vào `silentMp4` → `outMp4`. workDir mặc định = <thư mục out>/audio.
+ * Trộn theo sceneDir/audio.json (hoặc `spec` truyền vào) và ghép vào `silentMp4` → `outMp4`. workDir mặc định = <thư mục out>/audio.
  * Trả { ok, file, lufs, truePeak, warnings, voice }.
  */
-export async function addAudio(sceneDir, silentMp4, outMp4, { workDir, log = console.log, seedKey } = {}) {
+export async function addAudio(sceneDir, silentMp4, outMp4, { workDir, log = console.log, seedKey, spec } = {}) {
   const duration = await videoDuration(silentMp4);
   workDir = workDir || path.join(path.dirname(outMp4), 'audio');
-  const mix = await buildMix(sceneDir, { duration, workDir, log, seedKey: seedKey || path.basename(path.dirname(path.resolve(sceneDir))) });
+  const mix = await buildMix(sceneDir, { duration, workDir, log, spec, seedKey: seedKey || path.basename(path.dirname(path.resolve(sceneDir))) });
   await muxAudio(silentMp4, mix.wav, outMp4, duration);
   const L = await measureLoudness(outMp4);
   log(`âm thanh: ${L.lufs.toFixed(1)} LUFS, đỉnh ${L.truePeak.toFixed(1)} dBTP, ${duration.toFixed(2)}s${mix.voice.length ? `, ${mix.voice.length} lời` : ''}`);

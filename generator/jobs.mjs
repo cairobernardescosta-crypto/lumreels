@@ -11,6 +11,7 @@ import { runApi } from './api.mjs';
 import { preview } from '../engine/preview.mjs';
 import { render } from '../engine/render.mjs';
 import { lintScene, syncLib } from '../engine/lib.mjs';
+import { normalizeAudioPrefs, styleFromGuidance } from '../engine/audio/prefs.mjs';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const JOBS = path.join(ROOT, 'jobs');
@@ -85,6 +86,32 @@ export function parseRunAt(v) {
   return d.toISOString();
 }
 
+// Thời lượng: 3 giây → 10 phút. Nhận số giây (8, 90) hoặc chuỗi "90", "90s", "1:30", "10:00".
+export const MIN_DURATION_S = 3;
+export const MAX_DURATION_S = 600;
+/** Đổi thời lượng người dùng gõ thành số giây nguyên. Trống → mặc định (8). Sai dạng / ngoài 3s–10 phút → lỗi. */
+export function parseDuration(v, fallback = 8) {
+  if (v === undefined || v === null || v === '') return fallback;
+  let s;
+  if (typeof v === 'number') s = v;
+  else {
+    const t = String(v).trim().toLowerCase().replace(/\s+/g, '');
+    let m;
+    if ((m = /^(\d{1,4})(?:s|giây|giay)?$/.exec(t))) s = Number(m[1]);
+    else if ((m = /^(\d{1,2}):([0-5]\d)$/.exec(t))) s = Number(m[1]) * 60 + Number(m[2]);
+    else if ((m = /^(\d{1,2})(?:m|p|phút|phut)$/.exec(t))) s = Number(m[1]) * 60;
+    else throw new Error(`Thời lượng không hiểu được: "${v}" (gõ số giây như 90, hoặc phút:giây như 1:30)`);
+  }
+  if (!Number.isFinite(s)) throw new Error(`Thời lượng không hợp lệ: ${v}`);
+  s = Math.round(s);
+  if (s < MIN_DURATION_S || s > MAX_DURATION_S) throw new Error(`Thời lượng ${s}s ngoài giới hạn ${MIN_DURATION_S} giây – 10 phút`);
+  return s;
+}
+/** 90 → "1:30"; 8 → "8s". */
+export function fmtDuration(s) {
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
 /** Tạo job. input = {templateId, content, durationS=8, aspect='9:16', mode, runAt?, source?} */
 export function createJob(input) {
   const templateId = String(input.templateId || '').padStart(3, '0');
@@ -94,12 +121,13 @@ export function createJob(input) {
   const content = String(input.content || '').trim();
   if (!content) throw new Error('Thiếu nội dung');
   if (content.length > 4000) throw new Error('Nội dung quá dài (tối đa 4000 ký tự)');
-  const durationS = Math.min(60, Math.max(3, Number(input.durationS) || 8));
+  const durationS = parseDuration(input.durationS);
   const aspect = input.aspect || '9:16';
   if (aspect !== '9:16') throw new Error('Hiện chỉ hỗ trợ 9:16 (1080x1920)');
   let mode = input.mode === 'agent' ? 'manual' : (input.mode || 'manual');
   if (!MODES.includes(mode)) throw new Error(`Chế độ không hợp lệ: ${mode} (auto|api|claude|manual|agent)`);
   const runAt = parseRunAt(input.runAt);
+  const audio = normalizeAudioPrefs(input.audio); // {music, voice, sfx} — xem engine/audio/prefs.mjs
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(2, 14);
   const id = `${stamp}-${templateId}-${crypto.randomBytes(2).toString('hex')}`;
   const dir = path.join(JOBS, id);
@@ -108,7 +136,7 @@ export function createJob(input) {
   const hasRef = fs.existsSync(sheet);
   if (hasRef) fs.copyFileSync(sheet, path.join(dir, 'ref-sheet.jpg'));
   const job = {
-    id, templateId, templateTitle: tpl.name, content, durationS, aspect, mode, hasRef,
+    id, templateId, templateTitle: tpl.name, content, durationS, aspect, mode, hasRef, audio,
     status: runAt && new Date(runAt) > new Date() ? 'scheduled' : 'queued',
     runAt, source: input.source || 'api', createdAt: new Date().toISOString(),
   };
@@ -124,6 +152,11 @@ export function resolveMode(mode) {
   if (config.hasApiKey()) return 'api';
   if (findClaude()) return 'claude';
   return 'manual';
+}
+
+/** Thời gian tối đa cho Claude Code viết cảnh: 25 phút, video dài thêm 5 phút mỗi phút video (trần 90 phút). */
+function claudeTimeoutMs(durationS = 8) {
+  return Math.min(90, 25 + Math.ceil(Math.max(0, durationS - 60) / 60) * 5) * 60 * 1000;
 }
 
 /** Giành quyền chạy 1 job (chống 2 tiến trình cùng chạy: server + `cli run-due`). */
@@ -168,7 +201,7 @@ export async function runJob(id, { force = false } = {}) {
     const prompt = fs.readFileSync(path.join(jobDir(id), 'PROMPT.md'), 'utf8');
     const r = engine === 'api'
       ? await runApi(job, jobDir(id), prompt, log, (usage) => update(id, { usage }))
-      : await runClaude(jobDir(id), prompt, log);
+      : await runClaude(jobDir(id), prompt, log, { timeoutMs: claudeTimeoutMs(job.durationS) });
     if (!r.ok) return setStatus(job, 'error', { error: r.error });
     return await renderJob(id, { claimed: true });
   } finally {
@@ -241,8 +274,10 @@ export async function renderJob(id, { quality = 'looks', audio, claimed = false 
     const pv = await preview(path.join(dir, 'scene'), path.join(dir, 'preview.jpg'), log);
     if (!pv.ok) return setStatus(job, 'error', { error: pv.errors.join('; ') });
     job = setStatus(job, 'rendering');
-    const audioFile = audio || (job.audio ? path.join(dir, job.audio) : undefined);
-    const rr = await render(path.join(dir, 'scene'), path.join(dir, 'out.mp4'), { quality, audio: audioFile, log });
+    // job.audio: chuỗi = file âm thanh ghép thẳng (cũ); object = tuỳ chọn {music, voice, sfx} áp lên scene/audio.json
+    const audioFile = audio || (typeof job.audio === 'string' ? path.join(dir, job.audio) : undefined);
+    const audioPrefs = job.audio && typeof job.audio === 'object' ? { ...job.audio, fallbackStyle: styleFromGuidance(fs.readFileSync(guidancePath(job.templateId), 'utf8')) } : undefined;
+    const rr = await render(path.join(dir, 'scene'), path.join(dir, 'out.mp4'), { quality, audio: audioFile, audioPrefs, log });
     if (!rr.ok) return setStatus(job, 'error', { error: rr.errors.join('; ') });
     const v = rr.probe?.streams?.find((s) => s.width) || {};
     const output = { mp4: 'out.mp4', preview: 'preview.jpg', width: v.width, height: v.height, fps: v.r_frame_rate, duration: Number(rr.probe?.format?.duration) };

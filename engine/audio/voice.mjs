@@ -51,7 +51,14 @@ function trimNormalize(file) {
  * lines: [{t, text, say?}] → [{t, text, file, dur}]. workDir chứa cache voice-<hash>.wav.
  * engine: 'vieneu' | 'edge'. Lỗi VieNeu thì tự chuyển edge-tts.
  */
-export async function synthVoice(lines, workDir, { engine = 'vieneu', voice = DEFAULT_VOICE, log = console.log } = {}) {
+// Mỗi lúc chỉ 1 lượt TTS (VieNeu nạp mô hình nặng): xếp hàng trong tiến trình.
+let ttsChain = Promise.resolve();
+export function synthVoice(...args) {
+  const p = ttsChain.then(() => synthVoiceNow(...args));
+  ttsChain = p.catch(() => {});
+  return p;
+}
+async function synthVoiceNow(lines, workDir, { engine = 'vieneu', voice = DEFAULT_VOICE, log = console.log } = {}) {
   fs.mkdirSync(workDir, { recursive: true });
   const items = lines.map((l) => {
     const spoken = toSpeech(l.say || l.text);
@@ -71,7 +78,7 @@ export async function synthVoice(lines, workDir, { engine = 'vieneu', voice = DE
     if (r.code !== 0) log('CẢNH BÁO: VieNeu lỗi, chuyển edge-tts. ' + r.out.slice(-400));
   }
   for (const it of items.filter((x) => !fs.existsSync(x.file))) {
-    const ev = FEMALE.test(voice) ? EDGE.female : EDGE.male, mp3 = it.file.replace(/\.wav$/, '.mp3');
+    const ev = /^vi-VN-\w+Neural$/.test(voice) ? voice : FEMALE.test(voice) ? EDGE.female : EDGE.male, mp3 = it.file.replace(/\.wav$/, '.mp3');
     log(`giọng: edge-tts ${ev}: "${it.spoken}"`);
     const r = await run(PY, ['-m', 'edge_tts', '--voice', ev, '--text', it.spoken, '--write-media', mp3], { env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
     if (r.code !== 0 || !fs.existsSync(mp3)) throw new Error('Không tạo được giọng đọc (VieNeu và edge-tts đều lỗi): ' + r.out.slice(-300));

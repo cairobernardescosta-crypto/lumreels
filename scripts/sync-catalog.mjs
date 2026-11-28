@@ -35,3 +35,6 @@ const items = fs.readdirSync(G).filter((f) => /^\d{3}\.md$/.test(f)).sort().map(
 });
 fs.writeFileSync(OUT, JSON.stringify(items, null, 1) + '\n');
 console.log(`catalog.json: ${items.length} mẫu`);
+// Mẫu chưa có ảnh đại diện trong repo (templates/thumbs/<id>.webp) → lưới UI chỉ hiện poster SVG trên máy vừa clone.
+const noThumb = items.filter((t) => !fs.existsSync(path.join(ROOT, 'templates', 'thumbs', `${t.id}.webp`))).map((t) => t.id);
+if (noThumb.length) console.log(`chưa có ảnh đại diện: ${noThumb.join(', ')} → dựng thử 1 job rồi: node scripts/make-thumbs.mjs <id> <jobId>`);
