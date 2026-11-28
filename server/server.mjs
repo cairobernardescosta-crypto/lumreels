@@ -3,6 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import {
   ROOT, JOBS, TEMPLATES, loadCatalog, templateName, hasGuidance, createJob, runJob, renderJob, readJob, listJobs, readLog, markStale,
   dueJobs, resolveMode, submitScene, previewJob,
@@ -194,6 +195,7 @@ const server = http.createServer(async (req, res) => {
   try {
     // ---- API ----
     if (p === '/api/templates' && req.method === 'GET') return send(res, 200, templateList());
+    if (p === '/api/version' && req.method === 'GET') return send(res, 200, { version: PKG_VERSION, update: updateState });
     if (p === '/api/config' && req.method === 'GET') {
       return send(res, 200, { defaultMode: DEFAULT_MODE, autoResolves: resolveMode('auto'), claudeAvailable: !!findClaude(), apiAvailable: config.hasApiKey(), outputDir: !!config.outputDir(), rewriteEngine: resolveRewriteEngine() });
     }
@@ -299,6 +301,20 @@ for (const j of listJobs()) if (j.status === 'queued' && resolveMode(j.mode) !==
 function tick() { for (const j of dueJobs()) enqueueJob(j.id, () => runJob(j.id, { force: true })); }
 setInterval(tick, 15000);
 tick();
+
+// Kiểm bản mới trên GitHub (chạy nền, không chặn app): lúc khởi động và 6 giờ/lần. Giao diện đọc qua /api/version.
+const PKG_VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+let updateState = null;
+function checkUpdateBg() {
+  if (process.env.LUMREELS_SKIP_UPDATE === '1') return;
+  const p = spawn(process.execPath, [fileURLToPath(new URL('../scripts/update.mjs', import.meta.url)), '--json'], { windowsHide: true });
+  let out = '';
+  p.stdout.on('data', (d) => { out += d; });
+  p.on('error', () => {});
+  p.on('close', () => { try { updateState = JSON.parse(out); } catch { /* bỏ qua */ } });
+}
+setTimeout(checkUpdateBg, 3000);
+setInterval(checkUpdateBg, 6 * 3600 * 1000).unref();
 
 server.listen(PORT, HOST, () => {
   console.log(`LumReels: http://${HOST}:${PORT}  (chế độ mặc định: ${DEFAULT_MODE} → ${resolveMode(DEFAULT_MODE)}; OUTPUT_DIR ${config.outputDir() ? 'có' : 'chưa đặt'})`);

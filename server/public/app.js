@@ -41,6 +41,26 @@
   let showAll = false;
   let allJobsCount = 0;
 
+  // ---------- bản mới ----------
+  async function checkVersion(retry = 3) {
+    let d;
+    try { d = await (await fetch('/api/version')).json(); } catch { return; }
+    const u = d && d.update;
+    if (!u) { if (retry > 0) setTimeout(() => checkVersion(retry - 1), 8000); return; }
+    const box = $('#update-banner');
+    if (!box || !u.ok || !u.behind) return;
+    const key = 'lumreels-hide-update-' + (u.upstream || '') + '-' + u.behind;
+    try { if (localStorage.getItem(key)) return; } catch { /* bỏ qua */ }
+    const t = box.querySelector('.ub-text');
+    t.textContent = '';
+    t.append(`Có ${u.behind} cập nhật mới cho LumReels${u.changes && u.changes[0] ? ' (' + u.changes[0] + (u.behind > 1 ? ', …' : '') + ')' : ''}. Tắt app rồi chạy lại `);
+    const c = document.createElement('code'); c.textContent = 'npm start';
+    t.append(c, ' để cập nhật.');
+    box.hidden = false;
+    box.querySelector('.ub-close').onclick = () => { box.hidden = true; try { localStorage.setItem(key, '1'); } catch { /* bỏ qua */ } };
+  }
+  setTimeout(checkVersion, 1500);
+
   // ---------- mẫu ----------
   async function loadTemplates() {
     $('#grid').innerHTML = '<div class="empty-grid">Đang tải mẫu…</div>';
