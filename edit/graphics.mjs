@@ -6,7 +6,7 @@
 //     rồi đặt vị trí né mặt (khung mặt bản ra, sau reframe + zoom, do `lumedit faces` đo).
 //  3. Vẽ trong cảnh HyperFrames của lớp phụ đề: HTML/SVG, render(t) thuần theo t.
 import { extractNumbers, numbersInText, spokenMatch, fmtVi, unitAfter, unitOf, sameUnit, quantityText } from './numbers.mjs';
-import { toOutputNearest, inKeep, OUT, SAFE } from './edl.mjs';
+import { toOutputNearest, inKeep, timelineOf, outputDuration, hookDur, OUT, SAFE } from './edl.mjs';
 
 export const GRAPHIC_TYPES = ['counter', 'bar_chart', 'compare', 'spec_table', 'checklist', 'price_tag', 'sticker', 'line_chart', 'title_card'];
 export const BIG = new Set(['bar_chart', 'compare', 'spec_table', 'checklist', 'line_chart', 'title_card']);
@@ -161,9 +161,22 @@ export async function selectSegments({ words, target, style, content, names, dur
 }
 
 // ---- 1b. kế hoạch đồ hoạ --------------------------------------------------------------------------------------------
+/** Loại đồ hoạ kiểu này được dùng (style.graphics.types; không ghi thì cả 9 loại). */
+export const allowedTypes = (style) => (Array.isArray(style?.graphics?.types) && style.graphics.types.length ? style.graphics.types.filter((t) => GRAPHIC_TYPES.includes(t)) : GRAPHIC_TYPES);
+
+/** Những gì engine tự vẽ thêm theo thẻ kiểu, để LLM không làm trùng. */
+function engineNotes(style) {
+  const n = [];
+  if (style.graphics?.pinFirst) n.push('- title_card ĐẦU TIÊN được ghim ở mép trên suốt clip (thu nhỏ sau 3 giây): chỉ cần 1 title_card ở chữ đầu tiên được giữ, không thêm đồ hoạ lớn nào khác.');
+  if (style.graphics?.stepTracker) n.push('- Code vẽ thanh tiến độ bước ở mép trên suốt clip, mỗi title_card có kicker "BƯỚC n" là 1 chấm (tick khi sang bước sau): ghi kicker đúng dạng "BƯỚC 1", "BƯỚC 2"…');
+  if (style.hook?.text) n.push('- Code tự vẽ chữ móc to 0–2 giây đầu (hookText): KHÔNG dùng title_card làm chữ móc.');
+  return n.length ? `\n# Engine tự làm\n${n.join('\n')}\n` : '';
+}
+
 export function buildGraphicsPrompt({ words, exclude, style, content, names, errors, previous }) {
   const g = style.graphics;
-  return `Mày là designer đồ hoạ thông tin cho short dọc tiếng Việt (review phần cứng/công nghệ/tài chính).
+  const types = allowedTypes(style);
+  return `Mày là designer đồ hoạ thông tin cho short dọc tiếng Việt.
 Đọc lời chép (chỉ phần được giữ) và lập kế hoạch đồ hoạ bảng biểu hiện đúng lúc người nói nói tới.
 Chỉ trả về MỘT khối JSON.
 
@@ -178,17 +191,19 @@ ${names?.length ? names.join(', ') : '(không có)'}
 
 # Lời chép ([i] = số thứ tự chữ; đầu dòng là giây nguồn; máy nghe có thể sai chính tả tên riêng)
 ${linesWithIndex(words, { exclude })}
-
-# Các loại đồ hoạ (at/until/word là chỉ số chữ [i])
-- counter: số đếm lên khi người nói đọc 1 con số. {"type":"counter","at":i,"until":j,"value":<số>,"prefix":"","suffix":"triệu đ|%|FPS|GB…","label":"<≤ 26 ký tự>"}
-- price_tag: tem giá dập xuống. {"type":"price_tag","at":i,"until":j,"value":<số>,"suffix":"triệu","label":"<tên máy ≤ 24>","old":<giá cũ, tuỳ chọn>}
-- sticker: tem chữ ngắn dập xuống (nhận định mạnh). {"type":"sticker","at":i,"until":j,"text":"<≤ 16 ký tự>"}
-- bar_chart: 2–5 cột so sánh, cột mọc lên lúc người nói nói tới mục đó. {"type":"bar_chart","at":i,"until":j,"title":"<≤ 30>","unit":"triệu","items":[{"label":"<≤ 12>","value":<số>,"word":i}]}
-- line_chart: 3–7 điểm giá lên xuống theo thời gian/mốc. {"type":"line_chart","at":i,"until":j,"title":"<≤ 30>","unit":"triệu","points":[{"label":"<≤ 8>","value":<số>,"word":i}]}
-- compare: bảng A vs B, dòng hiện dần. {"type":"compare","at":i,"until":j,"title":"<≤ 30, tuỳ chọn>","a":"<≤ 12>","b":"<≤ 12>","rows":[{"label":"<≤ 14>","a":"<≤ 12>","b":"<≤ 12>","word":i,"winner":"a|b|null"}]} (1–5 dòng)
-- spec_table: bảng thông số, dòng nổi lên theo chữ. {"type":"spec_table","at":i,"until":j,"title":"<≤ 30>","unit":"<đơn vị chung của các ô số, tuỳ chọn>","rows":[{"label":"<≤ 14>","value":"<≤ 14>","word":i}]} (1–6 dòng)
-- checklist: các ý tick dần. {"type":"checklist","at":i,"until":j,"title":"<≤ 30, tuỳ chọn>","items":[{"text":"<≤ 30>","word":i,"ok":true|false}]} (2–5 ý)
-- title_card: thẻ chương khi chuyển ý lớn. {"type":"title_card","at":i,"until":j,"kicker":"<≤ 20, tuỳ chọn>","title":"<≤ 28>"}
+${engineNotes(style)}
+# Các loại đồ hoạ được dùng cho kiểu này (at/until/word là chỉ số chữ [i]; KHÔNG dùng loại khác)
+${[
+    ['counter', "counter: số đếm lên khi người nói đọc 1 con số. {\"type\":\"counter\",\"at\":i,\"until\":j,\"value\":<số>,\"prefix\":\"\",\"suffix\":\"triệu đ|%|FPS|GB…\",\"label\":\"<≤ 26 ký tự>\"}"],
+    ['price_tag', "price_tag: tem giá dập xuống. {\"type\":\"price_tag\",\"at\":i,\"until\":j,\"value\":<số>,\"suffix\":\"triệu\",\"label\":\"<tên máy ≤ 24>\",\"old\":<giá cũ, tuỳ chọn>}"],
+    ['sticker', "sticker: tem chữ ngắn dập xuống (nhận định mạnh). {\"type\":\"sticker\",\"at\":i,\"until\":j,\"text\":\"<≤ 16 ký tự>\"}"],
+    ['bar_chart', "bar_chart: 2–5 cột so sánh, cột mọc lên lúc người nói nói tới mục đó. {\"type\":\"bar_chart\",\"at\":i,\"until\":j,\"title\":\"<≤ 30>\",\"unit\":\"triệu\",\"items\":[{\"label\":\"<≤ 12>\",\"value\":<số>,\"word\":i}]}"],
+    ['line_chart', "line_chart: 3–7 điểm giá lên xuống theo thời gian/mốc. {\"type\":\"line_chart\",\"at\":i,\"until\":j,\"title\":\"<≤ 30>\",\"unit\":\"triệu\",\"points\":[{\"label\":\"<≤ 8>\",\"value\":<số>,\"word\":i}]}"],
+    ['compare', "compare: bảng A vs B, dòng hiện dần. {\"type\":\"compare\",\"at\":i,\"until\":j,\"title\":\"<≤ 30, tuỳ chọn>\",\"a\":\"<≤ 12>\",\"b\":\"<≤ 12>\",\"rows\":[{\"label\":\"<≤ 14>\",\"a\":\"<≤ 12>\",\"b\":\"<≤ 12>\",\"word\":i,\"winner\":\"a|b|null\"}]} (1–5 dòng)"],
+    ['spec_table', "spec_table: bảng thông số, dòng nổi lên theo chữ. {\"type\":\"spec_table\",\"at\":i,\"until\":j,\"title\":\"<≤ 30>\",\"unit\":\"<đơn vị chung của các ô số, tuỳ chọn>\",\"rows\":[{\"label\":\"<≤ 14>\",\"value\":\"<≤ 14>\",\"word\":i}]} (1–6 dòng)"],
+    ['checklist', "checklist: các ý tick dần. {\"type\":\"checklist\",\"at\":i,\"until\":j,\"title\":\"<≤ 30, tuỳ chọn>\",\"items\":[{\"text\":\"<≤ 30>\",\"word\":i,\"ok\":true|false}]} (2–5 ý)"],
+    ['title_card', "title_card: thẻ chương khi chuyển ý lớn. {\"type\":\"title_card\",\"at\":i,\"until\":j,\"kicker\":\"<≤ 20, tuỳ chọn>\",\"title\":\"<≤ 28>\"}"],
+  ].filter(([t]) => types.includes(t)).map(([, l]) => '- ' + l).join('\n')}
 Mọi loại nhận thêm "estimate": true nếu có số KHÔNG được nói thẳng mà mày suy ra (đồ hoạ sẽ ghi "ước tính"). Hạn chế dùng.
 
 # Định dạng trả về
@@ -209,7 +224,7 @@ ${errors ? `\n# LẦN TRƯỚC SAI, SỬA LẠI\nJSON lần trước:\n${previou
  * spoken: các giá trị số trong lời (extractNumbers trên mọi chữ + số trong tên riêng người dùng khai).
  * Trả {errors, clean:[mục hợp lệ]}.
  */
-export function checkGraphics(plan, words, usable, spoken) {
+export function checkGraphics(plan, words, usable, spoken, types = GRAPHIC_TYPES) {
   const errors = []; const clean = [];
   const list = Array.isArray(plan?.graphics) ? plan.graphics : null;
   if (!list) return { errors: ['thiếu mảng "graphics"'], clean };
@@ -218,7 +233,8 @@ export function checkGraphics(plan, words, usable, spoken) {
   list.forEach((g, gi) => {
     const errs = []; const where = `graphics[${gi}] (${g?.type})`;
     const bad = (m) => errs.push(`${where}: ${m}`);
-    if (!g || !GRAPHIC_TYPES.includes(g.type)) { errors.push(`${where}: loại không hợp lệ (có: ${GRAPHIC_TYPES.join(', ')})`); return; }
+    if (!g || !GRAPHIC_TYPES.includes(g.type)) { errors.push(`${where}: loại không hợp lệ (có: ${types.join(', ')})`); return; }
+    if (!types.includes(g.type)) { errors.push(`${where}: kiểu này không dùng ${g.type} (chỉ: ${types.join(', ')})`); return; }
     if (!idx(g.at) || !idx(g.until) || g.at > g.until) { errors.push(`${where}: at/until không hợp lệ (0..${n - 1}, at ≤ until)`); return; }
     if (!usable(g.at) || !usable(g.until)) bad(`at ${g.at}/until ${g.until} rơi vào chữ bị bỏ`);
     const estimate = g.estimate === true;
@@ -526,7 +542,7 @@ export async function planGraphics({ words, dropped, style, content, names, call
     try {
       const r = await callClaude(buildGraphicsPrompt({ words, exclude: dropped, style, content, names, errors: prev?.errors, previous: prev ? text.slice(0, 6000) : '' }), { log });
       text = r.text;
-      checked = checkGraphics(parse(text), words, usable, spoken);
+      checked = checkGraphics(parse(text), words, usable, spoken, allowedTypes(style));
     } catch (e) { checked = { errors: [`không đọc được JSON: ${e.message}`], clean: prev?.clean || [] }; }
     if (!checked.errors.length) return { graphics: checked.clean, rounds: round, warnings, raw: text };
     log(`  đồ hoạ vòng ${round}: ${checked.errors.length} lỗi: ${checked.errors.slice(0, 3).join('; ')}`);
@@ -542,25 +558,48 @@ export async function planGraphics({ words, dropped, style, content, names, call
  * thì bỏ. Kéo dài tới ≥ MIN_GRAPHIC giây bản ra nếu còn chỗ trước đồ hoạ cùng hạng sau; hết chỗ thì bỏ (cảnh báo).
  * Trả {graphics, zooms, sfx, warnings}.
  */
+/**
+ * Lúc chữ bắt đầu, kẹp vào đoạn giữ chứa giữa chữ: mép đoạn giữ đặt theo khoảng lặng thật nên có khi muộn hơn
+ * mốc whisper của chữ đầu đoạn vài chục ms; mốc đồ hoạ/zoom/sfx rơi ra ngoài keep thì bị lọc hoặc làm EDL hỏng.
+ */
+export function wordStart(keep, w) {
+  const mid = (w.s + w.e) / 2;
+  const k = keep.find((x) => mid >= x.start - 1e-6 && mid <= x.end + 1e-6);
+  return k ? Math.min(Math.max(w.s, k.start), k.end) : w.s;
+}
+
 export function compileGraphics({ plan, words, keep, style }) {
   const warnings = []; const gs = [];
   const byI = new Map(words.map((w) => [w.i, w]));
-  const outEnd = keep.reduce((a, k) => a + k.end - k.start, 0);
+  const outEnd = outputDuration(keep);
   const items = [...(plan || [])].sort((a, b) => a.at - b.at);
   items.forEach((p, n) => {
     const wa = byI.get(p.at); const wu = byI.get(p.until);
     if (!wa || !wu || !inKeep(keep, (wa.s + wa.e) / 2)) { warnings.push(`đồ hoạ ${p.type} ở chữ ${p.at}: chữ đã bị bỏ, không hiện`); return; }
-    const t = (i) => { const w = byI.get(i); return w ? +w.s.toFixed(3) : wa.s; };
+    const t = (i) => { const w = byI.get(i); return +wordStart(keep, w || wa).toFixed(3); };
     const data = JSON.parse(JSON.stringify(p.data));
     for (const arr of [data.items, data.points, data.rows]) if (Array.isArray(arr)) for (const it of arr) { it.at = t(it.word); delete it.word; }
-    data.at = +wa.s.toFixed(3);
-    gs.push({ id: `g${n + 1}`, type: p.type, start: +Math.max(0, wa.s - 0.05).toFixed(3), end: +(wu.e + HOLD).toFixed(3), estimate: !!p.estimate, data, box: null, face: null, squeeze: null });
+    const a0 = wordStart(keep, wa);
+    data.at = +a0.toFixed(3);
+    gs.push({ id: `g${n + 1}`, type: p.type, start: +Math.max(0, a0 - 0.05).toFixed(3), end: +(wu.e + HOLD).toFixed(3), estimate: !!p.estimate, data, box: null, face: null, squeeze: null });
   });
+  // ghim tiêu đề (pinFirst): title_card đầu tiên hiện suốt clip ở mép trên → bỏ trần 14 s; đồ hoạ lớn khác sẽ chồng nó nên bỏ
+  const pinIdx = style.graphics?.pinFirst ? gs.findIndex((g) => g.type === 'title_card') : -1;
+  if (pinIdx >= 0) {
+    for (let k = gs.length - 1; k >= 0; k--) {
+      if (k !== pinIdx && BIG.has(gs[k].type)) { warnings.push(`đồ hoạ ${gs[k].type} ở ${gs[k].start.toFixed(2)} s: thẻ tiêu đề đang ghim suốt clip, bỏ`); gs.splice(k, 1); }
+    }
+  }
   // giây bản ra: ≥ 1,5 s; không vượt đồ hoạ cùng hạng tiếp theo; ≤ 14 s
   const out = [];
   for (let k = 0; k < gs.length; k++) {
     const g = gs[k];
     const o0 = toOutputNearest(keep, g.start);
+    if (pinIdx >= 0 && g.type === 'title_card') {
+      g.end = +outputToSource(keep, outEnd).toFixed(3); g.data.pin = true;
+      g.outStart = +o0.toFixed(3); g.outEnd = +outEnd.toFixed(3);
+      out.push(g); continue;
+    }
     const next = gs.slice(k + 1).find((x) => BIG.has(x.type) === BIG.has(g.type));
     const limit = Math.min(outEnd, next ? toOutputNearest(keep, next.start) - 0.05 : outEnd);
     let o1 = Math.min(toOutputNearest(keep, g.end), limit, o0 + MAX_GRAPHIC);
@@ -585,7 +624,8 @@ export function compileGraphics({ plan, words, keep, style }) {
 
 /** Giây bản ra → giây nguồn (trong keep). */
 export function outputToSource(keep, o) {
-  let acc = 0;
+  let acc = hookDur(keep);
+  if (o < acc) return keep.hook.start + Math.max(0, o);
   for (const k of keep) { const d = k.end - k.start; if (o <= acc + d + 1e-9) return k.start + Math.max(0, o - acc); acc += d; }
   return keep[keep.length - 1].end;
 }
@@ -611,14 +651,24 @@ export const squeezeBox = (b, q) => (b && q ? [Math.round(OUT.width / 2 + (b[0] 
  * Đồ hoạ nhỏ hiện cùng lúc dùng chung khung mặt đã thu của đồ hoạ đang hiện.
  * faces: {step, boxes:[[t,[x0,y0,x1,y1]|null]]}. captionTop: px mép trên phụ đề. Ghi g.box, g.face, g.squeeze. Trả warnings.
  */
-export function layoutGraphics(graphics, keep, faces, captionTop) {
+export const STEP_BAR = { y: 196, h: 44 }; // thanh tiến độ bước (stepTracker): dải chấm ở mép trên vùng an toàn
+export function layoutGraphics(graphics, keep, faces, captionTop, { stepTracker = false } = {}) {
   const warnings = [];
-  const Y0 = Math.round(SAFE.y0 * OUT.height) + 8; const Y1 = Math.min(captionTop - 24, Math.round(SAFE.y1 * OUT.height));
+  const Y0 = stepTracker ? STEP_BAR.y + STEP_BAR.h + 16 : Math.round(SAFE.y0 * OUT.height) + 8;
+  const Y1 = Math.min(captionTop - 24, Math.round(SAFE.y1 * OUT.height));
   const X0 = Math.round(SAFE.x0 * OUT.width); const X1 = Math.round(SAFE.x1 * OUT.width);
   const placed = [];
   const out = [];
   for (const g of graphics) {
     const o0 = toOutputNearest(keep, g.start); const o1 = toOutputNearest(keep, g.end);
+    if (g.data?.pin) {
+      // thẻ ghim: cố định sát mép trên vùng an toàn suốt clip (không né mặt theo từng lúc; podcast mặt thường ở giữa khung)
+      const { w, h } = baseSize(g); const s = +Math.min(1, (X1 - X0) / w).toFixed(3);
+      const box = { x: Math.round(OUT.width / 2 - (w * s) / 2), y: Math.round(SAFE.y0 * OUT.height), w: Math.round(w * s), h: Math.round(h * s), scale: s };
+      g.box = box; g.face = null; g.squeeze = null;
+      placed.push({ o0, o1, box, squeeze: null });
+      out.push(g); continue;
+    }
     let fb = null;
     for (const [t, b] of faces?.boxes || []) {
       if (!b || t < o0 - 0.15 || t > o1 + 0.15) continue;
@@ -672,7 +722,7 @@ export function layoutGraphics(graphics, keep, faces, captionTop) {
 /** Kiểm lớp đồ hoạ của EDL (gọi từ validateEdl). */
 export function graphicsErrors(edl) {
   const errs = []; const add = (p, m) => errs.push({ code: 'graphic', path: p, msg: m });
-  const keep = edl.keep; const gs = edl.graphics || [];
+  const keep = timelineOf(edl); const gs = edl.graphics || [];
   const X0 = SAFE.x0 * OUT.width - 1; const X1 = SAFE.x1 * OUT.width + 1; const Y0 = SAFE.y0 * OUT.height - 1; const Y1 = SAFE.y1 * OUT.height + 1;
   const T = gs.map((g) => [toOutputNearest(keep, g.start), toOutputNearest(keep, g.end)]);
   gs.forEach((g, i) => {
@@ -753,20 +803,30 @@ function graphicHtml(g, k) {
   }
   const b = g.box;
   const solid = ['price_tag', 'sticker'].includes(g.type);
-  return `<div class="gw" id="g${k}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"><div class="g ${g.type}${solid ? ' solid' : ''}" style="width:${w}px;height:${h}px;transform:scale(${b.scale})">${est}${body}</div></div>`;
+  return `<div class="gw" id="g${k}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px${d.pin ? ';transform-origin:50% 0' : ''}"><div class="g ${g.type}${solid ? ' solid' : ''}" style="width:${w}px;height:${h}px;transform:scale(${b.scale})">${est}${body}</div></div>`;
 }
 
 /** Phần chèn vào cảnh phụ đề: {css, html, data, runtime}. look.accent = màu nhấn duy nhất. */
-export function graphicsScene(edl, { accent = '#FCE802' } = {}) {
+/** Thẻ title_card có kicker "BƯỚC n" (kiểu hướng dẫn) → mốc bản ra của từng bước, theo thứ tự. */
+export function stepTimes(edl) {
+  const keep = timelineOf(edl);
+  return (edl.graphics || []).filter((g) => g.type === 'title_card' && /^(bước|buoc)\s*\d+/u.test(String(g.data?.kicker || '').normalize('NFC').toLowerCase().trim()))
+    .map((g) => +toOutputNearest(keep, g.start).toFixed(3)).sort((a, b) => a - b);
+}
+
+export function graphicsScene(edl, { accent = '#FCE802', stepTracker = false, dur = null } = {}) {
   const gs = edl.graphics || [];
-  const keep = edl.keep;
-  const html = gs.map((g, k) => graphicHtml(g, k)).join('\n  ');
+  const keep = timelineOf(edl);
+  const st = stepTracker ? stepTimes(edl) : [];
+  const steps = st.length >= 2 ? { t: st, end: +(dur ?? outputDuration(keep)).toFixed(3) } : null;
+  const stepHtml = steps ? `<div id="stepbar" style="top:${STEP_BAR.y}px;height:${STEP_BAR.h}px">${st.map((_, k) => `${k ? '<i class="sl"></i>' : ''}<div class="sd" id="sd${k}"><span>${k + 1}</span><svg viewBox="0 0 40 40"><path d="M11 21 l6 6 l12 -13"/></svg></div>`).join('')}</div>` : '';
+  const html = gs.map((g, k) => graphicHtml(g, k)).join('\n  ') + stepHtml;
   const data = gs.map((g) => {
     const tt = (s) => +toOutputNearest(keep, s).toFixed(3);
     const d = g.data;
     const items = (d.items || d.points || d.rows || []).map((it) => tt(it.at));
     const pts = g._pts || null; delete g._pts;
-    return { type: g.type, t0: tt(g.start), t1: tt(g.end), at: tt(d.at ?? g.start), items, pts };
+    return { type: g.type, t0: tt(g.start), t1: tt(g.end), at: tt(d.at ?? g.start), items, pts, pin: !!d.pin };
   });
   const css = `
   .gw { position:absolute; visibility:hidden; opacity:0; transform-origin:50% 50%; }
@@ -822,7 +882,16 @@ export function graphicsScene(edl, { accent = '#FCE802' } = {}) {
   .tag .old { color:#111; opacity:.6; font-size:36px; text-decoration:line-through; text-decoration-thickness:4px; }
   .tag .suf { color:#111; }
   .stk { display:inline-block; background:${accent}; color:#111; font-weight:800; padding:22px 36px; border-radius:22px; white-space:nowrap; line-height:1.1; box-shadow:0 16px 40px rgba(0,0,0,.42); border:5px solid #111; }`;
-  return { css, html, data };
+  const stepCss = steps ? `
+  #stepbar { position:absolute; left:0; width:${OUT.width}px; display:flex; align-items:center; justify-content:center; gap:0; opacity:0; }
+  #stepbar .sd { position:relative; width:${STEP_BAR.h}px; height:${STEP_BAR.h}px; border-radius:50%; box-sizing:border-box; border:3px solid rgba(255,255,255,.55);
+    background:rgba(10,12,17,.55); color:#fff; font:800 22px/38px 'Be Vietnam Pro', sans-serif; text-align:center; }
+  #stepbar .sd.on { background:${accent}; border-color:${accent}; color:#111; box-shadow:0 0 18px ${accent}88; }
+  #stepbar .sd svg { position:absolute; left:0; top:0; width:100%; height:100%; opacity:0; }
+  #stepbar .sd path { fill:none; stroke:#111; stroke-width:5; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:30; stroke-dashoffset:30; }
+  #stepbar .sl { display:block; width:34px; height:4px; border-radius:2px; background:rgba(255,255,255,.35); }
+  #stepbar .sl.on { background:${accent}; }` : '';
+  return { css: css + stepCss, html, data, steps };
 }
 
 /** Hàm vẽ chạy trong trang: G = graphicsScene().data. Thuần theo t. */
@@ -843,6 +912,7 @@ function gfxRender(t, G) {
     if (stamp) { var q = prog(t, g.t0, 0.26); s = q < 1 ? 1.65 - 0.65 * outCubic(q) - Math.sin(q * Math.PI) * 0.04 : 1; rot = g.type === 'sticker' ? -5 : -3; }
     else s = 0.86 + 0.14 * outBack(prog(t, g.t0, ${ENTER}));
     s *= 1 - 0.04 * (1 - clamp((g.t1 - t) / ${LEAVE}));
+    if (g.pin) s *= 1 - 0.2 * outCubic(prog(t, g.t0 + 3, 0.4)); // thẻ ghim: 3 s đầu cỡ thật, rồi thu về 0,8
     el.style.opacity = a;
     el.style.transform = 'scale(' + s.toFixed(4) + ') rotate(' + rot + 'deg)';
     var vs = el.querySelectorAll('.v');
@@ -893,6 +963,24 @@ function gfxRender(t, G) {
       el.querySelector('.bar').style.transform = 'scaleY(' + kc.toFixed(3) + ')';
       el.querySelector('.ttl').style.transform = 'translateX(' + (-(1 - kc) * 40).toFixed(1) + 'px)';
     }
+  }
+}
+function stepsRender(t, S) {
+  if (!S) return;
+  var clamp = function (x) { return x < 0 ? 0 : x > 1 ? 1 : x; };
+  var bar = document.getElementById('stepbar');
+  bar.style.opacity = clamp(t / 0.3) * clamp((S.end - t) / 0.25);
+  var n = S.t.length, links = bar.querySelectorAll('.sl');
+  for (var k = 0; k < n; k++) {
+    var el = document.getElementById('sd' + k);
+    var on = t >= S.t[k], doneAt = k + 1 < n ? S.t[k + 1] : S.end - 0.6, done = t >= doneAt;
+    el.className = 'sd' + (on ? ' on' : '');
+    var u = clamp((t - S.t[k]) / 0.25), pop = on ? 1 + 0.25 * Math.sin(Math.PI * u) : 1;
+    el.style.transform = 'scale(' + pop.toFixed(3) + ')';
+    var svg = el.querySelector('svg'), num = el.querySelector('span'), kt = clamp((t - doneAt) / 0.25);
+    svg.style.opacity = done ? 1 : 0; num.style.opacity = done ? 0 : 1;
+    el.querySelector('path').style.strokeDashoffset = (30 * (1 - kt)).toFixed(1);
+    if (k) links[k - 1].className = 'sl' + (on ? ' on' : '');
   }
 }`;
 

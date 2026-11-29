@@ -2,6 +2,9 @@
 {
   "id": "meo-15s",
   "name": "Mẹo nhanh 15 giây",
+  "nameEn": "15-second tip",
+  "summary": "Một mẹo duy nhất, ≤ 20 giây, chữ móc to đầu clip",
+  "summaryEn": "One tip only, ≤ 20 s, big hook text up front",
   "version": 1,
   "order": 13,
   "pause": 0.15,

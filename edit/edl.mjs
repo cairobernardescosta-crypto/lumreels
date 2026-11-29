@@ -74,27 +74,50 @@ export const EdlSchema = z.object({
     file: z.string(), gainDb: z.number().min(-40).max(0), duckDb: z.number().min(0).max(30), fadeOut: z.number().min(0).max(10),
   }).strict().nullable(),
   graphics: z.array(GraphicSchema).default([]).describe('đồ hoạ bảng biểu (kiểu thong-tin-do-hoa)'),
+  hook: z.object({
+    start: sec, end: sec,
+    repeat: z.boolean().describe('true: câu móc vẫn phát lại ở chỗ cũ; false: đã trừ khỏi keep'),
+    flash: z.boolean().describe('chớp trắng 2 khung ở chỗ nối móc → clip'),
+    sfx: z.object({ name: z.string(), at: sec.describe('giây nguồn (trong khoảng móc)'), gainDb: z.number().min(-30).max(6) }).strict().nullable(),
+  }).strict().nullable().default(null)
+    .describe('câu móc kéo lên đầu: bản ra = [hook] + keep[]; mọi mốc bản ra của keep dời thêm (end − start)'),
+  hookText: z.object({ text: z.string().min(1).max(40), until: z.number().min(0.5).max(5) }).strict().nullable().default(null)
+    .describe('chữ móc to ở 0 → until giây bản ra (chữ nhấn trong *…*)'),
+  quote: z.object({
+    start: sec, end: sec, dimTo: z.number().min(0.1).max(1), blurPx: z.number().min(0).max(30), dimIn: z.number().min(0.1).max(3),
+  }).strict().nullable().default(null).describe('câu trích dẫn to giữa khung (giây nguồn); video tối + mờ trong lúc đó'),
   audio: z.object({ crossfadeMs: z.number().min(5).max(80), keepSourceAudio: z.literal(true) }).strict(),
   notes: z.string().optional(),
 }).strict();
 
 // ---- ánh xạ thời gian nguồn → bản ra -------------------------------------------------------------------
-export function outputDuration(keep) { return keep.reduce((s, k) => s + (k.end - k.start), 0); }
+// Các hàm dưới nhận `keep` (mảng đoạn giữ). Có câu móc (edl.hook) thì truyền timelineOf(edl): cùng mảng keep, kèm
+// thuộc tính .hook — bản ra = [hook] + keep, mọi mốc của keep dời thêm hookDur. Mốc nằm cả trong keep lẫn trong
+// hook (repeat) thì lấy chỗ trong keep; mốc chỉ có trong hook (repeat: false) thì về 0 … hookDur.
+export const hookDur = (keep) => (keep?.hook ? keep.hook.end - keep.hook.start : 0);
+/** Mảng keep của EDL (bản sao) mang theo .hook để các hàm ánh xạ biết câu móc ở đầu bản ra. */
+export function timelineOf(edl) {
+  const k = edl.keep.map((x) => ({ start: x.start, end: x.end }));
+  if (edl.hook) Object.defineProperty(k, 'hook', { value: { ...edl.hook }, enumerable: false });
+  return k;
+}
+const inHook = (keep, t) => !!keep?.hook && t >= keep.hook.start - 1e-9 && t <= keep.hook.end + 1e-9;
+export function outputDuration(keep) { return hookDur(keep) + keep.reduce((s, k) => s + (k.end - k.start), 0); }
 /** Giây nguồn → giây bản ra; null nếu rơi vào đoạn bỏ. */
 export function toOutput(keep, t) {
-  let acc = 0;
+  let acc = hookDur(keep);
   for (const k of keep) {
-    if (t < k.start - 1e-9) return null;
+    if (t < k.start - 1e-9) break;
     if (t <= k.end + 1e-9) return acc + (t - k.start);
     acc += k.end - k.start;
   }
-  return null;
+  return inHook(keep, t) ? t - keep.hook.start : null;
 }
 /** Như toOutput nhưng mốc rơi vào đoạn bỏ thì dời về mép giữ gần nhất. */
 export function toOutputNearest(keep, t) {
   const got = toOutput(keep, t);
   if (got !== null) return got;
-  let best = 0; let bd = Infinity; let acc = 0;
+  let best = 0; let bd = Infinity; let acc = hookDur(keep);
   for (const k of keep) {
     for (const [src, o] of [[k.start, acc], [k.end, acc + k.end - k.start]]) {
       if (Math.abs(src - t) < bd) { bd = Math.abs(src - t); best = o; }
@@ -103,7 +126,7 @@ export function toOutputNearest(keep, t) {
   }
   return best;
 }
-export const inKeep = (keep, t) => keep.some((k) => t >= k.start - 1e-6 && t <= k.end + 1e-6);
+export const inKeep = (keep, t) => keep.some((k) => t >= k.start - 1e-6 && t <= k.end + 1e-6) || inHook(keep, t);
 
 /**
  * Kiểm EDL: schema + luật thời gian. Trả {ok, errors:[{code, path, msg}], edl}.
@@ -119,29 +142,42 @@ export function validateEdl(input, { sfxNames, checkFiles = true } = {}) {
   }
   const e = parsed.data;
   const dur = e.source.duration;
+  const tl = timelineOf(e);
   const frame = 1 / e.output.fps;
   e.keep.forEach((k, i) => {
     if (k.end - k.start < frame) add('keep-short', `keep.${i}`, `đoạn giữ ${k.start}–${k.end} ngắn hơn 1 khung`);
     if (k.end > dur + 0.05) add('keep-out', `keep.${i}`, `đoạn giữ vượt quá độ dài nguồn (${dur.toFixed(2)} s)`);
     if (i && k.start < e.keep[i - 1].end - 1e-6) add('keep-overlap', `keep.${i}`, `đoạn giữ chồng/ngược thứ tự với đoạn trước`);
   });
-  const outDur = outputDuration(e.keep);
+  if (e.hook) {
+    const h = e.hook; const hd = h.end - h.start;
+    if (hd < 0.3 || hd > 6) add('hook-len', 'hook', `câu móc dài ${hd.toFixed(2)} s (cần 0,3–6 s)`);
+    if (h.end > dur + 0.05) add('hook-out', 'hook', 'câu móc vượt quá độ dài nguồn');
+    if (h.sfx && (h.sfx.at < h.start - 1e-6 || h.sfx.at > h.end + 1e-6)) add('hook-sfx', 'hook.sfx', 'tiếng của câu móc nằm ngoài câu móc');
+    if (h.sfx && sfxNames && !sfxNames.includes(h.sfx.name)) add('sfx-name', 'hook.sfx', `không có tiếng "${h.sfx.name}"`);
+    if (!h.repeat && e.keep.some((k) => k.start < h.end - 1e-3 && k.end > h.start + 1e-3)) add('hook-overlap', 'hook', 'câu móc không lặp lại (repeat: false) mà vẫn nằm trong keep');
+  }
+  if (e.quote) {
+    if (e.quote.end <= e.quote.start) add('quote', 'quote', 'câu trích dẫn kết thúc trước khi bắt đầu');
+    else if (!inKeep(tl, e.quote.start) || !inKeep(tl, e.quote.end)) add('quote-cut', 'quote', 'câu trích dẫn rơi vào đoạn bị bỏ');
+  }
+  const outDur = outputDuration(tl);
   if (outDur < 1) add('too-short', 'keep', `bản ra chỉ ${outDur.toFixed(2)} s`);
   e.zooms.forEach((zm, i) => {
-    if (!inKeep(e.keep, zm.at)) add('zoom-cut', `zooms.${i}`, `zoom ở ${zm.at} s rơi vào đoạn bị bỏ`);
+    if (!inKeep(tl, zm.at)) add('zoom-cut', `zooms.${i}`, `zoom ở ${zm.at} s rơi vào đoạn bị bỏ`);
     if (i && zm.at < e.zooms[i - 1].at) add('zoom-order', `zooms.${i}`, 'zoom phải theo thứ tự thời gian');
   });
   const ids = new Set();
   e.captions.words.forEach((w, i) => {
     if (w.end < w.start) add('word-time', `captions.words.${i}`, `chữ "${w.w}" kết thúc trước khi bắt đầu`);
-    if (!inKeep(e.keep, (w.start + w.end) / 2)) add('word-cut', `captions.words.${i}`, `chữ "${w.w}" ở ${w.start} s nằm trong đoạn bị bỏ`);
+    if (!inKeep(tl, (w.start + w.end) / 2)) add('word-cut', `captions.words.${i}`, `chữ "${w.w}" ở ${w.start} s nằm trong đoạn bị bỏ`);
     if (i && w.start < e.captions.words[i - 1].start - 1e-6) add('word-order', `captions.words.${i}`, 'chữ phải theo thứ tự thời gian');
     ids.add(w.i);
   });
   e.captions.highlights.forEach((h, i) => { if (!ids.has(h)) add('highlight', `captions.highlights.${i}`, `chữ nhấn ${h} không có trong phụ đề`); });
   e.sfx.forEach((s, i) => {
     if (sfxNames && !sfxNames.includes(s.name)) add('sfx-name', `sfx.${i}`, `không có tiếng "${s.name}"`);
-    if (!inKeep(e.keep, s.at)) add('sfx-cut', `sfx.${i}`, `tiếng "${s.name}" ở ${s.at} s rơi vào đoạn bị bỏ`);
+    if (!inKeep(tl, s.at)) add('sfx-cut', `sfx.${i}`, `tiếng "${s.name}" ở ${s.at} s rơi vào đoạn bị bỏ`);
   });
   for (const g of graphicsErrors(e)) errors.push(g);
   if (checkFiles) {

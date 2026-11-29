@@ -10,12 +10,13 @@
 //   POST   /api/edits/:id/revise      → {instruction}: LLM sửa EDL theo lời, render lại, không phân tích lại
 //   DELETE /api/edits/:id             → xoá hẳn thư mục edits/<id>
 //   GET    /edits/:id/(out.mp4|out-r<n>.mp4|preview.jpg|preview-final.jpg|edl.json)
+//   GET    /edit-styles/thumbs/<id>.webp  → ảnh minh hoạ dọc của thẻ kiểu (lưới chọn kiểu)
 import fs from 'node:fs';
 import path from 'node:path';
 import { MUSIC_LIST, MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
 import {
   ID_RE, EDITS, editDir, newEditId, createEdit, runEditJob, reviseEditJob, editView, listEdits, editStyles, editReady, readEditJob,
-  markStaleEdits, deleteEdit,
+  markStaleEdits, deleteEdit, STYLE_THUMBS,
 } from './jobs.mjs';
 import { installStatus, startInstall } from './setup-run.mjs';
 
@@ -142,6 +143,9 @@ let uploading = false; // một lúc chỉ nhận 1 upload
 
 /** Trả true nếu đã xử lý route. */
 export async function handleEditRoute(req, res, p, { send, readBody, serveFile, allowedHosts }) {
+  // ảnh minh hoạ của thẻ kiểu edit (lưới chọn kiểu)
+  const th = /^\/edit-styles\/thumbs\/([a-z0-9-]{1,40}\.webp)$/.exec(p);
+  if (th && (req.method === 'GET' || req.method === 'HEAD')) { serveFile(req, res, STYLE_THUMBS, th[1]); return true; }
   if (!p.startsWith('/api/edit') && !p.startsWith('/edits/')) return false;
   if (['POST', 'DELETE', 'PUT', 'PATCH'].includes(req.method) && !originOk(req, allowedHosts)) { sendAndClose(res, req, send, 403, { error: 'origin không hợp lệ' }); return true; }
 

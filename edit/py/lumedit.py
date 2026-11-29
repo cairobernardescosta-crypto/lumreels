@@ -109,7 +109,8 @@ def build(edl: dict, draft_captions: bool):
     if abs(info.rate - OUT_FPS) > 0.01:
         raise ValueError(f"the proxy runs at {info.rate} fps; it must be the 30 fps proxy")
     segs = tuple((float(k["start"]), min(float(k["end"]), info.duration)) for k in edl["keep"])
-    tl = Timeline(tuple((a, b) for a, b in segs if b - a > 1e-3))
+    segs = tuple((a, b) for a, b in segs if b - a > 1e-3)
+    tl = hook_timeline(Timeline, segs, edl.get("hook"), info.duration)
     mode = edl["reframe"]["mode"]
     face = clip.face if mode == "face" else None
     fr = framing_mod.plan(info.width, info.height, info.rate, info.frames, face, shape="9:16",
@@ -121,17 +122,95 @@ def build(edl: dict, draft_captions: bool):
     glass = Glass(edl, tl) if edl.get("graphics") else None
     squeeze = Squeeze(edl, tl) if any(g.get("squeeze") for g in edl.get("graphics", [])) else None
     caps = DraftCaptions(edl, tl) if draft_captions and edl["captions"]["words"] else None
+    quote = QuoteDim(edl, tl) if edl.get("quote") else None
+    hook = edl.get("hook") or None
+    flash_at = (float(hook["end"]) - float(hook["start"])) if hook and hook.get("flash") else None
 
     def draw(frame, j, t):
         zooms.apply(frame, j, t)
         if squeeze is not None:
             squeeze.apply(frame, t)
+        if quote is not None:
+            quote.apply(frame, t)
         if glass is not None:
             glass.apply(frame, t)
         if caps is not None:
             caps.draw(frame, t)
+        # chớp trắng 2 khung ở chỗ nối câu móc → clip
+        if flash_at is not None and flash_at - 1e-3 <= t < flash_at + 2.0 / OUT_FPS - 1e-3:
+            frame[:] = 255
 
     return clip, tl, fr, draw
+
+
+# ---- the hook pulled to the front ---------------------------------------------------------------------------
+
+def hook_timeline(Timeline, segs, hook, duration):
+    """The output plays the hook (edl.hook, source seconds) first, then the kept stretches. Playing (to_source,
+    sample_ranges, joins) works on any order of segments; only source → output needs care: a moment inside a kept
+    stretch lands there (after the hook), a moment only in the hook (repeat: false) lands at 0 … hook length."""
+    if not hook:
+        return Timeline(segs)
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class HookTimeline(Timeline):
+        def _play(self, t):
+            (h0, h1), rest = self.segments[0], self.segments[1:]
+            acc = h1 - h0
+            for a, b in rest:
+                if t < a - 1e-9:
+                    break
+                if t <= b + 1e-9:
+                    return acc + (t - a)
+                acc += b - a
+            if h0 - 1e-9 <= t <= h1 + 1e-9:
+                return t - h0
+            return None
+
+        def to_output_nearest(self, t):
+            got = self.to_output(t)
+            if got is not None:
+                return got
+            best, best_d = 0.0, math.inf
+            for a, b in self.segments[1:]:
+                for src in (a, b):
+                    if abs(src - t) < best_d:
+                        best, best_d = self.to_output(src), abs(src - t)
+            return best
+
+    h = (float(hook["start"]), min(float(hook["end"]), duration))
+    return HookTimeline((h,) + tuple(segs))
+
+
+class QuoteDim:
+    """edl.quote: while the quote is on screen the video dims to `dimTo` and blurs `blurPx`, eased in over `dimIn` s;
+    held to the end when the quote closes the clip, else eased back out in 0.4 s (the quote block itself is drawn in
+    the HyperFrames layer)."""
+
+    def __init__(self, edl: dict, tl):
+        q = edl["quote"]
+        self.t0 = tl.to_output_nearest(float(q["start"]))
+        q1 = tl.to_output_nearest(float(q["end"]))
+        self.t1 = tl.duration + 1.0 if q1 >= tl.duration - 2.0 else min(tl.duration, q1 + 0.8)
+        self.dim, self.blur, self.din = float(q["dimTo"]), float(q["blurPx"]), max(0.1, float(q["dimIn"]))
+
+    def apply(self, frame, t: float) -> None:
+        if not (self.t0 <= t < self.t1):
+            return
+        e = min(_ease((t - self.t0) / self.din), _ease((self.t1 - t) / 0.4))
+        if e <= 0.01:
+            return
+        import cv2
+        import numpy as np
+
+        img = frame
+        sigma = self.blur * e
+        if sigma > 0.3:
+            small = cv2.resize(frame, (OUT_W // 4, OUT_H // 4), interpolation=cv2.INTER_AREA)
+            img = cv2.resize(cv2.GaussianBlur(small, (0, 0), sigma / 4), (OUT_W, OUT_H), interpolation=cv2.INTER_LINEAR)
+        k = 1.0 - (1.0 - self.dim) * e
+        frame[:] = (img.astype(np.float32) * k).astype(np.uint8)
 
 
 # ---- zooms ---------------------------------------------------------------------------------------------------
@@ -150,15 +229,24 @@ class Zooms:
     def __init__(self, edl: dict, tl, fr, clip):
         self.items = []
         fps = clip.info.rate
+        hook = edl.get("hook") or None
+        hd = float(hook["end"]) - float(hook["start"]) if hook else 0.0
         for z in edl["zooms"]:
-            t0 = tl.to_output_nearest(float(z["at"]))
-            k = tl.source_frame(int(round(t0 * fps)), fps, clip.info.frames)
-            cx, cy = OUT_W / 2, OUT_H * 0.40
-            head = clip.face.head(k) if clip.face.any() else None
-            if head is not None:
-                r = fr.to_output(head, k)
-                cx, cy = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
-            self.items.append((t0, float(z["dur"]), float(z["scale"]), z["kind"], cx, cy))
+            at = float(z["at"])
+            t_out = [(tl.to_output_nearest(at), float(z["dur"]))]
+            # câu móc lặp lại: cú zoom trong câu móc chạy cả ở đầu clip (không tràn qua chỗ nối)
+            if hook and hook.get("repeat") and float(hook["start"]) <= at <= float(hook["end"]):
+                t_h = at - float(hook["start"])
+                t_out.append((t_h, min(float(z["dur"]), hd - t_h)))
+            for t0, dur in t_out:
+                k = tl.source_frame(int(round(t0 * fps)), fps, clip.info.frames)
+                cx, cy = OUT_W / 2, OUT_H * 0.40
+                head = clip.face.head(k) if clip.face.any() else None
+                if head is not None:
+                    r = fr.to_output(head, k)
+                    cx, cy = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
+                self.items.append((t0, max(0.2, dur), float(z["scale"]), z["kind"], cx, cy))
+        self.items.sort(key=lambda x: x[0])
 
     def scale_at(self, t: float):
         for t0, dur, s, kind, cx, cy in self.items:
@@ -241,7 +329,8 @@ class Glass:
         self.items = []
         for g in edl.get("graphics", []):
             b = g.get("box")
-            if not b or g["type"] in ("price_tag", "sticker"):
+            # thẻ ghim (pinFirst) thu về 0,8× sau 3 s: vùng kính cố định sẽ lệch khỏi thẻ, nên không làm kính
+            if not b or g["type"] in ("price_tag", "sticker") or (g.get("data") or {}).get("pin"):
                 continue
             x0, y0 = max(0, int(round(b["x"]))), max(0, int(round(b["y"])))
             x1, y1 = min(OUT_W, int(round(b["x"] + b["w"]))), min(OUT_H, int(round(b["y"] + b["h"])))

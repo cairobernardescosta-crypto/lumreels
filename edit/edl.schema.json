@@ -618,6 +618,149 @@
         "additionalProperties": false
       }
     },
+    "hook": {
+      "default": null,
+      "description": "câu móc kéo lên đầu: bản ra = [hook] + keep[]; mọi mốc bản ra của keep dời thêm (end − start)",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "number",
+              "minimum": 0
+            },
+            "end": {
+              "type": "number",
+              "minimum": 0
+            },
+            "repeat": {
+              "type": "boolean",
+              "description": "true: câu móc vẫn phát lại ở chỗ cũ; false: đã trừ khỏi keep"
+            },
+            "flash": {
+              "type": "boolean",
+              "description": "chớp trắng 2 khung ở chỗ nối móc → clip"
+            },
+            "sfx": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "giây nguồn (trong khoảng móc)"
+                    },
+                    "gainDb": {
+                      "type": "number",
+                      "minimum": -30,
+                      "maximum": 6
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "at",
+                    "gainDb"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "repeat",
+            "flash",
+            "sfx"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hookText": {
+      "default": null,
+      "description": "chữ móc to ở 0 → until giây bản ra (chữ nhấn trong *…*)",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "until": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 5
+            }
+          },
+          "required": [
+            "text",
+            "until"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "quote": {
+      "default": null,
+      "description": "câu trích dẫn to giữa khung (giây nguồn); video tối + mờ trong lúc đó",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "number",
+              "minimum": 0
+            },
+            "end": {
+              "type": "number",
+              "minimum": 0
+            },
+            "dimTo": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 1
+            },
+            "blurPx": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 30
+            },
+            "dimIn": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 3
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "dimTo",
+            "blurPx",
+            "dimIn"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "audio": {
       "type": "object",
       "properties": {

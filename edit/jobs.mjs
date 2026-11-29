@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EDITS, editDir, newEditId, editVideo, reviseEdit, STEPS } from './pipeline.mjs';
-import { listStyles, loadStyle, parseNames } from './planner.mjs';
+import { listStyles, loadStyle, parseNames, STYLES_DIR } from './planner.mjs';
 import { setupStatus } from './env.mjs';
 import { probeSource } from './ingest.mjs';
 
@@ -49,10 +49,20 @@ export function readEditJob(id) {
   return reapIfDead(readJson(jobFile(id)));
 }
 
-/** Kiểu edit có sẵn (cho UI/MCP). */
+/** Ảnh minh hoạ dọc của từng kiểu (khung từ bản demo), server phục vụ ở /edit-styles/thumbs/<id>.webp. */
+export const STYLE_THUMBS = path.join(STYLES_DIR, 'thumbs');
+
+/** Kiểu edit có sẵn (cho UI/MCP): tên + tóm tắt VI/EN, ảnh minh hoạ (nếu có), màu nhấn, độ dài mặc định. */
 export function editStyles() {
-  return listStyles().map((id) => { const s = loadStyle(id); return { id, order: s.order ?? 99, name: s.name, summary: s.guide.split('\n').find((l) => l.trim() && !l.startsWith('#')) || '' }; })
-    .sort((a, b) => a.order - b.order);
+  return listStyles().map((id) => {
+    const s = loadStyle(id);
+    const thumb = fs.existsSync(path.join(STYLE_THUMBS, `${id}.webp`)) ? `/edit-styles/thumbs/${id}.webp` : null;
+    return {
+      id, order: s.order ?? 99, name: s.name, nameEn: s.nameEn || s.name,
+      summary: s.summary || s.guide.split('\n').find((l) => l.trim() && !l.startsWith('#')) || '', summaryEn: s.summaryEn || '',
+      thumb, accent: s.graphics?.accent || s.look?.hi || null, target: s.target ?? null,
+    };
+  }).sort((a, b) => a.order - b.order);
 }
 
 /** Đã cài đủ chưa (python, gói, model whisper, model mặt/người, font). UI hiện hướng dẫn cài nếu chưa. */

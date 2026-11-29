@@ -2,6 +2,9 @@
 {
   "id": "ke-chuyen",
   "name": "Kể chuyện",
+  "nameEn": "Storytime",
+  "summary": "Kể chuyện, karaoke từng chữ, giữ nhịp thở",
+  "summaryEn": "Story or experience, word-by-word karaoke, room to breathe",
   "version": 1,
   "order": 5,
   "pause": 0.6,

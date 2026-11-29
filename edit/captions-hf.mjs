@@ -1,28 +1,45 @@
 // Phụ đề bản chính: một cảnh HyperFrames nền trong suốt (chỉ có chữ), render ra WebM VP9 có alpha,
 // rồi ffmpeg chồng lên video nền. Font tiếng Việt lấy từ engine/fonts (fonts.css của LumReels).
 // Mốc chữ đổi từ giây nguồn sang giây bản ra theo keep[] của EDL — cùng luật chia thẻ với phụ đề nháp (lumedit.py).
+// Có câu móc (edl.hook) thì bản ra = [móc] + keep: timelineOf(edl) dời mọi mốc; móc lặp lại (repeat) thì chữ của
+// câu móc hiện 2 lần (đầu clip và chỗ cũ). Mọi kiểu hiện chữ là hàm của t − c.start (render(t) thuần, gsap seek).
 import fs from 'node:fs';
 import path from 'node:path';
 import { syncLib, runHF } from '../engine/lib.mjs';
-import { toOutputNearest, outputDuration, SAFE, OUT } from './edl.mjs';
+import { toOutputNearest, outputDuration, timelineOf, SAFE, OUT } from './edl.mjs';
 import { graphicsScene, GFX_RUNTIME } from './graphics.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/** Cùng luật với caption_cards trong edit/py/lumedit.py. */
-export function captionCards(edl) {
-  const cap = edl.captions; const keep = edl.keep;
+/** Chia chữ thành nhóm (cùng luật với caption_cards trong edit/py/lumedit.py). */
+function groupWords(words, maxWords) {
   const groups = []; let cur = [];
-  cap.words.forEach((w, n) => {
+  words.forEach((w, n) => {
     cur.push(w);
-    const nx = cap.words[n + 1];
+    const nx = words[n + 1];
     const ends = /[.?!,:;…]$/.test(w.w.trim());
     const gap = nx ? nx.start - w.end : 99;
-    if (cur.length >= cap.maxWords || ends || gap > 0.45 || !nx) { groups.push(cur); cur = []; }
+    if (cur.length >= maxWords || ends || gap > 0.45 || !nx) { groups.push(cur); cur = []; }
   });
-  const cards = groups.map((g) => ({ words: g, start: toOutputNearest(keep, g[0].start), end: toOutputNearest(keep, g[g.length - 1].end) }));
-  cards.sort((a, b) => a.start - b.start);
-  return finishCards(cards, keep);
+  return groups;
+}
+
+/** Cùng luật với caption_cards trong edit/py/lumedit.py. */
+export function captionCards(edl) {
+  const cap = edl.captions; const tl = timelineOf(edl); const H = edl.hook;
+  // mỗi chữ mang giây bản ra (o) của chính nó: chữ câu móc lặp lại có 2 chỗ trên bản ra
+  const mk = (ws, map) => groupWords(ws, cap.maxWords).map((g) => ({ words: g.map((w) => ({ ...w, o: map(w.start) })), start: map(g[0].start), end: map(g[g.length - 1].end) }));
+  const cards = mk(cap.words, (t) => toOutputNearest(tl, t)).sort((a, b) => a.start - b.start);
+  if (!H) return finishCards(cards, tl);
+  // có câu móc: thẻ của câu móc (0 … hookDur) và thẻ phần sau làm riêng, để thẻ móc không kéo dài qua chỗ nối
+  const hd = H.end - H.start;
+  const inH = H.repeat ? cap.words.filter((w) => (w.start + w.end) / 2 >= H.start && (w.start + w.end) / 2 <= H.end) : [];
+  const head = H.repeat ? mk(inH, (t) => Math.min(hd, Math.max(0, t - H.start))) : cards.filter((c) => c.start < hd - 1e-6);
+  const rest = cards.filter((c) => c.start >= hd - 1e-6);
+  for (const c of head) c.end = Math.min(c.end, hd);
+  const a = head.length ? finishCards(head, tl) : [];
+  for (const c of a) c.end = Math.min(c.end, hd);
+  return a.concat(rest.length ? finishCards(rest, tl) : []);
 }
 
 export const MIN_CARD = 0.25;   // một nhóm chữ hiện ít nhất chừng này (nếu chưa tới nhóm sau)
@@ -47,7 +64,7 @@ export function finishCards(cards, keep) {
     if (nx && c.end - c.start < MERGE_BELOW) { nx.words = c.words.concat(nx.words); nx.start = c.start; continue; }
     out.push(c);
   }
-  for (const c of out) c.wordOut = c.words.map((w) => Math.max(c.start, toOutputNearest(keep, w.start)));
+  for (const c of out) c.wordOut = c.words.map((w) => Math.max(c.start, w.o ?? toOutputNearest(keep, w.start)));
   const bad = cardOverlaps(out);
   if (bad.length) throw new Error('phụ đề chồng nhau: ' + bad.join('; '));
   return out;
@@ -63,53 +80,225 @@ export function cardOverlaps(cards) {
   return errs;
 }
 
-const LOOKS = {
+// Khoá: font, weight, size (px), upper, color, hi (chữ nhấn/karaoke), karaoke, cy (tâm dòng, phần khung),
+// enter (fade | pop | pop-soft | slide-left | typewriter | ticker | slam | fade-slow),
+// stroke (px viền, mặc định 10 chữ hoa / 8), shadow (CSS text-shadow), box (thanh tin), quote (trích dẫn).
+// Chép từ khối "look" của edit-styles/<id>.md.
+export const LOOKS = {
   'sach-gon': { font: "'Be Vietnam Pro'", weight: 800, size: 76, upper: false, color: '#FFFFFF', hi: '#FCE802', karaoke: false, cy: 0.70, enter: 'fade' },
   'thong-tin-do-hoa': { font: "'Be Vietnam Pro'", weight: 800, size: 68, upper: false, color: '#FFFFFF', hi: '#FCE802', karaoke: false, cy: 0.745, enter: 'pop-soft' },
   'phu-de-nay-mau': { font: "'Anton'", weight: 400, size: 150, upper: true, color: '#FFFFFF', hi: '#FCE802', karaoke: true, cy: 0.58, enter: 'pop' },
+  'podcast-trich-doan': { font: "'Montserrat'", weight: 800, size: 96, upper: false, color: '#FFFFFF', hi: '#FF8A3D', karaoke: false, cy: 0.56, enter: 'fade' },
+  'ke-chuyen': { font: "'Nunito'", weight: 800, size: 80, upper: false, color: '#FFFFFF', hi: '#7CF0C8', karaoke: true, cy: 0.66, enter: 'pop-soft' },
+  'top-danh-sach': { font: "'Bungee'", weight: 400, size: 78, upper: true, color: '#FFFFFF', hi: '#FF2E93', karaoke: false, cy: 0.74, enter: 'slide-left' },
+  'review-san-pham': { font: "'Oswald'", weight: 700, size: 88, upper: true, color: '#FFFFFF', hi: '#A78BFA', karaoke: false, cy: 0.77, enter: 'pop-soft' },
+  'huong-dan-buoc': { font: "'Space Grotesk'", weight: 700, size: 70, upper: false, color: '#FFFFFF', hi: '#5EA2FF', karaoke: false, cy: 0.72, enter: 'typewriter' },
+  'ban-tin-nhanh': {
+    font: "'Barlow Condensed'", weight: 700, size: 64, upper: true, color: '#FFFFFF', hi: '#00E5FF', karaoke: false, cy: 0.775, enter: 'ticker',
+    box: { bg: '#0B1E3F', full: true, align: 'left', stroke: 0, tag: 'TIN NÓNG', tagBg: '#E8202A' },
+  },
+  'quan-diem-gat': { font: "'Alfa Slab One'", weight: 400, size: 104, upper: true, color: '#FFFFFF', hi: '#FF1F1F', karaoke: true, cy: 0.50, enter: 'slam' },
+  'chot-don-livestream': { font: "'Baloo 2'", weight: 800, size: 96, upper: false, color: '#FFFFFF', hi: '#FFB020', karaoke: false, cy: 0.62, enter: 'pop' },
+  'vlog-nhe': { font: "'Patrick Hand'", weight: 400, size: 60, upper: false, color: '#FFFDF7', hi: '#F5C6A5', karaoke: false, cy: 0.77, enter: 'fade-slow', stroke: 3, shadow: '0 3px 10px rgba(0,0,0,.45)' },
+  'meo-15s': { font: "'Bangers'", weight: 400, size: 128, upper: true, color: '#FFFFFF', hi: '#00FF87', karaoke: false, cy: 0.64, enter: 'pop' },
+  'cau-noi-hay': {
+    font: "'Lora'", weight: 600, size: 66, upper: false, color: '#F5F1E8', hi: '#D4AF37', karaoke: false, cy: 0.74, enter: 'fade-slow',
+    quote: { font: "'Playfair Display'", weight: 700, italic: true, size: 88, cy: 0.48, color: '#F5F1E8', marks: '#D4AF37', dimTo: 0.35, blurPx: 8, dimIn: 0.8, wordStagger: 0.12 },
+  },
 };
+export const lookOf = (captionStyle) => LOOKS[captionStyle] || LOOKS['sach-gon'];
+
+// thanh tin (ticker): ô tag bên trái, chữ căn trái sau tag, cả thanh cao 1,5 em ở cy
+const TICKER = { tagX: 60, tagPad: 22, tagEm: 0.62, gap: 24, right: Math.round(SAFE.x1 * OUT.width) };
+const tickerTagW = (look) => Math.round([...look.box.tag].length * 0.56 * look.size * TICKER.tagEm + 2 * TICKER.tagPad);
 
 /** Mép trên (px) của dòng phụ đề kiểu này — đồ hoạ đặt phía trên mép này. */
 export function captionTop(captionStyle) {
-  const look = LOOKS[captionStyle] || LOOKS['sach-gon'];
+  const look = lookOf(captionStyle);
+  if (look.enter === 'ticker') return Math.round(look.cy * OUT.height - 0.75 * look.size) - 8;
   return Math.round(look.cy * OUT.height - 0.6 * look.size * 1.18) - 8;
+}
+
+/** Cỡ chữ cho khối chữ tự xuống dòng: thu nhỏ tới khi ước số dòng ≤ maxLines (ước theo bề rộng trung bình 1 ký tự). */
+export function fitBlock(text, widthPx, max, { maxLines = 4, em = 0.5, min = 40 } = {}) {
+  const n = [...text].length;
+  let size = max;
+  while (size > min && Math.ceil((n * em * size * 1.1) / widthPx) > maxLines) size -= 2;
+  return size;
+}
+
+/** Chữ móc: "*3 GIÂY* LÀ XONG" → [{t, hi}] (chữ trong *…* là chữ nhấn). */
+export function hookTextParts(text) {
+  const parts = []; const re = /\*([^*]+)\*|([^*]+)/g; let m;
+  while ((m = re.exec(String(text)))) { if (m[1]) parts.push({ t: m[1], hi: true }); else if (m[2]) parts.push({ t: m[2], hi: false }); }
+  return parts;
+}
+
+/** Khoảng câu trích dẫn trên bản ra: {q0, q1, end, words:[{w, i, o}]} hoặc null. */
+export function quoteSpan(edl, dur) {
+  const q = edl.quote; if (!q) return null;
+  const look = lookOf(edl.captions.style).quote || LOOKS['cau-noi-hay'].quote;
+  const tl = timelineOf(edl);
+  const q0 = toOutputNearest(tl, q.start); const q1 = toOutputNearest(tl, q.end);
+  const hold = q1 >= dur - 2.0; // câu chốt ở cuối: giữ tối tới hết clip
+  const end = hold ? dur : Math.min(dur, q1 + 0.8);
+  let last = -Infinity;
+  const words = edl.captions.words.filter((w) => (w.start + w.end) / 2 >= q.start - 1e-6 && (w.start + w.end) / 2 <= q.end + 1e-6).map((w) => {
+    const o = Math.max(q0, toOutputNearest(tl, w.start), last + look.wordStagger); last = o;
+    return { w: w.w, i: w.i, o };
+  });
+  return { q0, q1, end, hold, words };
 }
 
 /**
  * Ghi cảnh vào sceneDir. Trả {duration, cards, graphics, box}.
  * opts.captions=false: chỉ lớp đồ hoạ (bản nháp: phụ đề đã vẽ PIL trong nền). opts.accent: màu nhấn của đồ hoạ.
+ * opts.style: thẻ kiểu (chữ móc hook.text, thanh bước graphics.stepTracker).
  */
-export function writeCaptionScene(edl, sceneDir, { captions = true, accent } = {}) {
-  const look = LOOKS[edl.captions.style] || LOOKS['sach-gon'];
-  const cards = captions && edl.captions.words.length ? captionCards(edl) : [];
-  const gfx = (edl.graphics || []).length ? graphicsScene(edl, { accent: accent || look.hi }) : null;
-  const dur = Math.max(1 / OUT.fps, Math.round(outputDuration(edl.keep) * OUT.fps) / OUT.fps);
+export function writeCaptionScene(edl, sceneDir, { captions = true, accent, style = null } = {}) {
+  const look = lookOf(edl.captions.style);
+  const tlk = timelineOf(edl);
+  const dur = Math.max(1 / OUT.fps, Math.round(outputDuration(tlk) * OUT.fps) / OUT.fps);
+  let cards = captions && edl.captions.words.length ? captionCards(edl) : [];
+  const gfx = (edl.graphics || []).length ? graphicsScene(edl, { accent: accent || look.hi, stepTracker: !!style?.graphics?.stepTracker, dur }) : null;
   const hi = new Set(edl.captions.highlights);
   const x0 = Math.round(SAFE.x0 * OUT.width); const w = Math.round((SAFE.x1 - SAFE.x0) * OUT.width);
   const cy = Math.round(look.cy * OUT.height); const yMax = Math.round(SAFE.y1 * OUT.height);
+
+  // câu trích dẫn: phụ đề thường tắt trong lúc đó
+  const qs = captions ? quoteSpan(edl, dur) : null;
+  if (qs) {
+    cards = cards.filter((c) => !(c.start >= qs.q0 - 1e-3 && c.start < qs.end));
+    for (const c of cards) if (c.start < qs.q0 && c.end > qs.q0) c.end = qs.q0;
+  }
+  const ticker = look.enter === 'ticker' && look.box;
+  const tagW = ticker ? tickerTagW(look) : 0;
+  const tkLeft = TICKER.tagX + tagW + TICKER.gap; const tkW = TICKER.right - tkLeft;
+  const stroke = look.box ? (look.box.stroke ?? 0) : (look.stroke ?? (look.upper ? 10 : 8));
+  const shadow = look.shadow || (ticker ? 'none' : '0 6px 18px rgba(0,0,0,.55)');
+
   const html = cards.map((c, ci) => {
     // dấu , . ; : cuối chữ không hiện trên phụ đề (giữ ? ! …)
     const text = c.words.map((wd) => { const t = wd.w.replace(/[,.;:]+$/u, '') || wd.w; return look.upper ? t.toUpperCase() : t; });
-    // cỡ chữ: thẻ 1 chữ dài thì thu nhỏ để vừa vùng an toàn (Anton ~0,48 em mỗi ký tự hoa)
-    const longest = Math.max(...text.map((t) => t.length));
-    const size = c.words.length === 1 ? Math.min(look.size, Math.floor(w / (longest * 0.5 + 0.5))) : look.size;
-    const spans = c.words.map((wd, k) => `<span class="w${hi.has(wd.i) ? ' hi' : ''}" id="c${ci}w${k}">${esc(text[k])}</span>`).join(' ');
-    return `<div class="card" id="c${ci}" style="font-size:${size}px">${spans}</div>`;
+    let size;
+    if (ticker) {
+      // thanh tin: 1 dòng, thu cỡ theo bề ngang còn lại sau ô tag (Barlow Condensed ~0,46 em mỗi ký tự hoa)
+      const n = text.join(' ').length;
+      size = Math.max(34, Math.min(look.size, Math.floor(tkW / (n * 0.46 + 0.4))));
+    } else {
+      // thẻ 1 chữ dài thì thu nhỏ để vừa vùng an toàn (Anton ~0,48 em mỗi ký tự hoa)
+      const longest = Math.max(...text.map((t) => t.length));
+      size = c.words.length === 1 ? Math.min(look.size, Math.floor(w / (longest * 0.5 + 0.5))) : look.size;
+    }
+    const inner = (t) => (look.enter === 'typewriter' ? [...t].map((ch) => `<i class="ch">${esc(ch)}</i>`).join('') : esc(t));
+    const spans = c.words.map((wd, k) => `<span class="w${hi.has(wd.i) ? ' hi' : ''}" id="c${ci}w${k}">${inner(text[k])}</span>`).join(' ');
+    return `<div class="card${ticker ? ' tk' : ''}" id="c${ci}" style="font-size:${size}px">${spans}</div>`;
   }).join('\n  ');
+
+  // thanh tin: mỗi câu (chuỗi thẻ liền nhau tới dấu kết câu / khoảng lặng > 0,5 s) là 1 lượt thanh trượt vào
+  const runs = [];
+  if (ticker) {
+    cards.forEach((c, ci) => {
+      const prev = cards[ci - 1];
+      const brk = !prev || /[.?!…]$/.test(prev.words[prev.words.length - 1].w.trim()) || c.start - prev.end > 0.5;
+      if (brk) runs.push({ first: ci, start: c.start, end: c.end }); else runs[runs.length - 1].end = c.end;
+    });
+  }
+  const firstOfRun = new Set(runs.map((r) => r.first));
+
   const timeline = cards.map((c, ci) => {
-    const lines = [`tl.set('#c${ci}', {autoAlpha: 1}, ${c.start.toFixed(3)});`];
-    if (look.enter === 'pop') lines.push(`tl.fromTo('#c${ci}', {scale: 0.55}, {scale: 1, duration: 0.18, ease: 'back.out(3)'}, ${c.start.toFixed(3)});`);
-    else if (look.enter === 'pop-soft') lines.push(`tl.fromTo('#c${ci}', {scale: 0.86, opacity: 0}, {scale: 1, opacity: 1, duration: 0.14, ease: 'back.out(2.2)'}, ${c.start.toFixed(3)});`);
-    else lines.push(`tl.fromTo('#c${ci}', {y: 18, opacity: 0}, {y: 0, opacity: 1, duration: 0.12, ease: 'power2.out'}, ${c.start.toFixed(3)});`);
+    const t0 = c.start.toFixed(3);
+    const lines = [`tl.set('#c${ci}', {autoAlpha: 1}, ${t0});`];
+    switch (look.enter) {
+      case 'pop': lines.push(`tl.fromTo('#c${ci}', {scale: 0.55}, {scale: 1, duration: 0.18, ease: 'back.out(3)'}, ${t0});`); break;
+      case 'pop-soft': lines.push(`tl.fromTo('#c${ci}', {scale: 0.86, opacity: 0}, {scale: 1, opacity: 1, duration: 0.14, ease: 'back.out(2.2)'}, ${t0});`); break;
+      case 'slide-left': lines.push(`tl.fromTo('#c${ci}', {x: 80, opacity: 0}, {x: 0, opacity: 1, duration: 0.16, ease: 'power3.out'}, ${t0});`); break;
+      case 'slam': {
+        lines.push(`tl.fromTo('#c${ci}', {scale: 1.6, opacity: 0.4}, {scale: 1, opacity: 1, duration: 0.12, ease: 'power4.in'}, ${t0});`);
+        [6, -6, 6, 0].forEach((x, k) => lines.push(`tl.to('#c${ci}', {x: ${x}, duration: 0.025, ease: 'none'}, ${(c.start + 0.12 + k * 0.025).toFixed(3)});`));
+        break;
+      }
+      case 'fade-slow': {
+        lines.push(`tl.fromTo('#c${ci}', {opacity: 0}, {opacity: 1, duration: 0.3, ease: 'power1.out'}, ${t0});`);
+        const nx = cards[ci + 1];
+        if ((!nx || nx.start - c.end >= 0.3) && c.end - c.start > 0.55) lines.push(`tl.to('#c${ci}', {opacity: 0, duration: 0.25, ease: 'power1.in'}, ${(c.end - 0.25).toFixed(3)});`);
+        break;
+      }
+      case 'typewriter': {
+        // ký tự k hiện ở c.start + k × min(0,035, (end − start) × 0,6 / số ký tự)
+        const n = c.words.reduce((s, wd) => s + [...(wd.w.replace(/[,.;:]+$/u, '') || wd.w)].length, 0);
+        const stepS = Math.min(0.035, ((c.end - c.start) * 0.6) / Math.max(1, n));
+        lines.push(`tl.set('#c${ci} .ch', {opacity: 0}, ${t0});`);
+        lines.push(`gsap.utils.toArray('#c${ci} .ch').forEach(function (el, k) { tl.set(el, {opacity: 1}, ${t0} + k * ${stepS.toFixed(4)}); });`);
+        break;
+      }
+      case 'ticker': {
+        if (!firstOfRun.has(ci)) lines.push(`tl.fromTo('#c${ci}', {opacity: 0}, {opacity: 1, duration: 0.08, ease: 'none'}, ${t0});`);
+        break;
+      }
+      default: lines.push(`tl.fromTo('#c${ci}', {y: 18, opacity: 0}, {y: 0, opacity: 1, duration: 0.12, ease: 'power2.out'}, ${t0});`);
+    }
     if (look.karaoke && c.words.length > 1) {
       c.words.forEach((wd, k) => {
-        const t0 = c.wordOut[k]; const t1 = k + 1 < c.words.length ? c.wordOut[k + 1] : c.end;
-        lines.push(`tl.set('#c${ci}w${k}', {color: '${look.hi}'}, ${t0.toFixed(3)}); tl.set('#c${ci}w${k}', {color: '${hi.has(wd.i) ? look.hi : look.color}'}, ${t1.toFixed(3)});`);
+        const a = c.wordOut[k]; const b = k + 1 < c.words.length ? c.wordOut[k + 1] : c.end;
+        lines.push(`tl.set('#c${ci}w${k}', {color: '${look.hi}'}, ${a.toFixed(3)}); tl.set('#c${ci}w${k}', {color: '${hi.has(wd.i) ? look.hi : look.color}'}, ${b.toFixed(3)});`);
       });
     }
     lines.push(`tl.set('#c${ci}', {autoAlpha: 0}, ${c.end.toFixed(3)});`);
     return lines.join(' ');
-  }).join('\n  ');
+  });
+  runs.forEach((r, k) => {
+    timeline.push(`tl.set('#tbar', {autoAlpha: 1}, ${r.start.toFixed(3)}); tl.fromTo('#tbar', {x: -${OUT.width}}, {x: 0, duration: 0.2, ease: 'power3.out'}, ${r.start.toFixed(3)});`);
+    const nx = runs[k + 1];
+    if (!nx || nx.start > r.end + 0.02) timeline.push(`tl.set('#tbar', {autoAlpha: 0}, ${r.end.toFixed(3)});`);
+  });
+
+  // câu trích dẫn to giữa khung
+  let quoteHtml = ''; let quoteCss = '';
+  if (qs && qs.words.length) {
+    const q = look.quote || LOOKS['cau-noi-hay'].quote;
+    const text = qs.words.map((x) => x.w).join(' ');
+    const qsize = fitBlock(`“${text}”`, w, q.size, { maxLines: 4, em: 0.5, min: 44 });
+    quoteHtml = `<div id="quote" style="font-size:${qsize}px"><span class="qm" id="qmo">“</span>${qs.words.map((x, k) => `<span class="qw${hi.has(x.i) ? ' hi' : ''}" id="qw${k}">${esc(x.w)}</span>`).join(' ')}<span class="qm" id="qmc">”</span></div>`;
+    quoteCss = `
+  #quote { position:absolute; left:${x0}px; width:${w}px; top:${Math.round(q.cy * OUT.height)}px; transform:translateY(-50%); text-align:center; line-height:1.25;
+           font-family:${q.font}, serif; font-weight:${q.weight}; font-style:${q.italic ? 'italic' : 'normal'}; color:${q.color};
+           text-shadow:0 4px 24px rgba(0,0,0,.6); visibility:hidden; opacity:0; }
+  #quote .qw { display:inline-block; opacity:0; }
+  #quote .qw.hi { color:${q.marks}; }
+  #quote .qm { color:${q.marks}; font-size:1.3em; line-height:0; opacity:0; padding:0 .06em; }`;
+    timeline.push(`tl.set('#quote', {autoAlpha: 1}, ${qs.q0.toFixed(3)}); tl.to('#qmo', {opacity: 1, duration: 0.3}, ${qs.q0.toFixed(3)});`);
+    qs.words.forEach((x, k) => timeline.push(`tl.fromTo('#qw${k}', {opacity: 0, y: 14}, {opacity: 1, y: 0, duration: 0.2, ease: 'power2.out'}, ${x.o.toFixed(3)});`));
+    const lastO = qs.words[qs.words.length - 1].o;
+    timeline.push(`tl.to('#qmc', {opacity: 1, duration: 0.3}, ${(lastO + 0.15).toFixed(3)});`);
+    if (!qs.hold) timeline.push(`tl.to('#quote', {opacity: 0, duration: 0.3}, ${Math.max(lastO + 0.4, qs.end - 0.3).toFixed(3)}); tl.set('#quote', {autoAlpha: 0}, ${qs.end.toFixed(3)});`);
+  }
+
+  // chữ móc to 0 → until (kiểu meo-15s)
+  let hookHtml = ''; let hookCss = '';
+  if (captions && edl.hookText) {
+    const ht = { font: "'Bangers'", size: 150, cy: 0.22, color: '#FFFFFF', hi: look.hi, ...(style?.hook?.text || {}) };
+    const parts = hookTextParts(edl.hookText.text.toUpperCase());
+    const plain = parts.map((p) => p.t).join('');
+    const hsize = fitBlock(plain, w, ht.size, { maxLines: 2, em: 0.46, min: 70 });
+    hookHtml = `<div id="hooktext" style="font-size:${hsize}px">${parts.map((p) => `<span${p.hi ? ' class="hi"' : ''}>${esc(p.t)}</span>`).join('')}</div>`;
+    hookCss = `
+  #hooktext { position:absolute; left:${x0}px; width:${w}px; top:${Math.round(ht.cy * OUT.height)}px; margin-top:-0.55em; text-align:center; line-height:1.05;
+              font-family:${ht.font}, sans-serif; color:${ht.color}; -webkit-text-stroke:12px #000; paint-order:stroke fill;
+              text-shadow:0 8px 24px rgba(0,0,0,.55); transform-origin:50% 50%; visibility:hidden; opacity:0; }
+  #hooktext .hi { color:${ht.hi}; }`;
+    const until = Math.min(edl.hookText.until, dur);
+    timeline.push(`tl.set('#hooktext', {autoAlpha: 1}, 0); tl.fromTo('#hooktext', {scale: 0.4, rotation: -4}, {scale: 1, rotation: -2, duration: 0.3, ease: 'back.out(2.6)'}, 0); tl.to('#hooktext', {opacity: 0, scale: 1.08, duration: 0.18}, ${Math.max(0.35, until - 0.18).toFixed(3)}); tl.set('#hooktext', {autoAlpha: 0}, ${until.toFixed(3)});`);
+  }
+
+  const tickerHtml = ticker ? `<div id="tbar"><div class="tag">${esc(look.box.tag)}</div>\n  ${html}\n  </div>` : '';
+  const tickerCss = ticker ? `
+  #tbar { position:absolute; left:0; width:${OUT.width}px; top:${cy}px; height:${Math.round(1.5 * look.size)}px; margin-top:-${Math.round(0.75 * look.size)}px;
+          background:${look.box.bg}; visibility:hidden; opacity:0; box-shadow:0 10px 30px rgba(0,0,0,.35); }
+  #tbar .tag { position:absolute; left:${TICKER.tagX}px; top:0; height:100%; width:${tagW}px; box-sizing:border-box; padding:0 ${TICKER.tagPad}px; background:${look.box.tagBg};
+               color:#fff; font-family:${look.font}, sans-serif; font-weight:800; font-size:${Math.round(look.size * TICKER.tagEm)}px; line-height:${Math.round(1.5 * look.size)}px; letter-spacing:.04em; white-space:nowrap; text-align:center; }
+  #tbar .card.tk { left:${tkLeft}px; width:${tkW}px; top:0; margin-top:0; height:100%; line-height:${Math.round(1.5 * look.size)}px; text-align:left; white-space:nowrap; max-height:none; overflow:hidden; }` : '';
+
   const doc = `<!doctype html>
 <html lang="vi">
 <head>
@@ -123,30 +312,34 @@ export function writeCaptionScene(edl, sceneDir, { captions = true, accent } = {
   .card { position:absolute; left:${x0}px; width:${w}px; top:${cy}px; transform-origin:50% 50%;
           margin-top:-0.6em; text-align:center; line-height:1.18; visibility:hidden; opacity:0;
           font-family:${look.font}, sans-serif; font-weight:${look.weight}; color:${look.color};
-          -webkit-text-stroke: ${look.upper ? 10 : 8}px #000; paint-order: stroke fill;
-          text-shadow: 0 6px 18px rgba(0,0,0,.55); max-height:${yMax - cy}px; }
+          -webkit-text-stroke: ${stroke}px #000; paint-order: stroke fill;
+          text-shadow: ${shadow}; max-height:${yMax - cy}px; }
   .card .w { display:inline-block; }
-  .card .hi { color:${look.hi}; }${gfx ? gfx.css : ''}
+  .card .ch { font-style:normal; }
+  .card .hi { color:${look.hi}; }${tickerCss}${quoteCss}${hookCss}${gfx ? gfx.css : ''}
 </style>
 </head>
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="${dur.toFixed(3)}" data-fps="${OUT.fps}" data-width="${OUT.width}" data-height="${OUT.height}">
   ${gfx ? gfx.html : ''}
-  ${html}
+  ${ticker ? tickerHtml : html}
+  ${quoteHtml}
+  ${hookHtml}
 </div>
 ${gfx ? `<script src="./lib/runtime/scene.js"></script>
 <script>
   const tl = gsap.timeline({ paused: true });
   tl.set({}, {}, ${dur.toFixed(3)});
-  ${timeline}
+  ${timeline.join('\n  ')}
   const G = ${JSON.stringify(gfx.data)};
+  const S = ${JSON.stringify(gfx.steps || null)};
   ${GFX_RUNTIME}
   VideoScene.define({ duration: ${dur.toFixed(3)}, fps: ${OUT.fps}, width: ${OUT.width}, height: ${OUT.height},
-    render(t) { tl.seek(t, false); gfxRender(t, G); } });
+    render(t) { tl.seek(t, false); gfxRender(t, G); stepsRender(t, S); } });
 </script>` : `<script>
   const tl = gsap.timeline({ paused: true });
   tl.set({}, {}, ${dur.toFixed(3)});
-  ${timeline}
+  ${timeline.join('\n  ')}
   window.__timelines = window.__timelines || {};
   window.__timelines.main = tl;
 </script>`}
@@ -156,7 +349,7 @@ ${gfx ? `<script src="./lib/runtime/scene.js"></script>
   fs.mkdirSync(sceneDir, { recursive: true });
   fs.writeFileSync(path.join(sceneDir, 'index.html'), doc);
   syncLib(sceneDir);
-  return { duration: dur, cards: cards.length, graphics: (edl.graphics || []).length, box: { x0, x1: x0 + w, cy, yMax } };
+  return { duration: dur, cards: cards.length, graphics: (edl.graphics || []).length, box: { x0, x1: x0 + w, cy, yMax }, quote: !!qs, hookText: !!hookHtml, ticker: !!ticker };
 }
 
 /** Render lớp chữ trong suốt → WebM VP9 alpha. */

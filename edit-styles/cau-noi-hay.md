@@ -2,6 +2,9 @@
 {
   "id": "cau-noi-hay",
   "name": "Trích câu nói hay",
+  "nameEn": "Quote of the day",
+  "summary": "Câu chốt to giữa khung kiểu trích dẫn, nền mờ tối",
+  "summaryEn": "Key line as a big centred quote over a dimmed video",
   "version": 1,
   "order": 14,
   "pause": 0.7,
@@ -15,7 +18,7 @@
   },
   "zoom": { "kind": "push", "scale": 1.10, "dur": 6.0, "minGap": 10, "perMinute": [1, 3] },
   "sfx": { "onZoom": null, "max": 2, "gainDb": -15 },
-  "music": { "gainDb": -25, "duckDb": 11, "fadeOut": 3.0, "default": "epic" }
+  "music": { "gainDb": -25, "duckDb": 11, "fadeOut": 3.0, "default": "piano" }
 }
 ---
 # Trích câu nói hay
@@ -44,7 +47,7 @@ Cho clip truyền cảm hứng, lời khuyên đời, câu nói đáng nhớ. C�
 - Tối đa 2: "riser" ở chữ khoảng 1,5 giây trước câu chốt, "chime" ở chữ đầu câu chốt. Không dùng tiếng mạnh.
 
 ## Nhạc
-- "epic" (dàn dây) −25 dB, dâng dần về câu chốt, fade dài 3 giây ở cuối.
+- "piano" (piano chậm, 70 BPM, không trống) −25 dB, fade dài 3 giây ở cuối.
 
 ## Tự kiểm
 - notes có đúng 1 dòng `QUOTE:` chỉ một câu trọn nghĩa, 6–25 chữ.

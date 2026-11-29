@@ -88,7 +88,7 @@ function melody(ctx, { scale, base, step = 0.5, density = 0.5, play, maxLen = 1 
   }
 }
 
-// ---------- 6 kiểu ----------
+// ---------- 8 kiểu ----------
 const C = (root, ...iv) => iv.map((x) => root + x);
 const STYLES = {
   chill: { desc: 'lofi ấm, chậm, có tiếng đĩa than (78 BPM)', bpm: 78, chordBeats: 2, swing: 0.12, lp: 5200,
@@ -185,6 +185,32 @@ const STYLES = {
         x.add(chip(x.r, 'h'), b + 0.5, 0.12, 0.3);
       }
       melody(x, { scale: PENTA_MAJ, base: 72, step: 0.5, density: 0.65, maxLen: 1, play: (m, b, d) => x.add(tone(m, d * 0.85, 'square', { a: 0.001, s: 0.8, r: 0.02 }), b, 0.09, 0.2) });
+    } },
+  piano: { desc: 'piano chậm, cảm hứng, không trống (70 BPM)', bpm: 70, chordBeats: 4, lp: 6000,
+    chords: [C(48, 0, 4, 7, 11), C(45, 0, 3, 7, 10), C(41, 0, 4, 7, 11), C(43, 0, 5, 7, 10)], // Cmaj7 Am7 Fmaj7 G7sus
+    play(x) {
+      for (let b = 0; b < x.nBeats; b += x.chordBeats) {
+        const ch = x.chordAt(b);
+        x.add(tone(ch[0] - 12, x.chordBeats * x.beat, 'sine', { a: 0.01, d: 0.6, s: 0.5, r: 0.4, cut: 500 }), b, 0.32, 0, 0.3);
+        const arp = [0, 2, 1, 3, 2, 1, 3, 2];
+        arp.forEach((ix, k) => x.add(ep(ch[ix] + 12, x.beat * 1.6), b + k * 0.5, 0.11 + (k % 4 === 0 ? 0.04 : 0), (ix - 1.5) * 0.2, 0.55));
+      }
+      melody(x, { scale: PENTA_MAJ, base: 76, step: 1, density: 0.4, maxLen: 3, play: (m, b, d) => x.add(ep(m, d * 1.2), b, 0.15, 0.15, 0.6) });
+    } },
+  news: { desc: 'nền bản tin: nhịp đều, pad + tiếng tích (120 BPM)', bpm: 120, chordBeats: 4,
+    chords: [C(57, 0, 3, 7), C(53, 0, 4, 7), C(48, 0, 4, 7), C(55, 0, 4, 7)], // Am F C G
+    play(x) {
+      for (let b = 0; b < x.nBeats; b += x.chordBeats) {
+        const ch = x.chordAt(b);
+        ch.forEach((m, i) => x.add(pad(m, x.chordBeats * x.beat, { cut: 1200, att: 0.12 }), b, 0.09, i - 1, 0.3));
+        for (let k = 0; k < 4; k += 0.25) x.add(tone(ch[0] - 12, x.beat * 0.18, 'square', { a: 0.001, d: 0.05, s: 0.3, r: 0.02, cut: 700 }), b + k, k % 1 ? 0.07 : 0.13);
+        if ((b / x.chordBeats) % 2 === 0) x.add(tone(ch[2] + 24, 0.5, 'sine', { a: 0.002, d: 0.3, s: 0.2, r: 0.2 }), b, 0.12, 0.3, 0.5); // "ping"
+      }
+      for (let b = 0; b < x.nBeats; b++) {
+        x.add(kick(0.9), b, 0.42);
+        if (b % 2 === 1) x.add(clap(x.r), b, 0.22, 0, 0.15);
+        x.add(hat(x.r), b + 0.5, 0.12, 0.3); x.add(hat(x.r), b + 0.25, 0.05, -0.3); x.add(hat(x.r), b + 0.75, 0.05, -0.3);
+      }
     } },
 };
 export const MUSIC_STYLES = Object.keys(STYLES);

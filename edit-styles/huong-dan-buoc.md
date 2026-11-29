@@ -2,6 +2,9 @@
 {
   "id": "huong-dan-buoc",
   "name": "Hướng dẫn từng bước",
+  "nameEn": "Step-by-step tutorial",
+  "summary": "Hướng dẫn: Bước 1/2/3, chữ gõ từng ký tự, tick dần",
+  "summaryEn": "Tutorial: Step 1/2/3, typewriter captions, ticks as you go",
   "version": 1,
   "order": 8,
   "pause": 0.4,

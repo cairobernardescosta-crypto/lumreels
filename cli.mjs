@@ -57,7 +57,8 @@ function usage() {
   edit-revise <editId> "<lời>" | --file <f>   sửa bằng lời ("bỏ 3 giây đầu", "zoom ít lại") rồi render lại, không phân tích lại
   edit-show <editId> [--json]     trạng thái, tiến độ, chữ LLM đã sửa, log
   edit-run <editId>               chạy 1 edit đã tạo (MCP/REST dùng)
-  edit-rm <editId>                xoá hẳn 1 edit (thư mục edits/<id>)`);
+  edit-rm <editId>                xoá hẳn 1 edit (thư mục edits/<id>)
+  edit-styles [--json]            các kiểu edit (edit-styles/<id>.md): id, tên, độ dài mặc định, có ảnh minh hoạ chưa`);
 }
 
 const readContent = (c) => (fs.existsSync(c) && fs.statSync(c).isFile() ? fs.readFileSync(c, 'utf8') : c);
@@ -188,6 +189,11 @@ ${res.warnings.length} cảnh báo âm thanh (xem trên)` : ''}`);
     const j = readJob(pos[0] || '');
     if (!j) { console.error('Không thấy job'); process.exit(1); }
     out({ ...j, paths: jobPaths(j.id), log: readLog(j.id, 40) });
+  } else if (cmd === 'edit-styles') {
+    const { editStyles } = await import('./edit/jobs.mjs');
+    const list = editStyles();
+    if (opt.json) out(list);
+    else for (const s of list) console.log(`${String(s.order).padStart(2)} ${s.id.padEnd(20)} ${s.thumb ? '▣' : '·'} ${s.target ? `${s.target} s` : '   -'}  ${s.name} · ${s.summary}`);
   } else if (cmd === 'templates') {
     const list = loadCatalog().map((t) => ({ id: t.id, name: t.name, category: t.category, genre: t.genre, technique: t.technique, difficulty: t.difficulty, guidance: hasGuidance(t.id) }));
     if (opt.json) out(list);

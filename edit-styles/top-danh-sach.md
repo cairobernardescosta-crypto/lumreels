@@ -2,6 +2,9 @@
 {
   "id": "top-danh-sach",
   "name": "Top N",
+  "nameEn": "Top N list",
+  "summary": "\"3 cách…\", \"5 lỗi…\": thẻ #1 #2 #3, tổng kết cuối",
+  "summaryEn": "\"3 ways…\", \"5 mistakes…\": #1 #2 #3 cards, recap at the end",
   "version": 1,
   "order": 6,
   "pause": 0.3,

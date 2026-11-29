@@ -2,6 +2,9 @@
 {
   "id": "chot-don-livestream",
   "name": "Cắt livestream bán hàng",
+  "nameEn": "Livestream sales cut",
+  "summary": "Clip bán hàng: giá, giảm giá, kêu gọi đặt",
+  "summaryEn": "Sales clip: price, discount, call to order",
   "version": 1,
   "order": 11,
   "pause": 0.25,

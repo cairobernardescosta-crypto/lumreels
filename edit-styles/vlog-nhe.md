@@ -2,6 +2,9 @@
 {
   "id": "vlog-nhe",
   "name": "Vlog nhẹ nhàng",
+  "nameEn": "Chill vlog",
+  "summary": "Đời thường, chữ nhỏ mờ vào, ít cắt khoảng lặng",
+  "summaryEn": "Everyday life, small soft captions, pauses kept",
   "version": 1,
   "order": 12,
   "pause": 1.5,

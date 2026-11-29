@@ -2,6 +2,9 @@
 {
   "id": "quan-diem-gat",
   "name": "Quan điểm gắt",
+  "nameEn": "Hot take",
+  "summary": "Câu gắt nhất kéo lên đầu, chữ đập, zoom mạnh",
+  "summaryEn": "Spiciest line pulled to the front, slam captions, hard zooms",
   "version": 1,
   "order": 10,
   "pause": 0.22,

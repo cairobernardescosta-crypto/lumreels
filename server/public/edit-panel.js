@@ -34,38 +34,53 @@
     const o = state.opts;
     if (!o.ready) {
       $('#edSetup').hidden = false;
-      $('#edSetupText').textContent = 'Phần Edit video cần thêm Python, model chép lời và model nhận mặt. Bấm Cài ngay, LumReels tự cài hết (chỉ làm một lần).';
+      $('#edSetupText').textContent = t('ed.setupText');
       $('#edSetupCmd').textContent = o.setup;
       // đang cài dở (vd. tải lại trang giữa chừng) → hiện lại tiến độ
       fetch('/api/edit-setup').then((r) => r.json()).then((st) => { if (st.running) watchInstall(); }).catch(() => {});
     } else $('#edSetup').hidden = true;
     state.style = o.styles[0]?.id || null;
-    $('#edStyles').innerHTML = o.styles.map((s, i) => `<button type="button" class="sty" role="radio" aria-checked="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-id="${esc(s.id)}"><span class="n">${esc(s.name)}</span><span class="d">${esc(s.summary)}</span></button>`).join('');
+    renderStyles();
     renderMusic();
     refreshGo();
     loadList();
   }
+  // ---- lưới thẻ kiểu edit: ảnh minh hoạ dọc + tên (theo ngôn ngữ); tóm tắt kiểu đang chọn hiện dưới lưới ------------
+  const styleName = (s) => (I.lang === 'en' && s.nameEn ? s.nameEn : s.name);
+  const styleSummary = (s) => (I.lang === 'en' && s.summaryEn ? s.summaryEn : s.summary);
+  const styleById = (id) => (state.opts?.styles || []).find((s) => s.id === id);
+  function renderStyles() {
+    const list = state.opts?.styles || [];
+    $('#edStyles').innerHTML = list.map((s) => {
+      const on = s.id === state.style;
+      const pic = s.thumb
+        ? `<img src="${esc(s.thumb)}" alt="" loading="lazy" decoding="async" width="360" height="640">`
+        : `<span class="ph" style="--sty-acc:${esc(s.accent || '#FCE802')}">${esc(styleName(s))}</span>`;
+      return `<button type="button" class="sty" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-id="${esc(s.id)}" aria-label="${esc(t('ed.styleAria', { name: styleName(s), summary: styleSummary(s) }))}"><span class="pic">${pic}</span><span class="n">${esc(styleName(s))}</span></button>`;
+    }).join('');
+    $('#edStyleCount').textContent = list.length > 6 ? t('ed.styleHint', { n: list.length }) : '';
+    renderStyleDesc();
+  }
+  function renderStyleDesc() { const s = styleById(state.style); $('#edStyleDesc').textContent = s ? styleSummary(s) : ''; }
+
   // ---- nút "Cài ngay": server chạy edit/setup.mjs, trang hỏi tiến độ mỗi 1,5 giây -----------------------------
-  const INSTALL_FAIL = {
-    NEED_PYTHON: 'Máy chưa có Python 3.10–3.12. Cài theo hướng dẫn dưới rồi bấm Cài lại.',
-    NEED_FFMPEG: 'Máy chưa có ffmpeg. Cài theo hướng dẫn dưới rồi bấm Cài lại.',
-    NEED_NETWORK: 'Tải bị lỗi, kiểm tra mạng rồi bấm Cài lại (phần đã tải xong không phải tải lại).',
-    NEED_NPM: 'Thiếu font của LumReels: chạy npm install ở thư mục LumReels rồi bấm Cài lại.',
-  };
+  const INSTALL_FAIL = new Set(['NEED_PYTHON', 'NEED_FFMPEG', 'NEED_NETWORK', 'NEED_NPM']);
   let installTimer = null;
+  let lastInstall = null;
   function paintInstall(st) {
+    lastInstall = st;
     const prog = $('#edInstallProg'); const step = $('#edInstallStep'); const btn = $('#edInstall');
     prog.hidden = false;
     const mm = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     step.className = 'ed-install-step';
     if (st.running) {
-      step.textContent = `${st.step || 'Đang cài'}… (${mm(st.elapsedS || 0)})`;
-      btn.disabled = true; btn.textContent = 'Đang cài…';
+      step.textContent = t('ed.installStep', { step: st.step ? I.srv(st.step) : t('ed.installStepDefault'), t: mm(st.elapsedS || 0) });
+      btn.disabled = true; btn.textContent = t('ed.installing');
     } else if (st.ok) {
-      step.classList.add('ok'); step.textContent = `Cài xong sau ${mm(st.elapsedS || 0)}. Edit video đã sẵn sàng.`;
+      step.classList.add('ok'); step.textContent = t('ed.installDone', { t: mm(st.elapsedS || 0) });
     } else {
-      step.classList.add('bad'); step.textContent = INSTALL_FAIL[st.word] || 'Cài chưa xong. Xem chi tiết bên dưới rồi bấm Cài lại.';
-      btn.disabled = false; btn.textContent = 'Cài lại';
+      step.classList.add('bad'); step.textContent = INSTALL_FAIL.has(st.word) ? t('ed.fail.' + st.word) : t('ed.installFail');
+      btn.disabled = false; btn.textContent = t('ed.installRetry');
     }
     prog.classList.toggle('stop', !st.running);
     $('#edInstallHint').hidden = !st.hint; $('#edInstallHint').textContent = st.hint || '';
@@ -93,7 +108,7 @@
     } catch (e) {
       $('#edInstall').disabled = false;
       $('#edInstallProg').hidden = false; $('#edInstallStep').className = 'ed-install-step bad';
-      $('#edInstallStep').textContent = 'Không bắt đầu cài được: ' + e.message;
+      $('#edInstallStep').textContent = t('ed.installCantStart', { e: e.message });
     }
   });
 
@@ -109,14 +124,16 @@
   function pickStyle(b, focus) {
     state.style = b.dataset.id;
     document.querySelectorAll('#edStyles .sty').forEach((x) => { x.setAttribute('aria-checked', String(x === b)); x.tabIndex = x === b ? 0 : -1; });
-    if (focus) b.focus();
+    renderStyleDesc();
+    if (focus) { b.focus(); b.scrollIntoView({ block: 'nearest' }); }
   }
   $('#edStyles').addEventListener('click', (e) => { const b = e.target.closest('.sty'); if (b) pickStyle(b); });
   $('#edStyles').addEventListener('keydown', (e) => {
     const list = [...document.querySelectorAll('#edStyles .sty')];
     const i = list.indexOf(document.activeElement);
     if (i < 0) return;
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    const cols = Math.max(1, getComputedStyle($('#edStyles')).gridTemplateColumns.split(' ').length);
+    const step = { ArrowDown: cols, ArrowRight: 1, ArrowUp: -cols, ArrowLeft: -1 }[e.key];
     if (step) { e.preventDefault(); pickStyle(list[(i + step + list.length) % list.length], true); }
     else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); pickStyle(e.key === 'Home' ? list[0] : list[list.length - 1], true); }
   });
@@ -199,10 +216,11 @@
     renderList();
     if (!state.current && list[0]) select(list[0].id, list[0]);
   }
+  const viewStyleName = (v) => { const s = styleById(v.style); return s ? styleName(s) : v.styleName || v.style; };
   function renderList() {
     const list = state.list || [];
     $('#edList').innerHTML = list.length ? list.map((v) => `<button type="button" class="ed-item${v.id === state.current ? ' sel' : ''}" data-id="${esc(v.id)}">
-      <span><span class="t">${esc(v.sourceName || v.id)}</span><br><span class="s">${esc(v.styleName || v.style)} · ${esc(v.id)}</span></span>
+      <span><span class="t">${esc(v.sourceName || v.id)}</span><br><span class="s">${esc(viewStyleName(v))} · ${esc(v.id)}</span></span>
       <span class="st ${v.status === 'done' ? 'done' : v.status === 'error' ? 'error' : 'run'}">${esc(stLabel(v.status))}</span></button>`).join('')
       : `<div class="hint">${esc(t('ed.listEmpty'))}</div>`;
   }
@@ -231,7 +249,7 @@
     $('#edEmpty').hidden = true; $('#edView').hidden = false;
     const busy = ['queued', 'running'].includes(v.status);
     $('#edTitle').textContent = v.sourceName || v.id;
-    $('#edId').textContent = `${v.styleName || v.style} · ${v.id}`;
+    $('#edId').textContent = `${viewStyleName(v)} · ${v.id}`;
     const st = $('#edStatus');
     st.className = 'st ' + (v.status === 'done' ? 'done' : v.status === 'error' ? 'error' : 'run');
     st.textContent = busy ? t(v.status === 'queued' ? 'ed.waitTurn' : v.action === 'revise' ? 'ed.revising' : 'ed.st.running') : stLabel(v.status);
@@ -273,13 +291,13 @@
     // số không chắc (không in lên đồ hoạ)
     const figs = v.checks?.figures || [];
     $('#edFigures').hidden = !figs.length;
-    $('#edFigureList').innerHTML = figs.map((f) => `<li title="${esc(f.why)}"><b>${esc(f.text)}</b>${f.at != null ? ` · ${esc(f.at.toFixed(1))} s nguồn` : ''} · <s>${esc(f.said)}</s>${f.heard ? ` → nghe lại: “${esc(f.heard)}”` : ''}</li>`).join('');
+    $('#edFigureList').innerHTML = figs.map((f) => `<li title="${esc(f.why)}"><b>${esc(f.text)}</b>${f.at != null ? ` · ${esc(t('ed.figAt', { s: f.at.toFixed(1) }))}` : ''} · <s>${esc(f.said)}</s>${f.heard ? ` → ${esc(t('ed.figHeard', { h: f.heard }))}` : ''}</li>`).join('');
     // kiểm
     const c = v.checks || {};
     const bits = [];
     if (c.edl) bits.push(esc(t('ed.checksEdl', { out: c.edl.outSeconds ?? '', rm: c.edl.removedSeconds, z: c.edl.zooms })));
     if (c.overcut) bits.push(c.overcut.lost?.length || c.overcut.chopped?.length ? `<span class="bad">${esc(t('ed.overcut', { v: c.overcut.verdict }))}</span>` : `<span class="ok">${esc(t('ed.noOvercut'))}</span>`);
-    if (c.cutRepairs?.length) bits.push(`đã sửa ${c.cutRepairs.length} vết cắt lẹm chữ`);
+    if (c.cutRepairs?.length) bits.push(esc(t('ed.cutRepairs', { n: c.cutRepairs.length })));
     if (c.loudness) bits.push(`${c.loudness.lufs} LUFS`);
     if (c.qc?.fails?.length) bits.push(`qc: ${esc(c.qc.fails.join('; '))}`);
     $('#edChecks').innerHTML = bits.join(' · ');
@@ -318,10 +336,12 @@
   $('#edReviseForm').addEventListener('submit', (e) => { e.preventDefault(); revise($('#edReviseText').value.trim()); });
   $('#edPresets').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) $('#edReviseText').value = b.textContent; $('#edReviseText').focus(); });
 
-  // Đổi VI/EN: vẽ lại phần JS sinh (chữ tĩnh do i18n.js đổi). Tên kiểu edit, lỗi/ghi chú server giữ nguyên.
+  // Đổi VI/EN: vẽ lại phần JS sinh (chữ tĩnh do i18n.js đổi). Lỗi/ghi chú server giữ nguyên.
   window.addEventListener('lumreels:lang', () => {
     if (state.noServer) $('#edSetupText').textContent = t('ed.noServer');
-    if (state.opts) renderMusic();
+    else if (state.opts && !state.opts.ready) $('#edSetupText').textContent = t('ed.setupText');
+    if (lastInstall) paintInstall(lastInstall);
+    if (state.opts) { renderMusic(); const had = document.activeElement?.closest?.('#edStyles'); renderStyles(); if (had) $('#edStyles .sty[aria-checked="true"]')?.focus(); }
     renderDrop();
     if (!state.uploading) $('#edGo span').textContent = t('ed.go');
     if (state.list) renderList();

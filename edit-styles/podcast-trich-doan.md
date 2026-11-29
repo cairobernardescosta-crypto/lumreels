@@ -2,6 +2,9 @@
 {
   "id": "podcast-trich-doan",
   "name": "Trích đoạn podcast",
+  "nameEn": "Podcast clip",
+  "summary": "Cắt 1 ý hay từ buổi nói dài, tiêu đề ghim trên",
+  "summaryEn": "One strong idea from a long talk, pinned title",
   "version": 1,
   "order": 4,
   "pause": 0.45,

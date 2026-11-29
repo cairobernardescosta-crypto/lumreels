@@ -2,6 +2,9 @@
 {
   "id": "phu-de-nay-mau",
   "name": "Phụ đề nảy màu, zoom dồn dập",
+  "nameEn": "Bold pop captions, rapid zooms",
+  "summary": "Chữ hoa to nảy màu từng chữ, zoom dồn dập",
+  "summaryEn": "Big uppercase karaoke captions, fast punch zooms",
   "version": 1,
   "order": 2,
   "pause": 0.25,

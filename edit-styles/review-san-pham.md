@@ -2,6 +2,9 @@
 {
   "id": "review-san-pham",
   "name": "Review sản phẩm",
+  "nameEn": "Product review",
+  "summary": "Đập hộp, đánh giá: tem giá, bảng thông số, kết luận",
+  "summaryEn": "Unboxing and review: price tag, spec table, verdict",
   "version": 1,
   "order": 7,
   "pause": 0.32,

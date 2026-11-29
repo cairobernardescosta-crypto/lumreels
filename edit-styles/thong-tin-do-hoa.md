@@ -2,6 +2,9 @@
 {
   "id": "thong-tin-do-hoa",
   "name": "Thông tin, nhiều đồ hoạ bảng biểu",
+  "nameEn": "Info graphics heavy",
+  "summary": "Bảng giá, biểu đồ, thông số hiện đúng lúc nói",
+  "summaryEn": "Price tags, charts and spec tables timed to speech",
   "version": 1,
   "order": 3,
   "pause": 0.3,

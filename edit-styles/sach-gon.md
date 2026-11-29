@@ -2,6 +2,9 @@
 {
   "id": "sach-gon",
   "name": "Sạch và gọn",
+  "nameEn": "Clean and tight",
+  "summary": "Cắt ngập ngừng, phụ đề gọn dưới khung, zoom nhẹ",
+  "summaryEn": "Trims hesitations, tidy captions low in frame, gentle zoom",
   "version": 1,
   "order": 1,
   "pause": 0.35,

@@ -2,6 +2,9 @@
 {
   "id": "ban-tin-nhanh",
   "name": "Bản tin nhanh",
+  "nameEn": "Quick news",
+  "summary": "Tin nóng: thanh tin chạy dưới khung, nhịp nhanh",
+  "summaryEn": "Breaking news: ticker bar captions, fast pace",
   "version": 1,
   "order": 9,
   "pause": 0.18,
@@ -13,7 +16,7 @@
   },
   "zoom": { "kind": "punch", "scale": 1.08, "dur": 0.5, "minGap": 2.5, "perMinute": [12, 20] },
   "sfx": { "onZoom": null, "max": 14, "gainDb": -13 },
-  "music": { "gainDb": -22, "duckDb": 10, "fadeOut": 0.8, "default": "upbeat" },
+  "music": { "gainDb": -22, "duckDb": 10, "fadeOut": 0.8, "default": "news" },
   "graphics": {
     "accent": "#E8202A", "perMinute": [4, 10], "zoom": 1.06, "types": ["sticker", "counter", "line_chart", "bar_chart", "title_card"],
     "sfxBig": "whoosh", "sfxSmall": "pop", "sfxStamp": "glitch", "sfxTick": "tick", "sfxGainDb": -10
@@ -50,7 +53,7 @@ Cho tin tức, cập nhật ("giá vàng hôm nay", "luật mới từ 1/7", "ap
 - Mày thêm "notification" ở chữ đầu mỗi tin mới (tối đa 4 cái). Không gắn tiếng vào zoom.
 
 ## Nhạc
-- "upbeat" (pop sáng, 118 BPM) −22 dB, tự hạ khi nói.
+- "news" (nền bản tin, nhịp đều + pad, 120 BPM) −22 dB, tự hạ khi nói.
 
 ## Tự kiểm
 - Sticker TIN NÓNG nằm trong 2 giây đầu.

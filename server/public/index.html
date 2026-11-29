@@ -130,16 +130,16 @@
     <h3 data-i18n="ed.setupH">Chưa cài phần Edit video</h3>
     <p id="edSetupText"></p>
     <div class="ed-setup-act">
-      <button type="button" class="ed-install" id="edInstall">Cài ngay</button>
-      <span class="ed-install-note">Tải khoảng 6 GB, mất 5–20 phút tuỳ mạng. Cứ để trang mở.</span>
+      <button type="button" class="ed-install" id="edInstall" data-i18n="ed.install">Cài ngay</button>
+      <span class="ed-install-note" data-i18n="ed.installNote">Tải khoảng 6 GB, mất 5–20 phút tuỳ mạng. Cứ để trang mở.</span>
     </div>
     <div class="ed-install-prog" id="edInstallProg" hidden>
       <div class="ed-install-step" id="edInstallStep" role="status" aria-live="polite"></div>
       <div class="ed-install-bar" aria-hidden="true"><span></span></div>
       <div class="ed-install-hint" id="edInstallHint" hidden></div>
-      <details><summary>Xem chi tiết</summary><pre id="edInstallLog"></pre></details>
+      <details><summary data-i18n="ed.installDetails">Xem chi tiết</summary><pre id="edInstallLog"></pre></details>
     </div>
-    <details class="ed-setup-manual"><summary>Hoặc tự cài bằng lệnh</summary><div class="cmd" id="edSetupCmd">node edit/setup.mjs</div></details>
+    <details class="ed-setup-manual"><summary data-i18n="ed.installManual">Hoặc tự cài bằng lệnh</summary><div class="cmd" id="edSetupCmd">node edit/setup.mjs</div></details>
   </div>
   <div class="ed-card">
     <h2><span class="step">1</span><span data-i18n="ed.h">Video của bạn</span></h2>
@@ -149,8 +149,9 @@
       <span class="small">hoặc bấm để chọn · mp4, mov, mkv… tối đa 2 GB · nói trước máy, tiếng Việt</span>
     </div>
     <label class="sr" for="edVideo" data-i18n="ed.fileLabel">File video</label><input type="file" id="edVideo" accept="video/*,.mkv,.mov" hidden />
-    <span class="field" id="edStyleLbl" data-i18n="ed.style">Kiểu edit</span>
-    <div class="styles" id="edStyles" role="radiogroup" aria-labelledby="edStyleLbl"></div>
+    <div class="sty-head"><span class="field" id="edStyleLbl" data-i18n="ed.style">Kiểu edit</span><span class="sty-count" id="edStyleCount"></span></div>
+    <div class="styles" id="edStyles" role="radiogroup" aria-labelledby="edStyleLbl" aria-describedby="edStyleDesc"></div>
+    <p class="sty-desc" id="edStyleDesc" aria-live="polite"></p>
     <label class="field" for="edMusic"><span data-i18n="ed.music">Nhạc nền</span> <span class="opt" data-i18n="ed.musicOpt">(tự hạ khi bạn nói)</span></label>
     <select id="edMusic"><option value="none" data-i18n="ed.noMusic">Không nhạc</option></select>
     <label class="sr" for="edMusicFile" data-i18n="ed.musicFileLabel">File nhạc</label><input type="file" id="edMusicFile" accept="audio/*" hidden />
@@ -185,7 +186,7 @@
             <ul id="edFixList"></ul>
           </div>
           <div class="fixes" id="edFigures" hidden>
-            <h4>Số máy nghe không chắc, chưa đưa lên đồ hoạ, nghe lại giúp</h4>
+            <h4 data-i18n="ed.figuresH">Số máy nghe không chắc, chưa đưa lên đồ hoạ, nghe lại giúp</h4>
             <ul id="edFigureList"></ul>
           </div>
           <div class="ed-revise" id="edRevise" hidden>

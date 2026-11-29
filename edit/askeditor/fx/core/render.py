@@ -101,6 +101,16 @@ def render(clip: Clip, timeline: Timeline, framing: Framing, draw: Optional[Draw
     try:
         for j in range(n_out):
             k = timeline.source_frame(j, fps, info.frames)
+            if k < k_read:
+                # LumReels: a timeline may jump back in the source (a hook pulled to the front, then the clip from
+                # its start): the reader only runs forward, so open it again rather than hold the last frame.
+                close = getattr(reader, "close", None)
+                if close is not None:
+                    close()
+                if info.picture is None:  # seek straight to frame k (CFR proxy: frame k starts at k / fps)
+                    reader, current, k_read = iter(video.FrameReader(info, start=max(0.0, k / fps - 1e-3))), None, k - 1
+                else:
+                    reader, current, k_read = frames(info), None, -1
             while k_read < k:
                 nxt = next(reader, None)
                 if nxt is None:  # the clip ran a frame short of its stated length: hold the last
