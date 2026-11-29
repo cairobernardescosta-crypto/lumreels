@@ -4,9 +4,11 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title data-i18n="meta.title">LumReels — dựng video dọc từ mẫu</title>
+<link rel="icon" href="data:," />
 <link rel="stylesheet" href="/fonts/fonts.css" />
 <link rel="stylesheet" href="/style.css" />
-<link rel="stylesheet" href="/edit-panel.css" />
+<link rel="stylesheet" href="/studio/create.css" />
+<link rel="stylesheet" href="/studio/studio.css" />
 <link rel="stylesheet" href="/packs-panel.css" />
 </head>
 <body>
@@ -135,7 +137,7 @@
   </section>
 </main>
 
-<section class="edit-wrap" id="editTab" role="tabpanel" aria-label="Edit video của bạn" data-i18n-aria="ed.aria" hidden>
+<section class="edit-wrap cr" id="editTab" role="tabpanel" aria-label="Edit video của bạn" data-i18n-aria="ed.aria" hidden>
   <div class="ed-card ed-setup" id="edSetup" hidden>
     <h3 data-i18n="ed.setupH">Chưa cài phần Edit video</h3>
     <p id="edSetupText"></p>
@@ -151,126 +153,101 @@
     </div>
     <details class="ed-setup-manual"><summary data-i18n="ed.installManual">Hoặc tự cài bằng lệnh</summary><div class="cmd" id="edSetupCmd">node edit/setup.mjs</div></details>
   </div>
-  <div class="ed-card">
-    <h2><span class="step">1</span><span data-i18n="ed.h">Video của bạn</span></h2>
-    <div class="drop" id="edDrop" role="button" tabindex="0" aria-label="Chọn hoặc kéo thả video" data-i18n-aria="ed.dropAria">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-      <span class="big">Kéo thả video vào đây</span>
-      <span class="small">hoặc bấm để chọn · mp4, mov, mkv… tối đa 2 GB · nói trước máy, tiếng Việt</span>
+
+  <div class="cr-shell">
+    <div class="cr-top">
+      <button type="button" class="cr-back" id="crBack" aria-label="Về bước trước" data-i18n-aria="cr.backStep" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19l-7-7 7-7M19 12H5"/></svg>
+      </button>
+      <b data-i18n="cr.title">Dự án mới</b>
+      <ol class="cr-steps" id="crSteps" aria-label="Các bước" data-i18n-aria="cr.stepsAria">
+        <li data-step="1"><button type="button"><i class="n">1</i><span data-i18n="cr.s1">Clip</span></button></li>
+        <li class="ln" aria-hidden="true"></li>
+        <li data-step="2"><button type="button"><i class="n">2</i><span data-i18n="cr.s2">Cách dựng</span></button></li>
+        <li class="ln" aria-hidden="true"></li>
+        <li data-step="3"><button type="button"><i class="n">3</i><span data-i18n="cr.s3">Dựng</span></button></li>
+      </ol>
     </div>
-    <label class="sr" for="edVideo" data-i18n="ed.fileLabel">File video</label><input type="file" id="edVideo" accept="video/*,.mkv,.mov" hidden />
-    <div class="sty-head"><span class="field" id="edStyleLbl" data-i18n="ed.style">Kiểu edit</span><span class="sty-count" id="edStyleCount"></span></div>
-    <div class="styles" id="edStyles" role="radiogroup" aria-labelledby="edStyleLbl" aria-describedby="edStyleDesc"></div>
-    <p class="sty-desc" id="edStyleDesc" aria-live="polite"></p>
-    <label class="field" for="edMusic"><span data-i18n="ed.music">Nhạc nền</span> <span class="opt" data-i18n="ed.musicOpt">(tự hạ khi bạn nói)</span></label>
-    <select id="edMusic"><option value="none" data-i18n="ed.noMusic">Không nhạc</option></select>
-    <label class="sr" for="edMusicFile" data-i18n="ed.musicFileLabel">File nhạc</label><input type="file" id="edMusicFile" accept="audio/*" hidden />
-    <div class="ed-file" id="edMusicName"></div>
-    <label class="field" for="edNames"><span data-i18n="ed.names">Tên riêng, thuật ngữ</span> <span class="opt" data-i18n="ed.namesOpt">(để AI viết phụ đề đúng)</span></label>
-    <input class="ed-in" id="edNames" type="text" maxlength="400" placeholder="Ví dụ: Lumfin, Hà Nội, ETF" data-i18n-placeholder="ed.namesPh" autocomplete="off" />
-    <label class="field" for="edNotes"><span data-i18n="ed.notes">Dặn thêm</span> <span class="opt" data-i18n="ed.notesOpt">(không bắt buộc)</span></label>
-    <textarea id="edNotes" rows="3" maxlength="2000" placeholder="Ví dụ: bỏ câu chào đầu, giữ đoạn cuối kêu gọi theo dõi" data-i18n-placeholder="ed.notesPh"></textarea>
-    <label class="ed-check" for="edDraft"><input type="checkbox" id="edDraft" /> <span data-i18n="ed.draft">Bản nháp nhanh (phụ đề đơn giản, nhanh hơn ~1 phút)</span></label>
-    <p class="err" id="edErr" role="alert"></p>
-    <button id="edGo" class="go" disabled>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>
-      <span data-i18n="ed.go">Dựng</span>
-    </button>
-  </div>
-  <div class="ed-main">
-    <div class="ed-empty" id="edEmpty" data-i18n="ed.empty">Chọn video bên trái rồi bấm Dựng.</div>
-    <div class="ed-card ed-res" id="edView" hidden>
-      <div class="ed-rhead">
-        <div class="ed-rtitle"><span class="tt" id="edTitle"></span><span class="ed-dur" id="edDur"></span><span class="st" id="edStatus" hidden></span></div>
-        <div class="ed-ract">
-          <button type="button" class="ed-review" id="edReviewBtn" aria-expanded="false" aria-controls="edReviewPop" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span id="edReviewL"></span>
-          </button>
-          <a class="ed-dl" id="edDl" download hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M4 20h16"/></svg><span data-i18n="ed.mp4">Tải MP4</span></a>
-          <button type="button" class="ed-moreb" id="edMoreBtn" aria-expanded="false" aria-controls="edMorePop" aria-label="Thêm" data-i18n-aria="ed.more">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
-          </button>
+    <div class="cr-body">
+      <aside class="cr-side" id="crSide" aria-label="Thiết lập" data-i18n-aria="cr.sideAria">
+        <div class="cr-blk">
+          <div class="cr-h"><span data-i18n="cr.yourClip">Clip của bạn</span><button type="button" class="cr-link" id="crChange" data-i18n="cr.changeClip" hidden>Đổi clip</button></div>
+          <div class="cr-clip" id="crClip">
+            <div class="th"><video id="crClipVid" muted playsinline preload="metadata"></video><span class="d mono" id="crClipDur"></span></div>
+            <div class="meta"><div><b id="crClipName"></b><span id="crClipInfo"></span></div><span class="ok" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></span></div>
+          </div>
+          <p class="cr-none" id="crClipNone" data-i18n="cr.noClip">Chưa chọn clip.</p>
         </div>
-        <div class="ed-pop" id="edReviewPop" hidden><ul class="ed-rlist" id="edReviewList"></ul></div>
-        <div class="ed-pop" id="edMorePop" hidden>
-          <div class="ed-popmeta" id="edId"></div>
-          <div class="ed-poplinks" id="edLinks"></div>
-          <h4 data-i18n="ed.specs">Thông số</h4>
-          <div class="ed-checks" id="edChecks"></div>
-          <details class="log"><summary data-i18n="ed.log">Nhật ký</summary><pre id="edLog"></pre></details>
-          <button type="button" class="ed-delb" id="edDelete" data-i18n="ed.delete">Xoá bản dựng này</button>
+        <div class="cr-blk">
+          <div class="cr-h"><span id="crMusicH" data-i18n="ed.music">Nhạc nền</span><small data-i18n="ed.musicOpt">(tự hạ khi bạn nói)</small></div>
+          <div class="cr-chips" id="crMusic" role="radiogroup" aria-labelledby="crMusicH"></div>
+          <label class="sr" for="edMusicFile" data-i18n="ed.musicFileLabel">File nhạc</label><input type="file" id="edMusicFile" accept="audio/*" hidden />
+          <div class="ed-file" id="edMusicName"></div>
         </div>
-      </div>
-      <div class="ed-prog" id="edProg" hidden><div class="bar"><i id="edBar"></i></div><span class="ed-progt" id="edProgText" aria-live="polite"></span></div>
-      <div class="errmsg" id="edViewErr" role="alert"></div>
-      <div class="ed-body">
-        <div class="ed-stage">
-          <div class="ed-media" id="edMedia"></div>
-          <div class="ed-tl" id="edTl" hidden>
-            <div class="ed-tltrack" id="edTlTrack" aria-hidden="true"><i class="ed-tlh" id="edTlHead"></i></div>
-            <div class="ed-tlleg" aria-hidden="true"><span class="z" data-i18n="man.zooms">Zoom</span><span class="g" data-i18n="man.gfx">Đồ hoạ</span></div>
+        <div class="cr-blk">
+          <div class="cr-h"><label for="crLen" data-i18n="cr.len">Độ dài bản ra</label><button type="button" class="cr-link" id="crLenAuto" data-i18n="cr.lenAuto">Tự động</button></div>
+          <div class="cr-range"><input type="range" id="crLen" min="15" max="180" step="5" value="40" aria-describedby="crLenV" /><output id="crLenV" for="crLen" class="mono"></output></div>
+        </div>
+        <div class="cr-blk">
+          <div class="cr-h"><span id="crNamesH" data-i18n="cr.names">Tên riêng</span><small data-i18n="cr.namesWhy">để phụ đề viết đúng</small></div>
+          <div class="cr-chips" id="crNames" aria-labelledby="crNamesH"></div>
+          <input class="ed-in cr-namein" id="edNames" type="text" maxlength="60" placeholder="Ví dụ: Lumfin" data-i18n-placeholder="cr.namePh" autocomplete="off" hidden aria-label="Thêm tên riêng" data-i18n-aria="cr.addName" />
+        </div>
+        <div class="cr-blk">
+          <div class="cr-h"><label for="edNotes" data-i18n="ed.notes">Dặn thêm</label><small data-i18n="ed.notesOpt">(không bắt buộc)</small></div>
+          <textarea id="edNotes" rows="3" maxlength="2000" placeholder="Ví dụ: bỏ câu chào đầu, giữ đoạn cuối kêu gọi theo dõi" data-i18n-placeholder="ed.notesPh"></textarea>
+          <label class="ed-check" for="edDraft"><input type="checkbox" id="edDraft" /> <span data-i18n="ed.draft">Bản nháp nhanh (phụ đề đơn giản, nhanh hơn ~1 phút)</span></label>
+        </div>
+      </aside>
+
+      <main class="cr-main">
+        <div class="cr-pane" data-pane="1">
+          <h1 data-i18n="cr.h1">Chọn clip</h1>
+          <p class="cr-sub" data-i18n="cr.sub1">Video nói trước máy, tiếng Việt. AI cắt khoảng lặng, làm phụ đề, zoom và đồ hoạ.</p>
+          <div class="drop" id="edDrop" role="button" tabindex="0" aria-label="Chọn hoặc kéo thả video" data-i18n-aria="ed.dropAria">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            <span class="big">Kéo thả video vào đây</span>
+            <span class="small">hoặc bấm để chọn · mp4, mov, mkv… tối đa 2 GB · nói trước máy, tiếng Việt</span>
+          </div>
+          <label class="sr" for="edVideo" data-i18n="ed.fileLabel">File video</label><input type="file" id="edVideo" accept="video/*,.mkv,.mov" hidden />
+          <div class="cr-listh"><h2 data-i18n="ed.listH">Các bản đã dựng</h2><span class="cr-count mono" id="crCount"></span></div>
+          <div class="cr-list" id="edList"></div>
+        </div>
+        <div class="cr-pane" data-pane="2" hidden>
+          <h1 id="edStyleLbl" data-i18n="cr.h2">Chọn cách dựng</h1>
+          <p class="cr-sub" data-i18n="cr.sub2">Mỗi cách là một kiểu cắt, phụ đề và đồ hoạ. Đổi lại được sau khi dựng.</p>
+          <div class="cr-grid" id="edStyles" role="radiogroup" aria-labelledby="edStyleLbl" aria-describedby="edStyleDesc"></div>
+          <p class="sty-desc" id="edStyleDesc" aria-live="polite"></p>
+        </div>
+        <div class="cr-pane" data-pane="3" hidden>
+          <h1 data-i18n="cr.h3">Đang dựng</h1>
+          <p class="cr-sub" id="crBuildSub"></p>
+          <div class="cr-build" id="crBuild">
+            <div class="cr-bthumb" id="crBuildThumb" aria-hidden="true"></div>
+            <div class="cr-binfo">
+              <b id="crBuildName"></b>
+              <span class="st" id="crBuildStatus" role="status" aria-live="polite"></span>
+              <div class="cr-bar"><i id="crBuildBar"></i></div>
+              <span class="cr-bstep mono" id="crBuildStep"></span>
+              <p class="err" id="crBuildErr" role="alert"></p>
+              <div class="cr-bact">
+                <a class="btn pri" id="crOpen" hidden><span data-i18n="cr.open">Mở Studio</span></a>
+                <button type="button" class="btn ghost" id="crAnother" data-i18n="cr.another">Dựng clip khác</button>
+              </div>
+            </div>
           </div>
         </div>
-        <section class="ed-side" id="edMan" hidden aria-label="Chỉnh" data-i18n-aria="man.h">
-          <div class="ed-mtabs" role="tablist" aria-label="Chỉnh" data-i18n-aria="man.h">
-            <button type="button" role="tab" id="edMtCap" aria-controls="edMpCap" aria-selected="true" data-i18n="man.tabCap">Phụ đề</button>
-            <button type="button" role="tab" id="edMtAud" aria-controls="edMpAud" aria-selected="false" tabindex="-1" data-i18n="man.tabAud">Nhạc &amp; tiếng</button>
-            <button type="button" role="tab" id="edMtFx" aria-controls="edMpFx" aria-selected="false" tabindex="-1" data-i18n="man.tabFx">Zoom &amp; đồ hoạ</button>
-            <button type="button" role="tab" id="edMtRev" aria-controls="edMpRev" aria-selected="false" tabindex="-1" data-i18n="ed.reviseH">Sửa bằng lời</button>
-          </div>
-          <div role="tabpanel" id="edMpCap" aria-labelledby="edMtCap" class="ed-mpanel">
-            <div class="ed-captop">
-              <label class="ed-mini" for="edManLook" data-i18n="man.look">Kiểu chữ</label>
-              <select class="ed-sm" id="edManLook"></select>
-              <label class="ed-minichk" title="Bọc *chữ* để đổi màu" data-i18n-title="man.hiTip"><input type="checkbox" id="edManHi" /> <span data-i18n="man.hiShort">Chữ nhấn</span></label>
-            </div>
-            <p class="hint" id="edManDraft" hidden data-i18n="man.draftNote">Bản nháp vẽ phụ đề thẳng vào nền nên chưa sửa tay được. Bỏ "nháp" rồi dựng lại.</p>
-            <ol class="ed-lines" id="edLines" aria-label="Phụ đề" data-i18n-aria="man.tabCap"></ol>
-          </div>
-          <div role="tabpanel" id="edMpAud" aria-labelledby="edMtAud" class="ed-mpanel" hidden>
-            <div class="ed-arow">
-              <label class="ed-mini" for="edManMusic" data-i18n="man.music">Nhạc</label>
-              <select class="ed-sm" id="edManMusic"></select>
-              <input type="file" id="edManMusicFile" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus" hidden />
-            </div>
-            <div class="ed-file" id="edManMusicMsg" aria-live="polite"></div>
-            <div class="ed-agrp" id="edManMusicBox">
-              <div class="ed-arow"><label class="ed-mini" for="edManGain" data-i18n="man.gainS">Âm lượng</label><input type="range" id="edManGain" min="-40" max="0" step="1" /><output id="edManGainV" for="edManGain"></output></div>
-              <div class="ed-arow"><label class="ed-mini" for="edManFade" data-i18n="man.fadeS">Fade cuối</label><input type="range" id="edManFade" min="0" max="10" step="0.5" /><output id="edManFadeV" for="edManFade"></output></div>
-              <div class="ed-arow"><label class="ed-mini" for="edManStart" data-i18n="man.startS">Bắt đầu (s)</label><input class="ed-sm ed-num" id="edManStart" type="number" min="0" max="600" step="0.5" inputmode="decimal" /></div>
-              <label class="ed-minichk"><input type="checkbox" id="edManDuck" /> <span data-i18n="man.duckS">Tự hạ khi nói</span></label>
-            </div>
-            <div class="ed-agrp">
-              <div class="ed-arow" title="Cả bản luôn chuẩn về −14 LUFS: tăng giọng tức là nhạc và tiếng động nhỏ đi tương đối." data-i18n-title="man.loudHint"><label class="ed-mini" for="edManVoice" data-i18n="man.voiceS">Giọng</label><input type="range" id="edManVoice" min="-12" max="12" step="1" /><output id="edManVoiceV" for="edManVoice"></output></div>
-              <label class="ed-minichk"><input type="checkbox" id="edManSfx" /> <span id="edManSfxL">Tiếng động</span></label>
-            </div>
-          </div>
-          <div role="tabpanel" id="edMpFx" aria-labelledby="edMtFx" class="ed-mpanel" hidden>
-            <h5 data-i18n="man.zooms">Zoom</h5>
-            <ul class="ed-fxlist" id="edManZooms"></ul>
-            <h5 data-i18n="man.gfx">Đồ hoạ</h5>
-            <ul class="ed-fxlist" id="edManGfx"></ul>
-          </div>
-          <div role="tabpanel" id="edMpRev" aria-labelledby="edMtRev" class="ed-mpanel" hidden>
-            <form id="edReviseForm" class="ed-revf">
-              <label class="sr" for="edReviseText" data-i18n="ed.reviseLabel">Lời sửa</label>
-              <input class="ed-in" id="edReviseText" type="text" maxlength="1000" placeholder="bỏ 3 giây đầu…" data-i18n-placeholder="ed.revisePhS" autocomplete="off" />
-              <button type="submit" id="edReviseBtn" data-i18n="ed.reviseBtn">Render lại</button>
-            </form>
-            <div class="ed-presets" id="edPresets"><button type="button" data-i18n="ed.p1">bỏ 3 giây đầu</button><button type="button" data-i18n="ed.p2">zoom ít lại</button><button type="button" data-i18n="ed.p3">nhạc nhỏ lại</button></div>
-            <div class="ed-hist" id="edHist" hidden><h5 data-i18n="ed.histH">Các lần sửa</h5><ol id="edHistList"></ol></div>
-          </div>
-          <div class="errmsg" id="edManErr" role="alert"></div>
-          <div class="ed-mbar" id="edManBar" hidden>
-            <span class="ed-mdirty" id="edManDirty" aria-live="polite"></span>
-            <button type="button" class="ed-mreset" id="edManReset" data-i18n="man.reset">Bỏ thay đổi</button>
-            <button type="button" class="ed-mapply" id="edManApply" data-i18n="man.apply">Áp dụng</button>
-          </div>
-        </section>
-      </div>
+      </main>
     </div>
-    <h2 data-i18n="ed.listH">Các bản đã dựng</h2>
-    <div class="ed-list" id="edList"></div>
+    <div class="cr-foot">
+      <div class="cr-sum" id="crSum"></div>
+      <span class="cr-eta" id="crEta"></span>
+      <p class="err" id="edErr" role="alert"></p>
+      <button id="edGo" class="btn pri cr-go" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3.5l1.8 5.2 5.2 1.8-5.2 1.8L11 17.5l-1.8-5.2L4 10.5l5.2-1.8zM19 15v5M16.5 17.5h5"/></svg>
+        <span>Dựng video</span>
+      </button>
+    </div>
   </div>
 </section>
 
@@ -284,7 +261,8 @@
 <script src="/audio-panel.js"></script>
 <script src="/voice-clone.js"></script>
 <script src="/app.js"></script>
-<script src="/edit-panel.js"></script>
+<script type="module" src="/studio/create.js"></script>
+<script type="module" src="/studio/studio.js"></script>
 <script src="/packs-panel.js"></script>
 <script src="/learn-panel.js"></script>
 </body>
