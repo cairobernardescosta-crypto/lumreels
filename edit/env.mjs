@@ -75,13 +75,13 @@ export function pyEnv(extra = {}) {
 }
 
 /**
- * Chạy `python -X utf8 edit/py/lumedit.py <args>`. onProgress nhận object của mỗi dòng "@progress".
+ * Chạy `python -X utf8 edit/py/lumedit.py <args>`. onProgress nhận object của mỗi dòng "@progress". env: biến thêm (vd FX_VCODEC_ARGS).
  * Trả {ok, result, code, log}. result = JSON của dòng "@result" cuối cùng.
  */
-export function runLumedit(args, { onProgress, onLine, timeoutMs = 3 * 60 * 60 * 1000 } = {}) {
+export function runLumedit(args, { onProgress, onLine, env = {}, timeoutMs = 3 * 60 * 60 * 1000 } = {}) {
   return new Promise((resolve) => {
     if (!venvReady()) return resolve({ ok: false, code: 3, error: 'Chưa cài môi trường Edit: chạy node edit/setup.mjs', log: '' });
-    const p = spawn(venvPython(), ['-X', 'utf8', LUMEDIT, ...args], { cwd: PACK, env: pyEnv(), windowsHide: true });
+    const p = spawn(venvPython(), ['-X', 'utf8', LUMEDIT, ...args], { cwd: PACK, env: pyEnv(env), windowsHide: true });
     let log = ''; let buf = ''; let result = null;
     const timer = setTimeout(() => { log += '\n[lumedit] quá thời gian, dừng\n'; p.kill(); }, timeoutMs);
     const feed = (d) => {

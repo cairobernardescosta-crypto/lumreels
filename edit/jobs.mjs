@@ -3,7 +3,9 @@
 // đã chết được gỡ dưới một khoá phụ cũng "wx" nên hai tiến trình không thể cùng gỡ/cùng giữ).
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDITS, editDir, newEditId, editVideo, reviseEdit, STEPS } from './pipeline.mjs';
+import { EDITS, editDir, newEditId, editVideo, reviseEdit, manualEdit, STEPS } from './pipeline.mjs';
+import { parseManual, manualView, applyPatch } from './manual.mjs';
+import { LAYER } from './captions-hf.mjs';
 import { listStyles, loadStyle, parseNames, STYLES_DIR } from './planner.mjs';
 import { setupStatus } from './env.mjs';
 import { probeSource } from './ingest.mjs';
@@ -40,7 +42,7 @@ function writeJob(id, patch) {
 function reapIfDead(job) {
   if (!job || !['queued', 'running'].includes(job.status) || pidAlive(job.pid)) return job;
   const why = `bị ngắt giữa chừng (tiến trình ${job.pid || '?'} đã tắt lúc "${job.step || 'chờ lượt'}")`;
-  if (job.action === 'revise' && currentOut(job.id)) return writeJob(job.id, { status: 'done', reviseError: why + ' — bấm Render lại' });
+  if (['revise', 'manual'].includes(job.action) && currentOut(job.id)) return writeJob(job.id, { status: 'done', reviseError: why + ' — bấm Render lại' });
   return writeJob(job.id, { status: 'error', error: why + ' — bấm Dựng lại' });
 }
 
@@ -81,13 +83,16 @@ export async function checkMedia(video, music) {
   if (!Number.isFinite(info.duration) || info.duration < 1) throw new Error('video quá ngắn hoặc hỏng (dưới 1 giây)');
   if (!info.hasAudio) throw new Error('video không có tiếng: cần tiếng nói để cắt và làm phụ đề');
   if (info.duration > 30 * 60) throw new Error(`video dài ${Math.round(info.duration / 60)} phút; tối đa 30 phút`);
-  if (music) {
-    const { run } = await import('../engine/lib.mjs');
-    const r = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type:format=duration', '-of', 'json', music]);
-    let j = null; try { j = JSON.parse(r.out); } catch { /* bỏ qua */ }
-    if (!j?.streams?.length) throw new Error(`file nhạc ${path.basename(music)} không có tiếng hoặc hỏng`);
-  }
+  if (music) await checkMusic(music);
   return info;
+}
+
+/** File nhạc phải có luồng tiếng đọc được (ffprobe). Lỗi → throw. */
+export async function checkMusic(music) {
+  const { run } = await import('../engine/lib.mjs');
+  const r = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type:format=duration', '-of', 'json', music]);
+  let j = null; try { j = JSON.parse(r.out); } catch { /* bỏ qua */ }
+  if (!j?.streams?.length) throw new Error(`file nhạc ${path.basename(music)} không có tiếng hoặc hỏng`);
 }
 
 /**
@@ -161,6 +166,8 @@ const onProgress = (id) => (p) => writeJob(id, { step: p.step, stepIndex: p.inde
 /**
  * Xong 1 lượt (dù được hay lỗi): xoá file trung gian lớn, chỉ giữ nguồn, edl, out*, phụ đề (index.html), log và
  * các JSON nhỏ (phân tích, chép lời, mặt) để sửa bằng lời không phải phân tích lại. Proxy dựng lại từ nguồn khi cần.
+ * Giữ cho chỉnh tay: video nền (base.mp4), lớp chữ trong suốt, bản trộn tiếng (audio/mix.wav) — chỉnh nhạc thì
+ * chỉ trộn lại tiếng, chỉnh chữ thì chỉ render lại lớp chữ, không phải cắt lại nền.
  */
 export function cleanupEdit(id) {
   const dir = editDir(id);
@@ -173,7 +180,9 @@ export function cleanupEdit(id) {
       fs.rmSync(f, { recursive: true, force: true });
     } catch { /* không có */ }
   };
-  for (const f of ['proxy.mov', 'base.mp4', 'base.words.json', 'base.face.json', 'captions.webm', 'audio', path.join('captions', 'lib'), 'qc.jpg', 'proxy.mov.part']) rm(f);
+  for (const f of ['proxy.mov', 'base.words.json', 'base.face.json', path.join('captions', 'lib'), 'qc.jpg', 'proxy.mov.part']) rm(f);
+  for (const f of ['captions.webm', 'captions.mov', 'captions-png']) if (f !== LAYER.file) rm(f); // lớp chữ định dạng khác
+  try { for (const f of fs.readdirSync(path.join(dir, 'audio'))) if (f !== 'mix.wav') rm(path.join('audio', f)); } catch { /* chưa có */ }
   try { for (const f of fs.readdirSync(dir)) if (/\.part\.mp4$|\.tmp$/.test(f)) rm(f); } catch { /* bỏ qua */ }
   return freed;
 }
@@ -243,6 +252,52 @@ export function reviseEditJob(id, instruction, { log = () => {} } = {}) {
   });
 }
 
+/** Tên gốc của file nhạc tải lên cho chỉnh tay: edits/<id>/uploads.json {music-up-<n>.<ext>: tên gốc}. */
+export function musicUploads(id) { return readJson(path.join(editDir(id), 'uploads.json'), {}); }
+export function addMusicUpload(id, file, name) {
+  const all = musicUploads(id); all[file] = String(name || file).slice(0, 120);
+  fs.writeFileSync(path.join(editDir(id), 'uploads.json'), JSON.stringify(all, null, 1));
+  return all;
+}
+
+/** Những gì chỉnh tay được (bảng phụ đề, nhạc, giọng, sfx, zoom, đồ hoạ) của bản hiện tại. null nếu chưa dựng xong. */
+export function manualState(id) {
+  if (!ID_RE.test(String(id))) return null;
+  const dir = editDir(id);
+  const edl = readJson(path.join(dir, 'edl.json')); const state = readJson(path.join(dir, 'state.json'));
+  if (!edl || !state) return null;
+  const lookNames = Object.fromEntries(editStyles().map((s) => [s.id, { name: s.name, nameEn: s.nameEn }]));
+  return manualView(edl, state, { lookNames, uploads: musicUploads(id) });
+}
+
+/**
+ * Chỉnh tay rồi dựng lại phần cần thiết. Kiểm đầu vào NGAY (schema chặt; throw đồng bộ → REST 4xx), rồi chạy nền.
+ * Lỗi lúc chạy thì bản cũ vẫn giữ (status về done, ghi reviseError).
+ */
+export function manualEditJob(id, body, { log = () => {} } = {}) {
+  const job = readEditJob(id);
+  if (!job) throw Object.assign(new Error('không thấy edit ' + id), { code: 404 });
+  if (['queued', 'running'].includes(job.status)) throw Object.assign(new Error('edit này đang chạy, chờ xong rồi chỉnh'), { code: 409 });
+  if (!fs.existsSync(path.join(editDir(id), 'state.json')) || !currentOut(id)) throw Object.assign(new Error('edit này chưa dựng xong lần đầu'), { code: 409 });
+  const patch = parseManual(body);
+  // thử áp lên EDL hiện tại ngay (zoom/đồ hoạ không có, dòng đè nhau, bản nháp, không đổi gì…) → 4xx đồng bộ, không xếp hàng
+  const dir = editDir(id);
+  const st = readJson(path.join(dir, 'state.json'), {});
+  let style = null; try { style = loadStyle(st.style); } catch { /* kiểu đã xoá */ }
+  applyPatch(readJson(path.join(dir, 'edl.json')), st, patch, { dir, style, uploads: musicUploads(id) });
+  writeJob(id, { status: 'queued', action: 'manual', instruction: null, reviseError: null, pid: process.pid, stepFrom: patch.zooms?.remove?.length || patch.graphics?.remove?.length ? 4 : 5 });
+  return withLock(id, async () => {
+    writeJob(id, { status: 'running', startedAt: new Date().toISOString(), stepIndex: 4, pct: 0, pid: process.pid });
+    let r;
+    try { r = await manualEdit(id, patch, { log, progress: onProgress(id), uploads: musicUploads(id) }); } catch (e) { r = { ok: false, id, error: e.message }; }
+    const freed = cleanupEdit(id);
+    const hasOut = !!currentOut(id);
+    writeJob(id, r.ok ? { status: 'done', out: r.out, pct: 100, reviseError: null, freedBytes: freed }
+      : { status: hasOut ? 'done' : 'error', reviseError: r.error, error: hasOut ? null : r.error, freedBytes: freed });
+    return r;
+  });
+}
+
 /** Hồ sơ đầy đủ cho UI/MCP: trạng thái, tiến độ, link file, chữ LLM đã sửa, các lần sửa, log cuối. */
 export function editView(id, { withLog = true, urlBase = `/edits/${id}` } = {}) {
   const job = readEditJob(id);
@@ -258,7 +313,8 @@ export function editView(id, { withLog = true, urlBase = `/edits/${id}` } = {}) 
     styleName: (() => { try { return loadStyle(job.style).name; } catch { return job.style; } })(),
     steps: STEPS,
     fixes: result.checks?.fixes || [],
-    revisions: state.revisions || [],
+    revisions: (state.revisions || []).map((r) => ({ ...r, url: r.out && /^out-r\d{1,4}\.mp4$/.test(r.out) && has(r.out) ? `${urlBase}/${r.out}?v=${stamp(r.out)}` : null })),
+    originalUrl: has('out.mp4') ? `${urlBase}/out.mp4?v=${stamp('out.mp4')}` : null,
     checks: result.checks || null,
     timings: result.timings || null,
     warnings: result.warnings || [],

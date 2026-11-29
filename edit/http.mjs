@@ -8,6 +8,9 @@
 //                                        hoặc JSON {path, style, music?(đường dẫn|tên nhạc tổng hợp), content?, names?, draft?, target?}
 //   GET    /api/edits/:id             → trạng thái, tiến độ, log, chữ LLM đã sửa, các lần sửa
 //   POST   /api/edits/:id/revise      → {instruction}: LLM sửa EDL theo lời, render lại, không phân tích lại
+//   GET    /api/edits/:id/manual      → những gì chỉnh tay được: dòng phụ đề (giây bản ra), nhạc, giọng, sfx, zoom, đồ hoạ
+//   POST   /api/edits/:id/manual      → JSON bản vá (edit/manual.mjs ManualSchema, kiểm chặt): dựng lại phần cần thiết → out-r<n>.mp4
+//   POST   /api/edits/:id/music       → multipart music (≤ 200 MB): nhạc cho chỉnh tay → {file: "music-up-<n>.<ext>", name}
 //   DELETE /api/edits/:id             → xoá hẳn thư mục edits/<id>
 //   GET    /edits/:id/(out.mp4|out-r<n>.mp4|preview.jpg|preview-final.jpg|edl.json)
 //   GET    /edit-styles/thumbs/<id>.webp  → ảnh minh hoạ dọc của thẻ kiểu (lưới chọn kiểu)
@@ -16,12 +19,13 @@ import path from 'node:path';
 import { MUSIC_LIST, MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
 import {
   ID_RE, EDITS, editDir, newEditId, createEdit, runEditJob, reviseEditJob, editView, listEdits, editStyles, editReady, readEditJob,
-  markStaleEdits, deleteEdit, STYLE_THUMBS,
+  markStaleEdits, deleteEdit, STYLE_THUMBS, manualState, manualEditJob, addMusicUpload, checkMusic, currentOut,
 } from './jobs.mjs';
 import { installStatus, startInstall } from './setup-run.mjs';
 
 export const MAX_UPLOAD = 2 * 1024 ** 3; // 2 GB
 const MAX_BODY = MAX_UPLOAD + 200 * 1024 ** 2; // + nhạc + trường chữ
+const MAX_MUSIC = 200 * 1024 ** 2; // nhạc tải lên cho chỉnh tay
 const DISK_FACTOR = 5; // cần trống ≥ 5× cỡ upload (nguồn + proxy + nền + bản ra + dự phòng)
 const SMALL = 64 * 1024; // bộ đệm tối đa trước dấu phân cách đầu / sau dấu kết thúc / trường chữ
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi', '.3gp']);
@@ -140,6 +144,7 @@ function freeBytes(dir) {
 }
 
 let uploading = false; // một lúc chỉ nhận 1 upload
+const musicUploading = new Set(); // id đang nhận nhạc cho chỉnh tay
 
 /** Trả true nếu đã xử lý route. */
 export async function handleEditRoute(req, res, p, { send, readBody, serveFile, allowedHosts }) {
@@ -246,6 +251,67 @@ export async function handleEditRoute(req, res, p, { send, readBody, serveFile, 
       reviseEditJob(m[1], body.instruction).catch((e) => console.error('[edit revise]', m[1], e.message));
       send(res, 202, editView(m[1]));
     } catch (e) { send(res, Number.isInteger(e.code) ? e.code : 422, { error: e.message }); }
+    return true;
+  }
+  m = /^\/api\/edits\/([\w-]+)\/manual$/.exec(p);
+  if (m && req.method === 'GET') {
+    const v = ID_RE.test(m[1]) && readEditJob(m[1]) && manualState(m[1]);
+    send(res, v ? 200 : 404, v || { error: 'không thấy edit (hoặc chưa dựng xong lần đầu)' });
+    return true;
+  }
+  if (m && req.method === 'POST') {
+    if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) { sendAndClose(res, req, send, 415, { error: 'cần Content-Type: application/json' }); return true; }
+    let body;
+    try { body = await readBody(req, 256 * 1024); } catch (e) {
+      const big = /quá lớn/.test(e.message);
+      sendAndClose(res, req, send, big ? 413 : 400, { error: big ? 'bản vá quá lớn (tối đa 256 KB)' : 'JSON không hợp lệ' });
+      return true;
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) { send(res, 400, { error: 'bản vá phải là object JSON' }); return true; }
+    try {
+      if (!ID_RE.test(m[1]) || !readEditJob(m[1])) throw httpErr(404, 'không thấy edit');
+      manualEditJob(m[1], body).catch((e) => console.error('[edit manual]', m[1], e.message));
+      send(res, 202, editView(m[1]));
+    } catch (e) { send(res, Number.isInteger(e.code) ? e.code : 422, { error: e.message }); }
+    return true;
+  }
+  m = /^\/api\/edits\/([\w-]+)\/music$/.exec(p);
+  if (m && req.method === 'POST') {
+    const id = m[1];
+    const job = ID_RE.test(id) && readEditJob(id);
+    if (!job) { sendAndClose(res, req, send, 404, { error: 'không thấy edit' }); return true; }
+    if (!currentOut(id)) { sendAndClose(res, req, send, 409, { error: 'edit này chưa dựng xong lần đầu' }); return true; }
+    if (!/^multipart\/form-data/i.test(String(req.headers['content-type'] || ''))) { sendAndClose(res, req, send, 415, { error: 'cần multipart/form-data (trường music)' }); return true; }
+    const len = Number(req.headers['content-length']);
+    if (!Number.isFinite(len) || len <= 0) { sendAndClose(res, req, send, 411, { error: 'cần Content-Length' }); return true; }
+    if (len > MAX_MUSIC) { sendAndClose(res, req, send, 413, { error: 'file nhạc quá lớn (tối đa 200 MB)' }); return true; }
+    if (musicUploading.has(id)) { sendAndClose(res, req, send, 429, { error: 'đang nhận 1 file nhạc khác cho bản này' }); return true; }
+    musicUploading.add(id);
+    const dir = editDir(id);
+    let n = 1; while (n < 9999 && fs.readdirSync(dir).some((f) => f.startsWith(`music-up-${n}.`))) n++;
+    let saved = null;
+    try {
+      const { files } = await parseMultipart(req, {
+        maxBytes: MAX_MUSIC, tooBig: 'file nhạc quá lớn (tối đa 200 MB)',
+        fileTarget: (field, filename) => {
+          if (field !== 'music') return null;
+          const ext = path.extname(filename).toLowerCase();
+          if (!AUDIO_EXT.has(ext)) throw httpErr(415, `định dạng nhạc ${ext || '?'} chưa hỗ trợ`);
+          saved = path.join(dir, `music-up-${n}${ext}`);
+          return saved;
+        },
+      });
+      if (!files.music?.size) throw httpErr(400, 'thiếu file nhạc (trường music)');
+      try { await checkMusic(files.music.path); } catch (e) { throw httpErr(422, e.message); }
+      const name = path.basename(files.music.path);
+      addMusicUpload(id, name, files.music.filename);
+      send(res, 201, { file: name, name: files.music.filename });
+    } catch (e) {
+      if (saved) setTimeout(() => { try { fs.rmSync(saved, { force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* bỏ qua */ } }, 50); // luồng ghi vừa huỷ còn giữ file (Windows)
+      const code = Number.isInteger(e.code) ? e.code : 422;
+      if (res.headersSent) return true;
+      if (req.complete) send(res, code, { error: e.message }); else sendAndClose(res, req, send, code, { error: e.message });
+    } finally { musicUploading.delete(id); }
     return true;
   }
   if (p.startsWith('/api/')) return false;

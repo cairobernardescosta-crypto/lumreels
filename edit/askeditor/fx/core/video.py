@@ -296,6 +296,20 @@ def mono(samples: np.ndarray, rate: int, to_rate: int = 16000) -> np.ndarray:
     return np.interp(pos, np.arange(len(x)), x).astype(np.float32)
 
 
+def _video_codec(preset: str, crf: int) -> list[str]:
+    """[LumReels] The encoder arguments: FX_VCODEC_ARGS (a JSON list from the Node side, e.g. h264_nvenc
+    when the machine has one) replaces libx264, so the base render can use the GPU's encoder."""
+    raw = os.environ.get("FX_VCODEC_ARGS", "").strip()
+    if raw:
+        try:
+            args = json.loads(raw)
+            if isinstance(args, list) and args and all(isinstance(a, str) for a in args):
+                return args
+        except ValueError:
+            pass
+    return ["-c:v", "libx264", "-preset", preset, "-crf", str(crf)]
+
+
 class FrameWriter:
     """Writes RGB frames to an MP4 (H.264, the clip's frame rate) with the given sound (AAC).
 
@@ -335,7 +349,7 @@ class FrameWriter:
             cmd += ["-map", "1:a:0", "-c:a", "aac", "-b:a", f"{int(audio_kbps)}k"]
         cmd += ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
                 *(["-threads", THREADS] if THREADS.isdigit() else []),
-                "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p",
+                *_video_codec(preset, crf), "-pix_fmt", "yuv420p",
                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
                 "-movflags", "+faststart", "-map_metadata", "-1", "-fflags", "+bitexact",
                 "-flags:v", "+bitexact", "-flags:a", "+bitexact", str(self._partial)]

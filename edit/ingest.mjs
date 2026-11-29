@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { run } from '../engine/lib.mjs';
+import { videoArgs, withEncoder } from './encoder.mjs';
 
 const num = (v) => (v === undefined || v === null || v === 'N/A' ? NaN : Number(v));
 const ratio = (s) => { const [a, b] = String(s || '0/1').split('/').map(Number); return b ? a / b : NaN; };
@@ -54,7 +55,14 @@ async function hasZscale() {
  * Proxy CFR 30 fps. Cạnh ngắn tối đa 1080 (dọc: rộng ≤ 1080; ngang: cao ≤ 1080). HDR → tonemap về SDR BT.709
  * (cần ffmpeg có zscale). Nguồn không có tiếng → chèn tiếng lặng để mọi bước sau có luồng âm.
  */
-export async function makeProxy(file, info, out, { log = console.log } = {}) {
+export async function makeProxy(file, info, out, { log = console.log, encoder = null } = {}) {
+  // encoder: 'gpu' | 'cpu' (dựng lại proxy cho lần sửa: dùng đúng loại lần đầu để file ra giống hệt → cache chữ dùng lại)
+  if (encoder) return { file: await proxyWith(encoder, file, info, out, log), encoder };
+  const { result, kind } = await withEncoder((k) => proxyWith(k, file, info, out, log), { log, what: 'proxy' });
+  return { file: result, encoder: kind };
+}
+
+async function proxyWith(kind, file, info, out, log) {
   const portrait = info.height >= info.width;
   const scale = portrait ? "scale='min(1080,iw)':-2:flags=lanczos" : "scale=-2:'min(1080,ih)':flags=lanczos";
   const vf = [];
@@ -64,11 +72,13 @@ export async function makeProxy(file, info, out, { log = console.log } = {}) {
   }
   vf.push(scale, 'setsar=1', 'fps=30', 'format=yuv420p');
   // -ss/-itsoffset không dùng: ffmpeg tự trừ start_time khi ghi (avoid_negative_ts), xoay được áp tự động (autorotate).
+  // GPU: chỉ mã hoá bằng NVENC. Giải mã vẫn CPU: đo 60 s nguồn 4K H.264, NVDEC + chép khung về RAM 9,3 s, CPU 3,9 s;
+  // scale_cuda còn chậm hơn (13,1 s cả proxy). CPU giải mã + NVENC 5,9 s, CPU + libx264 veryfast 8,5 s.
   const args = ['-hide_banner', '-y', '-i', file];
   if (!info.hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
   args.push('-map', '0:v:0', '-map', info.hasAudio ? '0:a:0' : '1:a:0',
     '-vf', vf.join(','), '-fps_mode', 'cfr',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-g', '30', '-keyint_min', '30', '-sc_threshold', '0',
+    ...videoArgs(kind, { quality: 16, speed: 'fast', gop: 30 }), '-pix_fmt', 'yuv420p',
     '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
     '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2',
     '-t', String(info.duration), '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', out);
@@ -83,11 +93,14 @@ export async function ingest(file, proxyOut, { log = console.log } = {}) {
   const info = await probeSource(file);
   if (!Number.isFinite(info.duration) || info.duration <= 0) throw new Error('không đọc được độ dài video');
   log(`nguồn: ${info.width}×${info.height} ${info.codec} ${info.fps.toFixed(2)} fps${info.vfr ? ' (VFR)' : ''}${info.rotation ? ` xoay ${info.rotation}°` : ''}${info.hdr ? ' HDR' : ''} · ${info.duration.toFixed(2)} s${info.hasAudio ? '' : ' · KHÔNG có tiếng'}`);
-  const [sha, proxyFile] = await Promise.all([sha256File(file), makeProxy(file, info, proxyOut, { log })]);
+  const t = Date.now();
+  const [sha, px] = await Promise.all([sha256File(file), makeProxy(file, info, proxyOut, { log })]);
+  const proxyFile = px.file;
+  log(`proxy: ${px.encoder === 'gpu' ? 'h264_nvenc' : 'libx264'} ${((Date.now() - t) / 1000).toFixed(1)} s`);
   const pr = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', proxyFile]);
   const ps = JSON.parse(pr.out).streams[0];
   return {
-    info,
+    info, encoder: px.encoder,
     source: {
       file, sha256: sha, size: fs.statSync(file).size, duration: +info.duration.toFixed(3), startTime: info.startTime,
       fps: +info.fps.toFixed(3), vfr: info.vfr, rotation: info.rotation, width: info.width, height: info.height,
