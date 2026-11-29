@@ -7,11 +7,13 @@
 <link rel="stylesheet" href="/fonts/fonts.css" />
 <link rel="stylesheet" href="/style.css" />
 <link rel="stylesheet" href="/edit-panel.css" />
+<link rel="stylesheet" href="/packs-panel.css" />
 </head>
 <body>
 <header class="top">
   <div class="brand"><span class="mark" aria-hidden="true"></span>LumReels</div>
   <p class="tag" data-i18n="top.tag">Chọn mẫu, dán nội dung, AI dựng cảnh, ra MP4 dọc 1080×1920.</p>
+  <button type="button" class="ghost packs-open" id="packsOpen" data-packs-open><span data-i18n="pack.mineBtn">Gói của tôi</span></button>
   <div class="lang-sw" role="group" aria-label="Ngôn ngữ giao diện" data-i18n-aria="lang.group">
     <button type="button" data-lang="vi" aria-pressed="true" aria-label="Tiếng Việt" data-i18n-aria="lang.vi">VI</button>
     <button type="button" data-lang="en" aria-pressed="false" aria-label="Tiếng Anh" data-i18n-aria="lang.en">EN</button>
@@ -39,12 +41,20 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="Tìm theo tên, thể loại…" data-i18n-placeholder="pick.searchPh" autocomplete="off" />
       </label>
+      <div class="pack-act">
+        <button type="button" class="ghost" id="packImport" data-pack-import aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-4-4m4 4 4-4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <span data-i18n="pack.importBtn">Nhập gói</span>
+        </button>
+      </div>
       <div class="chips" role="radiogroup" aria-label="Lọc theo nhóm" data-i18n-aria="pick.chipsAria">
         <button class="chip on" data-cat="" role="radio" aria-checked="true" data-i18n="cat.all">Tất cả</button>
         <button class="chip" data-cat="faceless" role="radio" aria-checked="false" data-i18n="cat.faceless">Faceless</button>
         <button class="chip" data-cat="ads" role="radio" aria-checked="false" data-i18n="cat.ads">Quảng cáo</button>
         <button class="chip" data-cat="multi-style" role="radio" aria-checked="false" data-i18n="cat.multi-style">Đa phong cách</button>
         <button class="chip" data-cat="viet-nam" role="radio" aria-checked="false" data-i18n="cat.viet-nam">Việt Nam hoá</button>
+        <button class="chip" data-src="local" role="radio" aria-checked="false" data-i18n="src.local">Của tôi</button>
+        <button class="chip" data-src="pack" role="radio" aria-checked="false" data-i18n="src.pack">Cộng đồng</button>
       </div>
       <label class="toggle"><input type="checkbox" id="readyOnly" /> <span data-i18n="pick.readyOnly">Chỉ mẫu dùng được</span></label>
       <label class="toggle switch"><input type="checkbox" id="multiPick" role="switch" aria-describedby="multiHint" /> <span data-i18n="pick.multi">Chọn nhiều mẫu</span></label>
@@ -220,5 +230,6 @@
 <script src="/voice-clone.js"></script>
 <script src="/app.js"></script>
 <script src="/edit-panel.js"></script>
+<script src="/packs-panel.js"></script>
 </body>
 </html>

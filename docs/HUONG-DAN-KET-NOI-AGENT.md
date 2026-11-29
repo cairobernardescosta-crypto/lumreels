@@ -132,6 +132,7 @@ Agent sẽ dùng các công cụ:
 | `preview_job` | Trả ảnh 16 khung để agent tự nhìn, kèm ảnh mẫu gốc để so |
 | `render_job` | Ra MP4, chép ra thư mục xuất |
 | `get_job` / `list_jobs` | Xem trạng thái, lỗi, chi phí |
+| `list_packs` / `inspect_pack` | Xem gói mẫu `.lumpack` đã cài (mã tham chiếu `tac-gia.ten-goi/slug` dùng cho `create_video`, `edit_video`) / kiểm 1 file gói trên máy. **Không có tool cài gói**: người dùng tự bấm *Nhập gói* trên app |
 
 Video dài hơn 60 giây: AI chia thành nhiều cảnh 6–10 giây nối nhau, render lâu theo tỉ lệ (video 8 giây mất 20–60 giây render, nên 1:30 mất khoảng 4–11 phút) và tốn token hơn.
 

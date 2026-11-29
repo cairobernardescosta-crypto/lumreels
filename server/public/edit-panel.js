@@ -49,19 +49,48 @@
   const styleName = (s) => (I.lang === 'en' && s.nameEn ? s.nameEn : s.name);
   const styleSummary = (s) => (I.lang === 'en' && s.summaryEn ? s.summaryEn : s.summary);
   const styleById = (id) => (state.opts?.styles || []).find((s) => s.id === id);
+  // Thẻ cách dựng dựng bằng DOM: tên/tóm tắt của cách dựng trong gói là chữ người lạ (L9) → chỉ textContent.
+  const SRC = ['builtin', 'local', 'pack'];
+  const srcOf = (s) => (SRC.includes(s?.source) ? s.source : 'builtin');
+  const HEX = /^#[0-9A-Fa-f]{6}$/;
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function styleCard(s) {
+    const on = s.id === state.style;
+    const b = el('button', 'sty');
+    b.type = 'button';
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1;
+    b.dataset.id = s.id;
+    b.setAttribute('aria-label', t('ed.styleAria', { name: styleName(s), summary: styleSummary(s) }) + ' · ' + t('src.' + srcOf(s)));
+    const pic = el('span', 'pic');
+    if (s.thumb) {
+      const img = el('img'); img.src = s.thumb; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.width = 360; img.height = 640;
+      pic.append(img);
+    } else {
+      const ph = el('span', 'ph', styleName(s));
+      ph.style.setProperty('--sty-acc', HEX.test(String(s.accent || '')) ? s.accent : '#FCE802');
+      pic.append(ph);
+    }
+    const src = el('span', 'src src-' + srcOf(s), t('src.' + srcOf(s)));
+    b.append(pic, el('span', 'n', styleName(s)), src);
+    return b;
+  }
   function renderStyles() {
     const list = state.opts?.styles || [];
-    $('#edStyles').innerHTML = list.map((s) => {
-      const on = s.id === state.style;
-      const pic = s.thumb
-        ? `<img src="${esc(s.thumb)}" alt="" loading="lazy" decoding="async" width="360" height="640">`
-        : `<span class="ph" style="--sty-acc:${esc(s.accent || '#FCE802')}">${esc(styleName(s))}</span>`;
-      return `<button type="button" class="sty" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-id="${esc(s.id)}" aria-label="${esc(t('ed.styleAria', { name: styleName(s), summary: styleSummary(s) }))}"><span class="pic">${pic}</span><span class="n">${esc(styleName(s))}</span></button>`;
-    }).join('');
+    $('#edStyles').replaceChildren(...list.map(styleCard));
     $('#edStyleCount').textContent = list.length > 6 ? t('ed.styleHint', { n: list.length }) : '';
     renderStyleDesc();
   }
   function renderStyleDesc() { const s = styleById(state.style); $('#edStyleDesc').textContent = s ? styleSummary(s) : ''; }
+
+  window.addEventListener('lumreels:packs', async () => {
+    if (!state.opts) return; // chưa mở tab Edit: lần mở đầu sẽ tải
+    try {
+      const o = await fetch('/api/edit-options').then((r) => r.json());
+      state.opts = { ...state.opts, styles: o.styles };
+      if (!styleById(state.style)) state.style = o.styles[0]?.id || null;
+      renderStyles(); refreshGo();
+    } catch { /* bỏ qua */ }
+  });
 
   // ---- nút "Cài ngay": server chạy edit/setup.mjs, trang hỏi tiến độ mỗi 1,5 giây -----------------------------
   const INSTALL_FAIL = new Set(['NEED_PYTHON', 'NEED_FFMPEG', 'NEED_NETWORK', 'NEED_NPM']);
@@ -219,10 +248,15 @@
   const viewStyleName = (v) => { const s = styleById(v.style); return s ? styleName(s) : v.styleName || v.style; };
   function renderList() {
     const list = state.list || [];
-    $('#edList').innerHTML = list.length ? list.map((v) => `<button type="button" class="ed-item${v.id === state.current ? ' sel' : ''}" data-id="${esc(v.id)}">
-      <span><span class="t">${esc(v.sourceName || v.id)}</span><br><span class="s">${esc(viewStyleName(v))} · ${esc(v.id)}</span></span>
-      <span class="st ${v.status === 'done' ? 'done' : v.status === 'error' ? 'error' : 'run'}">${esc(stLabel(v.status))}</span></button>`).join('')
-      : `<div class="hint">${esc(t('ed.listEmpty'))}</div>`;
+    // tên cách dựng có thể là chữ của gói (L9): dựng bằng DOM
+    $('#edList').replaceChildren(...(list.length ? list.map((v) => {
+      const b = el('button', 'ed-item' + (v.id === state.current ? ' sel' : ''));
+      b.type = 'button'; b.dataset.id = v.id;
+      const info = el('span');
+      info.append(el('span', 't', v.sourceName || v.id), el('br'), el('span', 's', `${viewStyleName(v)} · ${v.id}`));
+      b.append(info, el('span', 'st ' + (v.status === 'done' ? 'done' : v.status === 'error' ? 'error' : 'run'), stLabel(v.status)));
+      return b;
+    }) : [el('div', 'hint', t('ed.listEmpty'))]));
   }
   $('#edList').addEventListener('click', (e) => { const b = e.target.closest('.ed-item'); if (b) select(b.dataset.id); });
 

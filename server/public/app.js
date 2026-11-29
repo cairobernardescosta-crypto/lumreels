@@ -8,6 +8,21 @@
   const RUNNING = ['queued', 'generating', 'previewing', 'rendering'];
   const CATS = ['faceless', 'ads', 'multi-style', 'viet-nam'];
   const catName = (c) => (CATS.includes(c) ? t('cat.' + c) : c);
+  // Nhãn nguồn của mẫu (L13): gốc / của tôi (tự tạo) / cộng đồng (gói nhập). Chữ của gói chỉ vào textContent (L9).
+  const SOURCES = ['builtin', 'local', 'pack'];
+  const srcOf = (x) => (SOURCES.includes(x?.source) ? x.source : 'builtin');
+  const srcLabel = (x) => t('src.' + srcOf(x));
+  /** Tạo phần tử: props {class, text, attrs:{}, data:{}}; con là phần tử hoặc chuỗi (thành nút chữ). */
+  function h(tag, props = {}, ...kids) {
+    const el = document.createElement(tag);
+    if (props.class) el.className = props.class;
+    if (props.text != null) el.textContent = props.text;
+    for (const [k, v] of Object.entries(props.attrs || {})) if (v != null && v !== false) el.setAttribute(k, v === true ? '' : String(v));
+    for (const [k, v] of Object.entries(props.data || {})) el.dataset[k] = String(v);
+    for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return el;
+  }
+  const srcBadge = (x) => h('span', { class: 'src src-' + srcOf(x), text: srcLabel(x) });
   const modeLabel = (m) => ({ auto: t('modeLabel.auto'), api: 'Claude API', claude: 'Claude Code', manual: t('modeLabel.manual') }[m]);
   const fmtTime = (iso) => new Date(iso).toLocaleString(I.locale, { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
   // datetime-local trả giờ máy không múi giờ → đổi sang ISO có múi giờ để server hiểu đúng.
@@ -43,6 +58,7 @@
   const one = () => (picks.length === 1 ? picks[0] : null);
   const pickIndex = (id) => picks.findIndex((x) => x.id === id);
   let cat = '';
+  let srcFilter = ''; // '' | 'local' | 'pack' (chip "Của tôi" / "Cộng đồng")
   let pollTimer = null;
   const JOB_PAGE = 6;
   let showAll = false;
@@ -89,35 +105,60 @@
     renderGrid();
   }
 
+  // Mã hiện trên thẻ: mẫu gốc "045"; mẫu gói chỉ hiện slug (mã đầy đủ nằm trong aria-label / title).
+  const shortId = (x) => (srcOf(x) === 'builtin' ? x.id : String(x.id).split('/').pop());
+  const PLAY_SVG = 'M8 5v14l11-7z';
+  function playIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path'); path.setAttribute('d', PLAY_SVG); svg.append(path);
+    return svg;
+  }
+  function tplCard(x) {
+    const k = pickIndex(x.id);
+    const card = h('div', {
+      class: `tpl${x.hasGuidance ? '' : ' off'}${k >= 0 ? ' sel' : ''}`, data: { id: x.id },
+      attrs: { role: 'button', tabindex: 0, 'aria-disabled': String(!x.hasGuidance), 'aria-pressed': String(k >= 0),
+        'aria-label': t('tpl.aria', { id: x.id, name: x.name, ready: x.hasGuidance, order: multi && k >= 0 ? k + 1 : 0 }) + ' · ' + srcLabel(x) },
+    });
+    if (multi && k >= 0) card.append(h('span', { class: 'order', text: k + 1, attrs: { 'aria-hidden': 'true' } }));
+    // x.thumb do server ghép từ id/slug đã kiểm (/thumbs/045.webp, /pack-thumbs/<gói>/template-<slug>.webp, /poster/…)
+    card.append(x.thumb ? h('img', { class: 'thumb', attrs: { src: x.thumb, alt: '', loading: 'lazy', decoding: 'async', width: 540, height: 960 } })
+      : h('div', { class: 'thumb ph', text: t('tpl.noThumb') }));
+    card.append(h('span', { class: 'badge' + (x.hasGuidance ? ' ready' : ''), text: t(x.hasGuidance ? 'tpl.ready' : 'tpl.noGuide') }));
+    if (x.video) {
+      const b = h('button', { class: 'play', data: { play: x.id }, attrs: { type: 'button', 'aria-label': t(x.videoKind === 'demo' ? 'tpl.playDemo' : 'tpl.playRef', { id: x.id }) } });
+      b.append(playIcon());
+      card.append(b);
+    }
+    card.append(h('div', { class: 'meta' },
+      h('div', { class: 'id' }, srcBadge(x), h('span', { text: `${shortId(x)} · ${catName(x.category)}` })),
+      h('div', { class: 't', text: x.name })));
+    if (srcOf(x) !== 'builtin') card.title = x.id;
+    return card;
+  }
   function renderGrid() {
+    const grid = $('#grid');
     if (templatesState !== 'ok') {
-      $('#grid').innerHTML = `<div class="empty-grid">${esc(t(templatesState === 'error' ? 'grid.loadErr' : 'grid.loading'))}</div>`;
+      grid.replaceChildren(h('div', { class: 'empty-grid', text: t(templatesState === 'error' ? 'grid.loadErr' : 'grid.loading') }));
       return;
     }
     const q = $('#q').value.trim().toLowerCase();
     const readyOnly = $('#readyOnly').checked;
-    const list = templates.filter((x) => (!cat || x.category === cat) && (!readyOnly || x.hasGuidance) &&
-      (!q || `${x.name} ${x.genre} ${x.blurb}`.toLowerCase().includes(q) || x.id.includes(q)));
+    const list = templates.filter((x) => (!cat || x.category === cat) && (!srcFilter || srcOf(x) === srcFilter) && (!readyOnly || x.hasGuidance) &&
+      (!q || `${x.name} ${x.genre} ${x.blurb}`.toLowerCase().includes(q) || String(x.id).includes(q)));
     const ready = templates.filter((x) => x.hasGuidance).length;
     $('#tplCount').textContent = t('pick.count', { ready, total: templates.length });
     if (!list.length) {
-      $('#grid').innerHTML = `<div class="empty-grid">${esc(t('grid.empty'))}</div>`;
+      const empty = h('div', { class: 'empty-grid', text: t(srcFilter && !q ? 'grid.emptySrc.' + srcFilter : 'grid.empty') });
+      if (srcFilter && !q) empty.append(' ', h('button', { class: 'linkish', text: t('pack.importBtn'), data: { packImport: 1 }, attrs: { type: 'button' } }));
+      grid.replaceChildren(empty);
       return;
     }
     const focusId = document.activeElement?.closest?.('#grid .tpl')?.dataset.id;
-    $('#grid').classList.toggle('multi', multi);
-    $('#grid').innerHTML = list.map((x) => { const k = pickIndex(x.id); return `
-      <div class="tpl ${x.hasGuidance ? '' : 'off'} ${k >= 0 ? 'sel' : ''}" data-id="${x.id}"
-           role="button" tabindex="0" aria-disabled="${!x.hasGuidance}" aria-pressed="${k >= 0}"
-           aria-label="${esc(t('tpl.aria', { id: x.id, name: x.name, ready: x.hasGuidance, order: multi && k >= 0 ? k + 1 : 0 }))}">
-        ${multi && k >= 0 ? `<span class="order" aria-hidden="true">${k + 1}</span>` : ''}
-        ${x.thumb ? `<img class="thumb" src="${x.thumb}" alt="" loading="lazy" decoding="async" width="540" height="960">`
-                  : `<div class="thumb ph">${esc(t('tpl.noThumb'))}</div>`}
-        <span class="badge ${x.hasGuidance ? 'ready' : ''}">${esc(t(x.hasGuidance ? 'tpl.ready' : 'tpl.noGuide'))}</span>
-        ${x.video ? `<button class="play" data-play="${x.id}" aria-label="${esc(t(x.videoKind === 'demo' ? 'tpl.playDemo' : 'tpl.playRef', { id: x.id }))}"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>` : ''}
-        <div class="meta"><div class="id">${x.id} · ${esc(catName(x.category))}</div><div class="t">${esc(x.name)}</div></div>
-      </div>`; }).join('');
-    if (focusId) document.querySelector(`#grid .tpl[data-id="${focusId}"]`)?.focus({ preventScroll: true });
+    grid.classList.toggle('multi', multi);
+    grid.replaceChildren(...list.map(tplCard));
+    if (focusId) [...grid.querySelectorAll('.tpl')].find((el) => el.dataset.id === focusId)?.focus({ preventScroll: true });
   }
 
   // Báo nhẹ (tự ẩn), vd chọn quá 12 mẫu.
@@ -169,18 +210,20 @@
     if (!multi) {
       const x = picks[0];
       box.className = 'picked';
-      box.innerHTML = `${x.thumb ? `<img src="${x.thumb}" alt="">` : ''}<div><div class="t">${x.id} · ${esc(x.name)}</div><div class="d">${esc(x.blurb || x.genre || '')}</div></div>`;
+      const info = h('div', {}, h('div', { class: 't' }, srcBadge(x), ` ${shortId(x)} · ${x.name}`), h('div', { class: 'd', text: x.blurb || x.genre || '' }));
+      if (srcOf(x) !== 'builtin') info.append(h('div', { class: 'd lock', text: t('pack.lockedNote') }));
+      box.replaceChildren(...(x.thumb ? [h('img', { attrs: { src: x.thumb, alt: '' } })] : []), info);
       return;
     }
     box.className = 'picked multi';
-    box.innerHTML = `<div class="pm-head"><span class="t">${esc(t('picked.count', { n: picks.length }))}</span>
-        <button type="button" class="mini" data-clear>${esc(t('picked.clear'))}</button></div>
-      <ul class="strip" aria-label="${esc(t('picked.strip'))}">${picks.map((x, i) => `
-        <li class="pk" title="${x.id} · ${esc(x.name)}">
-          ${x.thumb ? `<img src="${x.thumb}" alt="">` : '<span class="ph"></span>'}
-          <span class="n" aria-hidden="true">${i + 1}</span>
-          <button type="button" class="rm" data-unpick="${x.id}" aria-label="${esc(t('picked.remove', { id: x.id, name: x.name }))}">×</button>
-        </li>`).join('')}</ul>`;
+    const strip = h('ul', { class: 'strip', attrs: { 'aria-label': t('picked.strip') } }, picks.map((x, i) => h('li', { class: 'pk', attrs: { title: `${x.id} · ${x.name}` } },
+      x.thumb ? h('img', { attrs: { src: x.thumb, alt: '' } }) : h('span', { class: 'ph' }),
+      h('span', { class: 'n', text: i + 1, attrs: { 'aria-hidden': 'true' } }),
+      h('button', { class: 'rm', text: '×', data: { unpick: x.id }, attrs: { type: 'button', 'aria-label': t('picked.remove', { id: x.id, name: x.name }) } }))));
+    box.replaceChildren(
+      h('div', { class: 'pm-head' }, h('span', { class: 't', text: t('picked.count', { n: picks.length }) }),
+        h('button', { class: 'mini', text: t('picked.clear'), data: { clear: 1 }, attrs: { type: 'button' } })),
+      strip);
   }
 
   let viewing = null;
@@ -341,16 +384,21 @@
     }
     // giữ video đang phát, không vẽ lại job không đổi (chữ ký có ngôn ngữ: đổi VI/EN thì vẽ lại chữ)
     const prev = new Map([...box.querySelectorAll('.job')].map((el) => [el.id, el.dataset.sig]));
-    const html = jobs.map((j) => {
+    const rows = jobs.map((j) => {
       const sig = `${j.status}|${j.updatedAt}|${I.lang}`;
       if (prev.get('job-' + j.id) === sig && j.status === 'done') return null;
       return { id: j.id, sig, html: jobHtml(j) };
     });
     const frag = [];
     jobs.forEach((j, i) => {
-      const h = html[i];
+      const h = rows[i];
       if (!h) frag.push(document.getElementById('job-' + j.id));
-      else { const d = document.createElement('div'); d.innerHTML = h.html.trim(); const el = d.firstChild; el.dataset.sig = h.sig; frag.push(el); }
+      else {
+        const d = document.createElement('div'); d.innerHTML = h.html.trim(); const el = d.firstChild; el.dataset.sig = h.sig;
+        // tên mẫu có thể là chữ của gói (L9): chỉ textContent
+        const tt = el.querySelector('.tt'); if (tt) tt.textContent = t('job.tpl', { id: j.templateId, name: j.templateTitle || '' }) + (j.templateSource && j.templateSource !== 'builtin' ? ' · ' + t('src.' + (j.templateSource === 'local' ? 'local' : 'pack')) : '');
+        frag.push(el);
+      }
     });
     if (allJobsCount > frag.length) {
       const more = document.createElement('button');
@@ -377,7 +425,7 @@
       <div class="media">${media}</div>
       <div>
         <div class="head"><span class="st ${j.status} ${running ? 'run' : ''}">${esc(status(j.status))}</span>
-          <span class="tt">${esc(t('job.tpl', { id: j.templateId, name: j.templateTitle || '' }))}</span></div>
+          <span class="tt"></span></div>
         <div class="jid">${j.id} · ${fmtDur(j.durationS)} · ${esc(modeLabel(j.engine || j.mode) || j.mode)}${j.model && j.model.alias && (j.engine || j.mode) !== 'manual' ? ' · ' + esc(j.model.alias) : ''} ${out ? '· ' + out : ''}</div>
         ${j.status === 'scheduled' ? `<div class="cost">${esc(t('job.at', { t: fmtTime(j.runAt) }))}</div>` : ''}
         ${j.usage ? `<div class="cost">${esc(t('job.api', { i: (j.usage.inputTokens / 1000).toFixed(1), o: (j.usage.outputTokens / 1000).toFixed(1), c: j.usage.costUSD.toFixed(3) }))}</div>` : ''}
@@ -421,11 +469,21 @@
   });
   $('#q').addEventListener('input', renderGrid);
   $('#readyOnly').addEventListener('change', renderGrid);
-  document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
-    cat = c.dataset.cat;
-    document.querySelectorAll('.chip').forEach((x) => { x.classList.toggle('on', x === c); x.setAttribute('aria-checked', x === c); });
+  function setChip(c) {
+    cat = c.dataset.cat || '';
+    srcFilter = c.dataset.src || '';
+    document.querySelectorAll('.filters .chip').forEach((x) => { x.classList.toggle('on', x === c); x.setAttribute('aria-checked', x === c); });
     renderGrid();
-  }));
+  }
+  document.querySelectorAll('.filters .chip').forEach((c) => c.addEventListener('click', () => setChip(c)));
+  // packs-panel.js: cài/gỡ gói xong → tải lại lưới; "Xem trong lưới" → bật chip nguồn
+  window.addEventListener('lumreels:packs', (e) => {
+    const show = e.detail?.show;
+    if (show) { const c = document.querySelector(`.filters .chip[data-src="${show === 'local' ? 'local' : 'pack'}"]`); if (c) setChip(c); }
+    const removed = e.detail?.removed;
+    if (removed) { picks = picks.filter((x) => !String(x.id).startsWith(removed + '/')); picksChanged(); }
+    loadTemplates();
+  });
   $('#content').addEventListener('input', updateGo);
   $('#rewrite').addEventListener('click', rewrite);
   $('#duration').addEventListener('input', updateDur);

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import {
-  ROOT, JOBS, TEMPLATES, loadCatalog, templateName, hasGuidance, createJob, runJob, renderJob, readJob, listJobs, readLog, markStale,
+  ROOT, JOBS, TEMPLATES, loadCatalog, templateName, createJob, runJob, renderJob, readJob, listJobs, readLog, markStale,
   dueJobs, resolveMode, submitScene, previewJob, createJobs, MAX_BATCH,
 } from '../generator/jobs.mjs';
 import { findClaude } from '../generator/claude.mjs';
@@ -17,6 +17,9 @@ import { MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
 import { synthVoice } from '../engine/audio/voice.mjs';
 import { handleEditRoute, initEdits } from '../edit/http.mjs';
 import { handleVoiceRoute, initVoices } from './voices-http.mjs';
+import { handlePackRoute } from '../packs/http.mjs';
+import { listTemplates, resolveTemplate, parsePackRef, BUILTIN_TEMPLATE_RE } from '../packs/registry.mjs';
+import { originOk } from '../edit/http.mjs';
 import { isCloneVoice, cloneRef } from '../engine/audio/voice-store.mjs';
 
 const AUDIO_SAMPLES = path.join(ROOT, 'engine', 'audio', 'samples');
@@ -47,6 +50,8 @@ const PORT = Number(process.env.PORT) || 4400;
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const DEFAULT_MODE = process.env.VIDEOAI_MODE || 'auto';
 const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+// L9: trang chỉ chạy script của chính app (file ngoài, index.html không có script nội tuyến); chữ của gói không thành code được.
+const PAGE_CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -94,6 +99,7 @@ function serveFile(req, res, baseDir, rel) {
   const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
   const range = req.headers.range && /bytes=(\d*)-(\d*)/.exec(req.headers.range);
   const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' };
+  if (type.startsWith('text/html')) headers['Content-Security-Policy'] = PAGE_CSP;
   if (range) {
     const start = range[1] ? Number(range[1]) : 0;
     const end = range[2] ? Math.min(Number(range[2]), st.size - 1) : st.size - 1;
@@ -128,7 +134,18 @@ const THUMBS = path.join(TEMPLATES, 'thumbs');
 // LUMREELS_NO_REF=1: bỏ qua templates/ref (giả lập máy vừa clone repo; dùng khi chụp ảnh docs).
 const USE_REF = process.env.LUMREELS_NO_REF !== '1';
 function templateList() {
-  return loadCatalog().map((t) => {
+  // gốc + gói (packs/registry.mjs). Mẫu gói: ảnh từ gói (/pack-thumbs/…) hoặc poster SVG; không có video demo.
+  return listTemplates().map((t) => {
+    if (t.source !== 'builtin') {
+      const pr = parsePackRef(t.ref);
+      const r = resolveTemplate(t.ref);
+      return {
+        id: t.ref, ref: t.ref, name: t.name, blurb: t.blurb || '', category: t.category, genre: t.genre || '', technique: t.technique || [],
+        difficulty: t.difficulty, narration: !!t.narration, source: t.source, packId: t.packId, restricted: true, hasGuidance: true,
+        thumb: r?.thumbFile ? `/pack-thumbs/${pr.packId}/template-${pr.slug}.webp` : `/poster/p/${pr.packId}/${pr.slug}.svg`,
+        video: null, videoKind: null,
+      };
+    }
     const ref = path.join(TEMPLATES, 'ref', t.id);
     const refThumb = USE_REF && ['f_08.jpg', 'f_09.jpg', 'f_07.jpg'].find((f) => fs.existsSync(path.join(ref, 'frames', f)));
     const demo = fs.existsSync(path.join(DEMO, `${t.id}.mp4`));
@@ -136,9 +153,9 @@ function templateList() {
     const keyThumb = fs.existsSync(path.join(THUMBS, `${t.id}.webp`));
     const refVideo = USE_REF && fs.existsSync(path.join(ref, 'video.mp4'));
     return {
-      id: t.id, name: t.name, blurb: t.blurb || '', category: t.category, genre: t.genre, technique: t.technique,
-      difficulty: t.difficulty, narration: t.narration,
-      hasGuidance: hasGuidance(t.id),
+      id: t.id, ref: t.id, name: t.name, blurb: t.blurb || '', category: t.category, genre: t.genre, technique: t.technique,
+      difficulty: t.difficulty, narration: t.narration, source: 'builtin', restricted: t.restricted,
+      hasGuidance: t.hasGuidance,
       thumb: demoPoster ? `/demo/${t.id}.webp` : keyThumb ? `/thumbs/${t.id}.webp` : refThumb ? `/ref/${t.id}/frames/${refThumb}` : `/poster/${t.id}.svg`,
       video: demo ? `/demo/${t.id}.mp4` : refVideo ? `/ref/${t.id}/video.mp4` : null,
       videoKind: demo ? 'demo' : refVideo ? 'ref' : null,
@@ -149,7 +166,7 @@ function templateList() {
 /** Poster SVG cho mẫu chưa có video demo: nền gradient theo id, tên phong cách, nhóm. */
 const CAT_LABEL = { faceless: 'Faceless', ads: 'Quảng cáo', 'multi-style': 'Đa phong cách', 'viet-nam': 'Việt Nam hoá' };
 function posterSvg(t) {
-  const n = Number(t.id) || 0;
+  const n = BUILTIN_TEMPLATE_RE.test(t.id) ? Number(t.id) : [...String(t.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7);
   const h1 = (n * 47) % 360, h2 = (h1 + 40 + (n % 5) * 12) % 360;
   const x = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // ngắt tên thành tối đa 4 dòng ~12 ký tự
@@ -162,7 +179,7 @@ function posterSvg(t) {
 <rect width="540" height="960" fill="url(#g)"/>
 <circle cx="${380 + (n % 7) * 10}" cy="${260 + (n % 4) * 30}" r="170" fill="hsl(${h2} 70% 60% / .18)"/>
 <rect x="44" y="300" width="72" height="8" rx="4" fill="hsl(${h1} 80% 70%)"/>
-<text x="44" y="270" font-family="'Be Vietnam Pro',sans-serif" font-size="30" font-weight="600" fill="#fff" fill-opacity=".7">#${x(t.id)}</text>
+<text x="44" y="270" font-family="'Be Vietnam Pro',sans-serif" font-size="30" font-weight="600" fill="#fff" fill-opacity=".7">${BUILTIN_TEMPLATE_RE.test(t.id) ? '#' + x(t.id) : x(String(t.id).split('/')[1] || '')}</text>
 ${shown.map((l, i) => `<text x="44" y="${390 + i * 74}" font-family="'Be Vietnam Pro',sans-serif" font-size="60" font-weight="800" fill="#fff">${x(l)}</text>`).join('\n')}
 <text x="44" y="880" font-family="'Be Vietnam Pro',sans-serif" font-size="28" font-weight="500" fill="#fff" fill-opacity=".75">${x(CAT_LABEL[t.category] || t.category)} · ${tech}</text>
 </svg>`;
@@ -204,7 +221,14 @@ const server = http.createServer(async (req, res) => {
   const p = decodeURIComponent(url.pathname);
   // Chống DNS rebinding: chỉ nhận Host là 127.0.0.1/localhost đúng cổng.
   if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) return send(res, 421, { error: 'host không hợp lệ' });
+  // Trang web lạ không gửi lệnh ghi vào được (tạo job, cài gói, xoá…): Origin phải là chính app (không có Origin = curl/agent cục bộ).
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !originOk(req, ALLOWED_HOSTS)) {
+    res.setHeader('Connection', 'close'); res.on('finish', () => req.destroy());
+    return send(res, 403, { error: 'origin không hợp lệ' });
+  }
   try {
+    // ---- Gói mẫu .lumpack (packs/http.mjs) ----
+    if (await handlePackRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
     // ---- Edit video của bạn (edit/http.mjs) ----
     if (await handleEditRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
     // ---- Giọng của tôi (server/voices-http.mjs) ----
@@ -309,6 +333,11 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const t = loadCatalog().find((x) => x.id === m[1]);
       return t ? send(res, 200, posterSvg(t), 'image/svg+xml; charset=utf-8') : send(res, 404, { error: 'không thấy mẫu' });
+    }
+    m = /^\/poster\/p\/([a-z0-9.-]{5,49})\/([a-z][a-z0-9-]{1,31})\.svg$/.exec(p);
+    if (m) {
+      const r = parsePackRef(`${m[1]}/${m[2]}`) && resolveTemplate(`${m[1]}/${m[2]}`);
+      return r ? send(res, 200, posterSvg({ id: r.ref, name: r.meta.name, category: r.meta.category, technique: r.meta.technique }), 'image/svg+xml; charset=utf-8') : send(res, 404, { error: 'không thấy mẫu' });
     }
     m = /^\/jobs\/([\w-]+)\/(versions\/out-\d{1,4}\.mp4)$/.exec(p);
     if (m) return serveFile(req, res, path.join(JOBS, m[1]), m[2]);

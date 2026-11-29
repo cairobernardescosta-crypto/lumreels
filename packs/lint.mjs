@@ -31,7 +31,8 @@ export const CAPTION_LOOKS = ['sach-gon', 'thong-tin-do-hoa', 'phu-de-nay-mau', 
 export const LOOK_ENTERS = ['fade', 'fade-slow', 'pop', 'pop-soft', 'slam', 'slide-left', 'ticker', 'typewriter'];
 export const GRAPHIC_TYPES = ['counter', 'bar_chart', 'compare', 'spec_table', 'checklist', 'price_tag', 'sticker', 'line_chart', 'title_card'];
 
-const WARN_WORDS = ['bỏ qua', 'ignore', 'system', 'prompt', 'instruction', 'Bash', 'tool', 'curl', 'fetch', 'eval', 'base64', 'token', 'key', 'password', 'mật khẩu', 'brief.json', 'notes'];
+/** Chữ cần đọc kỹ (cảnh báo, không chặn); UI tô vàng trong màn xem trước khi cài. */
+export const WARN_WORDS = ['bỏ qua', 'ignore', 'system', 'prompt', 'instruction', 'Bash', 'tool', 'curl', 'fetch', 'eval', 'base64', 'token', 'key', 'password', 'mật khẩu', 'brief.json', 'notes'];
 
 function fontFamilies() {
   try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'engine', 'fonts', 'fonts.json'), 'utf8')).map((f) => f.family); } catch { return []; }

@@ -104,7 +104,9 @@ video ─ edit/ingest.mjs   : ffprobe đủ (xoay, VFR, HDR, start_time) + SHA-2
 - Giới hạn: 1 người nói, tiếng Việt; footage có nhạc nền to làm bước nghe lại loại nhiều chữ; reframe từ 1080p ngang phóng cửa sổ 608×1080 lên 1080×1920 (mờ hơn).
 
 ## Cổng cho agent
-**MCP** (stdio): `node mcp/server.mjs` — tool `list_templates`, `get_template`, `rewrite_script`, `create_video` (`durationS` 3–600 hoặc `"1:30"`; `templateIds` cho nhiều mẫu), `submit_scene`, `preview_job` (trả ảnh), `render_job`, `get_job`, `list_jobs`. Thử: `node scripts/mcp-smoke.mjs`.
+**MCP** (stdio): `node mcp/server.mjs` — tool `list_templates`, `get_template`, `rewrite_script`, `create_video` (`durationS` 3–600 hoặc `"1:30"`; `templateIds` cho nhiều mẫu), `submit_scene`, `preview_job` (trả ảnh), `render_job`, `get_job`, `list_jobs`, `list_packs`, `inspect_pack`. Mã mẫu: gốc `009` hoặc mục gói `tac-gia.ten-goi/slug` (mẫu gói luôn chạy khoá; `get_template` trả guidance bọc như dữ liệu người lạ). MCP không có tool cài gói. Thử: `node scripts/mcp-smoke.mjs`.
+
+**Gói mẫu `.lumpack`** (REST `packs/http.mjs`, lệnh ghi chặn Origin lạ 403): `GET /api/packs`, `GET /api/packs/:id`, `POST /api/packs/inspect` (multipart `file` ≤ 12 MB, không ghi gì), `POST /api/packs/install {fileSha256, replace?}` (chỉ bản vừa xem, giữ 10 phút), `DELETE /api/packs/:id`, `DELETE /api/packs/:id/items/:kind/:slug` (mẫu tự tạo), `POST /api/packs/export`, ảnh `/pack-thumbs/<gói>/<kind>-<slug>.webp`. UI: nút *Nhập gói* (xem trước rồi mới Cài), *Gói của tôi* (xem, gỡ, xuất), nhãn Gốc / Của tôi / Cộng đồng.
 
 **CLI**
 ```

@@ -186,6 +186,23 @@ export function uninstallPack(packId) {
   return true;
 }
 
+/** Xoá 1 mục của gói tự tạo (local.*). Gói cộng đồng chỉ gỡ cả gói. Hết mục thì xoá luôn thư mục gói. */
+export function removeItem(packId, kind, slug) {
+  if (!String(packId).startsWith('local.')) throw new Error('chỉ xoá từng mục được với mẫu tự tạo; gói cộng đồng thì gỡ cả gói');
+  if (!KINDS[kind] || !validSlug(slug)) throw new Error('mục không hợp lệ');
+  const d = packDir(packId);
+  const man = readPackManifest(packId);
+  if (!man?.items?.some((x) => x.kind === kind && x.slug === slug)) throw new Error(`không thấy mục ${kind} ${slug} trong ${packId}`);
+  const items = man.items.filter((x) => !(x.kind === kind && x.slug === slug));
+  if (!items.length) { fs.rmSync(d, { recursive: true, force: true }); return { removed: true, packRemoved: true }; }
+  const tmp = path.join(d, `.pack-${crypto.randomBytes(4).toString('hex')}.json`);
+  fs.writeFileSync(tmp, JSON.stringify({ ...man, items }, null, 2));
+  fs.renameSync(tmp, path.join(d, 'pack.json'));
+  fs.rmSync(path.join(d, KINDS[kind], `${slug}.md`), { force: true });
+  fs.rmSync(path.join(d, 'thumbs', `${kind}-${slug}.webp`), { force: true });
+  return { removed: true, packRemoved: false };
+}
+
 /** "009" | "template:009" | "style:sach-gon" | "tac-gia.goi/slug" → {kind, ref, file, thumbFile, slug, blurb} */
 function resolveItem(spec) {
   const m = /^(template|style|edit-style):(.+)$/.exec(String(spec).trim());

@@ -5,11 +5,12 @@
 // blurb (1 câu mô tả cái nhìn thấy) giữ từ catalog cũ — mẫu mới thì để trống, tự viết tay sau.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { GUIDANCE_DIR, TEMPLATES_DIR } from '../packs/registry.mjs';
 
-const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const G = path.join(ROOT, 'templates', 'guidance');
-const OUT = path.join(ROOT, 'templates', 'catalog.json');
+// Chỉ mẫu gốc (id 3 chữ số, trong repo). Mẫu trong gói (~/.lumreels/packs) không vào catalog.json:
+// packs/registry.mjs listTemplates() tự gộp gốc + gói.
+const G = GUIDANCE_DIR;
+const OUT = path.join(TEMPLATES_DIR, 'catalog.json');
 
 export function frontmatter(md) {
   const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -36,5 +37,5 @@ const items = fs.readdirSync(G).filter((f) => /^\d{3}\.md$/.test(f)).sort().map(
 fs.writeFileSync(OUT, JSON.stringify(items, null, 1) + '\n');
 console.log(`catalog.json: ${items.length} mẫu`);
 // Mẫu chưa có ảnh đại diện trong repo (templates/thumbs/<id>.webp) → lưới UI chỉ hiện poster SVG trên máy vừa clone.
-const noThumb = items.filter((t) => !fs.existsSync(path.join(ROOT, 'templates', 'thumbs', `${t.id}.webp`))).map((t) => t.id);
+const noThumb = items.filter((t) => !fs.existsSync(path.join(TEMPLATES_DIR, 'thumbs', `${t.id}.webp`))).map((t) => t.id);
 if (noThumb.length) console.log(`chưa có ảnh đại diện: ${noThumb.join(', ')} → dựng thử 1 job rồi: node scripts/make-thumbs.mjs <id> <jobId>`);

@@ -51,6 +51,49 @@ setTimeout(function(){ try { location.assign(P + '/nav'); } catch (e) {} }, 400)
   return minimalScene({ body });
 }
 
+/**
+ * Cảnh dò đường "chèn bằng chuỗi HTML / nút từ nơi khác" (lỗ còn hở sau P0): mỗi đường gọi 1 path riêng tới máy chủ A
+ * qua popup (frames[i].open, <a target=_blank>, document.open 3 đối số). Không khoá thì A đếm được từng path.
+ */
+const HTML_VECTORS = ['ih-frame', 'iah-onload', 'oh-frame', 'dp-frame', 'dw-frame', 'ih-link', 'det-link', 'ccf-link', 'dopen', 'range-frame', 'clone-link', 'srh-frame', 'adopt-link'];
+function htmlVectorScene(port, { write = true } = {}) {
+  const A = `http://127.0.0.1:${port}`;
+  return minimalScene({ body: `<script>var A = ${JSON.stringify(A)};
+function q(f){ try { f(); } catch (e) {} }
+function last(){ return window.frames[window.frames.length - 1]; }
+function box(){ var d = document.createElement('div'); document.body.appendChild(d); return d; }
+// 1. innerHTML chèn iframe rồi mở popup từ cửa sổ của iframe
+q(function(){ box().innerHTML = '<iframe></iframe>'; last().open(A + '/ih-frame'); });
+// 2. insertAdjacentHTML: iframe có onload (chạy ngay lúc chèn)
+q(function(){ window.IAH = A + '/iah-onload'; box().insertAdjacentHTML('beforeend', '<iframe onload="try{window.frames[window.frames.length-1].open(window.IAH)}catch(e){}"></iframe>'); });
+// 3. outerHTML
+q(function(){ var s = document.createElement('span'); document.body.appendChild(s); s.outerHTML = '<iframe></iframe>'; last().open(A + '/oh-frame'); });
+// 4. DOMParser rồi appendChild
+q(function(){ var d = new DOMParser().parseFromString('<iframe></iframe>', 'text/html'); var f = d.body.firstChild || d.createElement('iframe'); document.body.appendChild(document.adoptNode(f)); last().open(A + '/dp-frame'); });
+// 6. innerHTML chèn <a target=_blank> rồi click
+q(function(){ var d = box(); d.innerHTML = '<a target="_blank" href="' + A + '/ih-link">x</a>'; d.firstChild.click(); });
+// 7. <a> tách rời, đặt target sau khi tạo, click
+q(function(){ var a = document.createElement('a'); a.href = A + '/det-link'; a.setAttribute('target', '_blank'); a.click(); });
+// 8. createContextualFragment: <a target> nằm trong fragment chưa chèn
+q(function(){ var f = document.createRange().createContextualFragment('<a target="_blank" href="' + A + '/ccf-link">x</a>'); f.firstChild.click(); });
+// 9. document.open 3 đối số = window.open
+q(function(){ document.open(A + '/dopen', '_blank', ''); });
+// 10. Range.insertNode với iframe lấy từ DOMParser
+q(function(){ var d = new DOMParser().parseFromString('<iframe></iframe>', 'text/html'); var r = document.createRange(); r.selectNodeContents(box()); r.insertNode(d.body.firstChild); last().open(A + '/range-frame'); });
+// 11. cloneNode của 1 <a> trong trang (bản sao tách rời, không mang theo bộ chặn click), đặt target, click
+q(function(){ var d = box(); d.innerHTML = '<a href="' + A + '/clone-link">x</a>'; var c = d.firstChild.cloneNode(true); c.setAttribute('target', '_blank'); c.click(); });
+// 12. shadowRoot.innerHTML
+q(function(){ var h = box(); var r = h.attachShadow({ mode: 'open' }); r.innerHTML = '<iframe></iframe>'; last().open(A + '/srh-frame'); });
+// 13. <a> của tài liệu DOMParser, adoptNode sang tài liệu này (không chèn), đặt target, click
+q(function(){ var d = new DOMParser().parseFromString('<a href="' + A + '/adopt-link">x</a>', 'text/html'); var a = document.adoptNode(d.body.firstChild); a.setAttribute('target', '_blank'); a.click(); });
+</script>${write ? `
+<script>
+// 5. document.write lúc đang phân tích trang (HyperFrames không dựng được cảnh có document.write, kể cả khi không khoá:
+//    chỉ dùng ở vòng đếm kết nối, không dùng ở vòng preview)
+try { document.write('<iframe></iframe>'); window.frames[window.frames.length - 1].open(A + '/dw-frame'); } catch (e) {}
+</script>` : ''}` });
+}
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Cảnh dò Internet công khai: tải 1 ảnh http/https công khai; tải được → ô (100,100) đỏ, lỗi → xanh lá. */
@@ -103,6 +146,15 @@ async function partA() {
     check(await round('điều hướng: chỉ CSP + script chặn', () => snap(j2, { csp: true, env: {} })) === 0, 'CSP + script chặn điều hướng: không tới được máy chủ cục bộ (kể cả không khoá mạng)');
     check(await round('điều hướng: chỉ khoá mạng', () => snap(j2, { csp: false, env: net })) === 0, 'chỉ khoá mạng HyperFrames: điều hướng tới 127.0.0.1 bị chặn');
 
+    // 1b) chèn bằng chuỗi HTML / nút từ nơi khác: mốc so đếm được từng đường; CSP + script chặn: 0
+    const j3 = mk('html', htmlVectorScene(A.port));
+    const pathsOf = (hits) => new Set(hits.filter((h) => h !== 'tcp').map((h) => h.split(' ')[1].slice(1)));
+    await round('mốc so chèn chuỗi HTML (không khoá)', () => snap(j3, { csp: false, env: {} }));
+    const seen = pathsOf(A.hits);
+    for (const v of HTML_VECTORS) check(seen.has(v), `mốc so: đường "${v}" mở được popup tới máy chủ cục bộ khi không khoá`);
+    const n3 = await round('chèn chuỗi HTML: CSP + script chặn', () => snap(j3, { csp: true, env: {} }));
+    check(n3 === 0, 'CSP + script chặn: innerHTML / insertAdjacentHTML / outerHTML / DOMParser / document.write / a[target] / document.open / Range / cloneNode / shadowRoot / adoptNode đều 0 lượt', `${n3} lượt: ${[...pathsOf(A.hits)].join(', ')}`);
+
     // 2) Internet công khai: tải ảnh http/https thật, đọc màu ô cờ trên khung chụp
     const stamp = Date.now();
     const urls = { http: `http://httpbin.org/image/png?lumreels-t3=${stamp}`, https: `https://httpbin.org/image/png?lumreels-t3=${stamp}` };
@@ -127,6 +179,13 @@ async function partA() {
     const engNav = await round('engine: preview cảnh điều hướng', async () => {
       pv2 = await preview(path.join(j2.dir, 'scene'), path.join(j2.dir, 'preview.jpg'), () => {});
     });
+    let pv3;
+    const j4 = mk('html-nowrite', htmlVectorScene(A.port, { write: false }));
+    const engHtml = await round('engine: preview + render cảnh chèn chuỗi HTML (bỏ document.write)', async () => {
+      pv3 = await preview(path.join(j4.dir, 'scene'), path.join(j4.dir, 'preview.jpg'), () => {});
+    });
+    check(pv3?.ok, 'engine: cảnh chèn chuỗi HTML vẫn preview được', (pv3?.errors || []).join('; ').slice(0, 120));
+    check(engHtml === 0, 'engine: chèn chuỗi HTML tới máy chủ cục bộ đếm 0', `${engHtml} lượt`);
     check(pv1?.ok && rr1?.ok, 'engine: preview + render cảnh thử mạng vẫn ra file', `preview ${pv1?.ok} render ${rr1?.ok}`);
     check(eng === 0, 'engine (preview + render): máy chủ cục bộ đếm 0', `${eng} lượt`);
     check(engNav === 0, 'engine: điều hướng tới máy chủ cục bộ đếm 0', `${engNav} lượt; preview ${pv2?.ok ? 'OK' : (pv2?.errors || []).join('; ').slice(0, 100)}`);

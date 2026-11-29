@@ -135,6 +135,8 @@ details.log { margin-top: 8px; }
 details.log summary { cursor: pointer; color: var(--ink-3); font-size: 14px; min-height: 32px; }
 details.log pre { font: 400 12px/1.5 var(--mono); color: var(--ink-2); background: var(--bg); border-radius: 8px; padding: 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; margin: 6px 0 0; }
 .errmsg { color: var(--bad); font-size: 14px; margin-top: 6px; }
+/* lỗi API (JSON liền), log, mã job, tên mẫu gói dài: ngắt dòng ở bất kỳ đâu, không đẩy rộng trang 375px */
+.job .errmsg, .job .jid, .job .tt, .job .cmd, .job .content, details.log pre { overflow-wrap: anywhere; }
 .more { min-height: 44px; border-radius: 10px; border: 1px dashed var(--line); background: transparent; color: var(--ink-2); cursor: pointer; }
 .more:hover { color: var(--ink); border-color: var(--ink-3); }
 .no-jobs { color: var(--ink-3); background: var(--panel); border: 1px dashed var(--line); border-radius: var(--r); padding: 24px; text-align: center; }

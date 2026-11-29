@@ -6,6 +6,7 @@ import path from 'node:path';
 import { EDITS, editDir, newEditId, editVideo, reviseEdit, STEPS } from './pipeline.mjs';
 import { listStyles, loadStyle, parseNames, STYLES_DIR } from './planner.mjs';
 import { setupStatus } from './env.mjs';
+import { resolveEditStyle } from '../packs/registry.mjs';
 import { probeSource } from './ingest.mjs';
 
 export { STEPS, EDITS, newEditId, editDir };
@@ -57,10 +58,12 @@ export function editStyles() {
   return listStyles().map((id) => {
     const s = loadStyle(id);
     const builtin = (s.source || 'builtin') === 'builtin';
-    // ảnh của cách dựng trong gói: server phục vụ ở P2 (/pack-thumbs/…); tạm không có
-    const thumb = builtin && fs.existsSync(path.join(STYLE_THUMBS, `${id}.webp`)) ? `/edit-styles/thumbs/${id}.webp` : null;
+    // ảnh của cách dựng trong gói: packs/http.mjs phục vụ ở /pack-thumbs/<packId>/edit-style-<slug>.webp
+    const r = builtin ? null : resolveEditStyle(id);
+    const thumb = builtin ? (fs.existsSync(path.join(STYLE_THUMBS, `${id}.webp`)) ? `/edit-styles/thumbs/${id}.webp` : null)
+      : r?.thumbFile ? `/pack-thumbs/${r.packId}/edit-style-${r.slug}.webp` : null;
     return {
-      id, source: s.source || 'builtin', order: s.order ?? 99, name: s.name, nameEn: s.nameEn || s.name,
+      id, source: s.source || 'builtin', ...(r ? { packId: r.packId, restricted: true } : {}), order: builtin ? (s.order ?? 99) : 200 + (Number(s.order) || 0), name: s.name, nameEn: s.nameEn || s.name,
       summary: s.summary || s.guide.split('\n').find((l) => l.trim() && !l.startsWith('#')) || '', summaryEn: s.summaryEn || '',
       thumb, accent: s.graphics?.accent || s.look?.hi || null, target: s.target ?? null,
     };
