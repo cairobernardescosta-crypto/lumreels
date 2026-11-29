@@ -56,9 +56,11 @@ export const STYLE_THUMBS = path.join(STYLES_DIR, 'thumbs');
 export function editStyles() {
   return listStyles().map((id) => {
     const s = loadStyle(id);
-    const thumb = fs.existsSync(path.join(STYLE_THUMBS, `${id}.webp`)) ? `/edit-styles/thumbs/${id}.webp` : null;
+    const builtin = (s.source || 'builtin') === 'builtin';
+    // ảnh của cách dựng trong gói: server phục vụ ở P2 (/pack-thumbs/…); tạm không có
+    const thumb = builtin && fs.existsSync(path.join(STYLE_THUMBS, `${id}.webp`)) ? `/edit-styles/thumbs/${id}.webp` : null;
     return {
-      id, order: s.order ?? 99, name: s.name, nameEn: s.nameEn || s.name,
+      id, source: s.source || 'builtin', order: s.order ?? 99, name: s.name, nameEn: s.nameEn || s.name,
       summary: s.summary || s.guide.split('\n').find((l) => l.trim() && !l.startsWith('#')) || '', summaryEn: s.summaryEn || '',
       thumb, accent: s.graphics?.accent || s.look?.hi || null, target: s.target ?? null,
     };

@@ -10,6 +10,7 @@
 //   node cli.mjs templates [--json]
 //   node cli.mjs edit <video> --style <id> [--music file] [--content "dặn thêm"] [--names "Lumfin, …"] [--target 45] [--draft] [--llm off] [--json]
 //   node cli.mjs edit-revise <editId> "<lời sửa>" [--file f]   ·   edit-show <editId>   ·   edit-run <editId>   ·   edit-rm <editId>
+//   node cli.mjs pack inspect|install|list|rm|export …   (gói mẫu .lumpack, xem: node cli.mjs pack)
 //   node cli.mjs voices [--json]   ·   voice-add <file> --name "Tên" --consent [--text "lời đoạn mẫu"]   ·   voice-rename <id> "Tên"   ·   voice-rm <id>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,7 +51,15 @@ function usage() {
   audio-options [--json]   style nhạc + giọng đọc có trên máy
   list [--json]        danh sách job
   show <jobId>         trạng thái + log + đường dẫn
-  templates [--json]   mẫu nào đã có guidance
+  templates [--json]   mẫu nào đã có guidance (gốc + gói đã cài; cột nguồn)
+  pack inspect <file.lumpack> [--json]             kiểm gói, in báo cáo, không cài
+  pack install <file.lumpack> [--yes] [--replace]  cài (không --yes thì in báo cáo rồi hỏi)
+  pack list [--json]  ·  pack rm <packId>
+  pack export --id <tac-gia.ten-goi> --name "…" --author "…" [--license CC-BY-4.0] [--version 1.0.0]
+              [--provenance original|own-video|style-study] [--description "…"]
+              --items <ref,ref…> | --all-templates | --all-styles | --mine   -o <file.lumpack>
+                       ref: 009 · sach-gon · tac-gia.ten-goi/slug (ghi rõ template:… / style:… nếu trùng)
+                       Gói lạ chạy ở chế độ khoá: AI chỉ đọc/ghi trong thư mục job. Mẫu gói dùng: make --template tac-gia.ten-goi/slug
   edit <video> --style <id> [--music file] [--content "dặn thêm"] [--names "tên riêng, …"] [--target 45] [--draft] [--llm off] [--json]
                        dựng lại video tự quay theo thẻ kiểu edit (edit-styles/<id>.md) → edits/<id>/out.mp4
                        cắt ngập ngừng/nói lại (LLM), phụ đề tiếng Việt, zoom, reframe 9:16, nhạc tự hạ, sfx, −14 LUFS.
@@ -67,6 +76,74 @@ function usage() {
                                   --consent: xác nhận đây là giọng của bạn, hoặc bạn được người đó cho phép dùng.
                                   Lưu ở ~/.lumreels/voices/<id>/ (đổi bằng LUMREELS_VOICES_DIR). Dùng: make … --voice <id>
   voice-rename <id> "Tên"  ·  voice-rm <id>`);
+}
+
+async function packCmd() {
+  const P = await import('./packs/pack.mjs');
+  const R = await import('./packs/registry.mjs');
+  const sub = pos[0];
+  const printReport = (pk) => {
+    const m = pk.manifest;
+    if (m) {
+      console.log(`Gói: ${m.id} ${m.version} — ${m.name}`);
+      console.log(`Tác giả: ${m.author?.name || '?'}${m.author?.contact ? ' (' + m.author.contact + ')' : ''} · giấy phép ${m.license} · nguồn ${m.provenance} · cần LumReels ≥ ${m.engine?.min}`);
+      const k = (kind) => pk.items.filter((x) => x.kind === kind).length;
+      console.log(`Mục: ${k('template')} mẫu dựng, ${k('edit-style')} cách dựng · sha256 file ${pk.fileSha256}`);
+    }
+    for (const e of pk.report.errors.slice(0, 30)) console.log('LỖI: ' + e);
+    if (pk.report.errors.length > 30) console.log(`… và ${pk.report.errors.length - 30} lỗi nữa`);
+    for (const w of pk.report.warnings.slice(0, 30)) console.log('Cảnh báo: ' + w);
+    console.log(pk.report.errors.length ? `TỪ CHỐI (${pk.report.errors.length} lỗi)` : 'QUA KIỂM — mẫu cộng đồng chạy ở chế độ khoá: AI chỉ đọc/ghi trong thư mục của video này');
+  };
+  if (sub === 'inspect' || sub === 'install') {
+    if (!pos[1]) { usage(); process.exit(2); }
+    const pk = P.readPack(pos[1], { source: 'file' });
+    if (opt.json && sub === 'inspect') out({ manifest: pk.manifest, fileSha256: pk.fileSha256, report: pk.report, items: pk.items.map((x) => ({ kind: x.kind, slug: x.slug, warnings: x.warnings })) });
+    else if (!opt.json) printReport(pk);
+    if (sub === 'inspect') process.exit(pk.report.errors.length ? 1 : 0);
+    if (pk.report.errors.length) { if (opt.json) out({ ok: false, errors: pk.report.errors }); process.exit(1); }
+    if (!opt.yes) {
+      if (!process.stdin.isTTY) { console.error('Thêm --yes để cài (không có bàn phím để hỏi)'); process.exit(2); }
+      const rl = (await import('node:readline/promises')).createInterface({ input: process.stdin, output: process.stdout });
+      const a = (await rl.question('Cài gói này? (c/k) ')).trim().toLowerCase(); rl.close();
+      if (!['c', 'co', 'có', 'y', 'yes'].includes(a)) { console.log('Huỷ.'); process.exit(0); }
+    }
+    const m = P.installPack(pk, { source: 'file', replace: !!opt.replace });
+    if (opt.json) out(m); else console.log(`Đã cài ${m.id} ${m.version} vào ${R.packDir(m.id)}`);
+    process.exit(0);
+  }
+  if (sub === 'list') {
+    const list = R.listPacks();
+    if (opt.json) return out(list.map(({ id, version, name, author, license, items, source, verified, installedAt }) => ({ id, version, name, author, license, items: items.length, source, verified, installedAt })));
+    if (!list.length) console.log(`(chưa cài gói nào) — ${R.packsDir()}`);
+    for (const m of list) console.log(`${m.id.padEnd(30)} ${m.version.padEnd(8)} ${String(m.items.length).padStart(3)} mục  ${m.license.padEnd(12)} ${m.name}`);
+    return;
+  }
+  if (sub === 'rm') {
+    if (!pos[1]) { usage(); process.exit(2); }
+    P.uninstallPack(pos[1]);
+    console.log('đã gỡ gói ' + pos[1]);
+    return;
+  }
+  if (sub === 'export') {
+    const str = (k) => (typeof opt[k] === 'string' ? opt[k] : undefined);
+    let items = [];
+    if (str('items')) items.push(...str('items').split(',').map((x) => x.trim()).filter(Boolean));
+    if (opt['all-templates']) items.push(...loadCatalog().filter((t) => hasGuidance(t.id)).map((t) => 'template:' + t.id));
+    if (opt['all-styles']) items.push(...R.BUILTIN_STYLES.map((x) => 'style:' + x));
+    if (opt.mine) items.push(...P.mineRefs());
+    items = [...new Set(items)];
+    const file = str('o') || str('out');
+    if (!str('id') || !str('name') || !str('author') || !file || !items.length) { usage(); process.exit(2); }
+    const r = P.exportPack({ id: str('id'), version: str('version') || '1.0.0', name: str('name'), nameEn: str('name-en'), description: str('description'),
+      author: { name: str('author'), ...(str('contact') ? { contact: str('contact') } : {}) }, license: str('license') || 'CC-BY-4.0', provenance: str('provenance') || 'original', items });
+    fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+    fs.writeFileSync(file, r.buffer);
+    if (opt.json) out({ file: path.resolve(file), bytes: r.buffer.length, fileSha256: r.fileSha256, items: r.manifest.items.length, warnings: r.report.warnings.length });
+    else console.log(`Đã xuất ${r.manifest.items.length} mục → ${path.resolve(file)} (${(r.buffer.length / 1024 / 1024).toFixed(2)} MB, sha256 ${r.fileSha256}, ${r.report.warnings.length} cảnh báo chữ)`);
+    return;
+  }
+  usage(); process.exit(2);
 }
 
 const readContent = (c) => (fs.existsSync(c) && fs.statSync(c).isFile() ? fs.readFileSync(c, 'utf8') : c);
@@ -233,15 +310,19 @@ ${res.warnings.length} cảnh báo âm thanh (xem trên)` : ''}`);
     const j = readJob(pos[0] || '');
     if (!j) { console.error('Không thấy job'); process.exit(1); }
     out({ ...j, paths: jobPaths(j.id), log: readLog(j.id, 40) });
+  } else if (cmd === 'pack') {
+    await packCmd();
   } else if (cmd === 'edit-styles') {
     const { editStyles } = await import('./edit/jobs.mjs');
     const list = editStyles();
     if (opt.json) out(list);
-    else for (const s of list) console.log(`${String(s.order).padStart(2)} ${s.id.padEnd(20)} ${s.thumb ? '▣' : '·'} ${s.target ? `${s.target} s` : '   -'}  ${s.name} · ${s.summary}`);
+    else for (const s of list) console.log(`${String(s.order).padStart(2)} ${s.id.padEnd(20)} ${(s.source === 'builtin' ? 'gốc' : s.source === 'local' ? 'tự tạo' : 'cộng đồng').padEnd(9)} ${s.thumb ? '▣' : '·'} ${s.target ? `${s.target} s` : '   -'}  ${s.name} · ${s.summary}`);
   } else if (cmd === 'templates') {
-    const list = loadCatalog().map((t) => ({ id: t.id, name: t.name, category: t.category, genre: t.genre, technique: t.technique, difficulty: t.difficulty, guidance: hasGuidance(t.id) }));
+    const { listTemplates } = await import('./packs/registry.mjs');
+    const list = listTemplates().map((t) => ({ id: t.ref, name: t.name, category: t.category, genre: t.genre, technique: t.technique, difficulty: t.difficulty, guidance: t.hasGuidance, source: t.source, ...(t.packId ? { packId: t.packId } : {}), restricted: t.restricted }));
+    const label = { builtin: 'Gốc', local: 'Tự tạo', pack: 'Cộng đồng' };
     if (opt.json) out(list);
-    else for (const t of list) console.log(`${t.id} ${t.guidance ? '✓' : ' '} [${t.category}] ${t.name}`);
+    else for (const t of list) console.log(`${t.id} ${t.guidance ? '✓' : ' '} ${(label[t.source] || t.source).padEnd(9)} [${t.category}] ${t.name}`);
   } else usage();
 } catch (e) {
   console.error('Lỗi: ' + e.message);

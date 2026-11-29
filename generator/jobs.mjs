@@ -13,6 +13,7 @@ import { render } from '../engine/render.mjs';
 import { lintScene, syncLib } from '../engine/lib.mjs';
 import { normalizeAudioPrefs, styleFromGuidance } from '../engine/audio/prefs.mjs';
 import { isRestrictedSource } from '../engine/sandbox.mjs';
+import { resolveTemplate, readGuidance } from '../packs/registry.mjs';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const JOBS = path.join(ROOT, 'jobs');
@@ -29,12 +30,16 @@ export function loadCatalog() {
 }
 /** Ảnh lưới 4×4 của video tham chiếu (chỉ có trên máy đã chạy tools/fetch_refs.py; repo không kèm). */
 export function refSheetPath(id) { return path.join(TEMPLATES, 'ref', id, 'sheet.jpg'); }
-/** Tên phong cách hiện tại của mẫu (job cũ có thể còn lưu tên cũ trong templateTitle). */
+/** Tên phong cách hiện tại của mẫu (job cũ có thể còn lưu tên cũ trong templateTitle). id = mã tham chiếu (gốc hoặc gói). */
 export function templateName(id) {
-  try { return loadCatalog().find((t) => t.id === id)?.name || null; } catch { return null; }
+  try { return resolveTemplate(id)?.meta.name || null; } catch { return null; }
 }
-export function guidancePath(id) { return path.join(TEMPLATES, 'guidance', `${id}.md`); }
-export function hasGuidance(id) { return fs.existsSync(guidancePath(id)); }
+/** File guidance của mẫu (qua packs/registry.mjs: gốc hoặc gói đã cài); mẫu gốc chưa có file vẫn trả đường dẫn cũ. */
+export function guidancePath(id) {
+  const t = resolveTemplate(id);
+  return t?.file || path.join(TEMPLATES, 'guidance', `${id}.md`);
+}
+export function hasGuidance(id) { return !!resolveTemplate(id)?.file; }
 
 /** Thư mục job, chặn path traversal: id chỉ gồm chữ/số/_/-, kết quả phải nằm trong jobs/. */
 export function jobDir(id) {
@@ -115,10 +120,12 @@ export function fmtDuration(s) {
 
 /** Tạo job. input = {templateId, content, durationS=8, aspect='9:16', mode, runAt?, source?} */
 export function createJob(input) {
-  const templateId = String(input.templateId || '').padStart(3, '0');
-  const tpl = loadCatalog().find((t) => t.id === templateId);
-  if (!tpl) throw new Error(`Không có mẫu ${templateId}`);
-  if (!hasGuidance(templateId)) throw new Error(`Mẫu ${templateId} chưa có guidance`);
+  const raw = String(input.templateId || '').trim();
+  const t = resolveTemplate(raw);
+  if (!t) throw new Error(`Không có mẫu ${raw}`);
+  const templateId = t.ref;
+  if (!t.file) throw new Error(`Mẫu ${templateId} chưa có guidance`);
+  const tpl = { name: t.meta.name, technique: t.meta.technique };
   const content = String(input.content || '').trim();
   if (!content) throw new Error('Thiếu nội dung');
   if (content.length > 4000) throw new Error('Nội dung quá dài (tối đa 4000 ký tự)');
@@ -131,14 +138,17 @@ export function createJob(input) {
   const audio = normalizeAudioPrefs(input.audio); // {music, voice, sfx} — xem engine/audio/prefs.mjs
   const model = resolveModel(input.model, tpl.technique); // auto → Opus (3D/shader) | Sonnet (2D)
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(2, 14);
-  const id = `${stamp}-${templateId}-${crypto.randomBytes(2).toString('hex')}`;
+  // mẫu gói: mã tham chiếu có "." và "/" → id job dùng 6 hex đầu sha256(mã), vẫn khớp ^[\w-]{1,80}$
+  const tag = t.source === 'builtin' ? templateId : 'p' + crypto.createHash('sha256').update(templateId).digest('hex').slice(0, 6);
+  const id = `${stamp}-${tag}-${crypto.randomBytes(2).toString('hex')}`;
   const dir = path.join(JOBS, id);
   fs.mkdirSync(path.join(dir, 'scene'), { recursive: true });
-  const sheet = refSheetPath(templateId);
-  const hasRef = fs.existsSync(sheet);
+  const sheet = t.source === 'builtin' ? refSheetPath(templateId) : null; // L10: không đưa ảnh của gói cho AI
+  const hasRef = !!sheet && fs.existsSync(sheet);
   if (hasRef) fs.copyFileSync(sheet, path.join(dir, 'ref-sheet.jpg'));
   const job = {
-    id, templateId, templateTitle: tpl.name, content, durationS, aspect, mode, hasRef, audio, model,
+    id, templateId, templateTitle: tpl.name, templateSource: t.source, ...(t.packId ? { packId: t.packId } : {}), restricted: isRestrictedSource(t.source),
+    content, durationS, aspect, mode, hasRef, audio, model,
     status: runAt && new Date(runAt) > new Date() ? 'scheduled' : 'queued',
     runAt, source: input.source || 'api', createdAt: new Date().toISOString(),
   };
@@ -170,9 +180,9 @@ export function validateBatch(input) {
   const ids = parseTemplateIds(input.templateIds);
   if (!ids.length) throw new Error('Thiếu templateIds (chọn ít nhất 1 mẫu)');
   if (ids.length > MAX_BATCH) throw new Error(`Tối đa ${MAX_BATCH} mẫu mỗi lô (đang có ${ids.length})`);
-  const cat = new Map(loadCatalog().map((t) => [t.id, t]));
+  const cat = new Map(ids.map((id) => [id, resolveTemplate(id)]).filter(([, t]) => t).map(([id, t]) => [id, { technique: t.meta.technique, file: t.file }]));
   const unknown = ids.filter((id) => !cat.has(id));
-  const noGuide = ids.filter((id) => cat.has(id) && !hasGuidance(id));
+  const noGuide = ids.filter((id) => cat.has(id) && !cat.get(id).file);
   if (unknown.length || noGuide.length) {
     const parts = [];
     if (unknown.length) parts.push(`không có mẫu ${unknown.join(', ')}`);
@@ -337,7 +347,9 @@ export async function renderJob(id, { quality = 'looks', audio, claimed = false 
     job = setStatus(job, 'rendering');
     // job.audio: chuỗi = file âm thanh ghép thẳng (cũ); object = tuỳ chọn {music, voice, sfx} áp lên scene/audio.json
     const audioFile = audio || (typeof job.audio === 'string' ? path.join(dir, job.audio) : undefined);
-    const audioPrefs = job.audio && typeof job.audio === 'object' ? { ...job.audio, fallbackStyle: styleFromGuidance(fs.readFileSync(guidancePath(job.templateId), 'utf8')) } : undefined;
+    // gói đã gỡ: không đọc được guidance nữa → bỏ fallbackStyle (cảnh + PROMPT.md đã có sẵn trong job)
+    const g = readGuidance(job.templateId);
+    const audioPrefs = job.audio && typeof job.audio === 'object' ? { ...job.audio, ...(g ? { fallbackStyle: styleFromGuidance(g) } : {}) } : undefined;
     const rr = await render(path.join(dir, 'scene'), path.join(dir, 'out.mp4'), { quality, audio: audioFile, audioPrefs, log, restricted });
     if (!rr.ok) return setStatus(job, 'error', { error: rr.errors.join('; ') });
     const v = rr.probe?.streams?.find((s) => s.width) || {};
@@ -365,7 +377,7 @@ export function exportOutput(job, log = () => {}) {
   if (!outDir) return null;
   try {
     fs.mkdirSync(outDir, { recursive: true });
-    const base = `${localDate()}-${job.templateId}-${slugify(job.content)}`;
+    const base = `${localDate()}-${String(job.templateId).replace(/[^\w-]+/g, '-')}-${slugify(job.content)}`;
     let name = `${base}.mp4`;
     for (let i = 2; fs.existsSync(path.join(outDir, name)); i++) name = `${base}-${i}.mp4`;
     fs.copyFileSync(path.join(jobDir(job.id), 'out.mp4'), path.join(outDir, name));

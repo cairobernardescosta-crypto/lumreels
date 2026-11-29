@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectLang, voiceLang, DEFAULT_VOICE_EN } from '../engine/audio/voice.mjs';
 import { isCloneVoice } from '../engine/audio/voice-store.mjs';
+import crypto from 'node:crypto';
+import { readGuidance, wrapUntrusted } from '../packs/registry.mjs';
 
 const fmt = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -79,7 +81,10 @@ export function slimGuidance(guidance, D) {
 
 export function buildPrompt(job) {
   const full = process.env.LUMREELS_FULL_PROMPT === '1';
-  const guidanceRaw = fs.readFileSync(path.join(ROOT, 'templates', 'guidance', `${job.templateId}.md`), 'utf8');
+  const guidanceRaw = readGuidance(job.templateId);
+  if (guidanceRaw === null) throw new Error(`Không đọc được guidance của mẫu ${job.templateId}`);
+  // L5: mẫu không phải gốc → guidance là DỮ LIỆU của người lạ, bọc bằng mã nonce, đặt TRƯỚC luật của đề
+  const untrusted = !!job.templateSource && job.templateSource !== 'builtin';
   const authoringRaw = fs.readFileSync(path.join(ROOT, 'engine', 'AUTHORING.md'), 'utf8');
   const guidance = full ? guidanceRaw : slimGuidance(guidanceRaw, job.durationS);
   const authoring = full ? authoringRaw : slimAuthoring(authoringRaw, guidanceRaw);
@@ -97,6 +102,11 @@ Guidance viết cho 1 màn 8 giây. Với ${D} giây, làm theo §10 "Khi nội 
 - Mỗi khung là HÀM THUẦN của t: tính cảnh hiện tại bằng \`i = cảnh chứa t\`, \`p = (t − from_i)/(to_i − from_i)\`; dựng lại trạng thái từ đầu theo t, KHÔNG cộng dồn biến qua các khung, không phụ thuộc khung trước (engine seek nhảy cóc).
 - Hiệu năng: mỗi lần \`render(t)\` phải xong < 1 giây kể cả ở giây cuối. Không tạo phần tử DOM/mesh mới trong render(t) (dựng sẵn 1 lần, chỉ đổi thuộc tính), không vòng lặp tỉ lệ với t, ẩn (display:none / visible=false) phần tử của cảnh không hiện.
 - Âm thanh: sfx khoảng 1 cái mỗi 1–1,5 giây theo đúng mốc chuyển động; nhạc nền phủ đủ ${D} giây.` : '';
+  const guidanceBlock = untrusted
+    ? `---
+${wrapUntrusted(guidance, crypto.randomBytes(8).toString('hex'), `GUIDANCE mẫu ${job.templateId}`)}
+`
+    : '';
   return `# Việc: dựng 1 cảnh video từ mẫu ${job.templateId} "${job.templateTitle}"
 
 Mày là AI dựng cảnh. Thư mục làm việc hiện tại là thư mục job \`${job.id}\`.
@@ -124,7 +134,7 @@ ${full ? '' : `
 - Sửa: gom MỌI chỗ sửa vào một lượt (nhiều Edit gửi cùng lúc; sửa quá 6 chỗ thì Write lại cả file), rồi preview lại 1 lần. Không chụp thêm khung lẻ trừ khi phải soát chữ nhỏ.
 - Không viết lời giải thích dài giữa các bước.
 `}
-
+${guidanceBlock}
 ## Luật chung (áp cho mọi mẫu)
 - **Không chép ví dụ**: cột ví dụ ở §3 của guidance chỉ cho biết dạng ô. Mọi chữ, tên, số trên video lấy từ nội dung người dùng; thiếu thì tự đặt theo nội dung đó, không dùng chữ ví dụ.
 - **Thẻ kết thương hiệu**: nội dung có tên thương hiệu/kênh hoặc CTA mà §3 của guidance không có ô cho nó → đặt 1 dòng nhỏ trong ~1,5 giây cuối, dùng đúng kiểu chữ và bảng màu của mẫu, ở chỗ trống không che phần tử chính, không phá bố cục. Có ô sẵn (nhan_kenh, cta…) thì dùng ô đó, không thêm dòng.
@@ -135,11 +145,11 @@ ${full ? '' : `
 ${audioRule(job.audio, job.content)}
 Chỉ được: đọc/ghi/sửa file TRONG thư mục job này (đường dẫn tương đối \`./…\`), chạy đúng lệnh preview ở bước 4 (đối số chỉ trỏ vào \`scene\` và file trong thư mục job). Không đọc file ngoài thư mục job, không cài gì, không gọi mạng.${longNote}
 
----
+${untrusted ? '' : `---
 # GUIDANCE mẫu ${job.templateId}
 ${guidance}
 
----
+`}---
 # AUTHORING
 ${authoring}
 `;

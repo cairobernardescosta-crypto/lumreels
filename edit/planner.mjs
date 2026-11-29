@@ -9,15 +9,26 @@ import { ROOT } from './env.mjs';
 import { EDL_VERSION, OUT, REMOVE_REASONS, toOutput, outputDuration, timelineOf, hookDur } from './edl.mjs';
 import { compileGraphics, numberHighlights, wordStart } from './graphics.mjs';
 import { soundOf, cutAfter, cutBefore, TAIL_Q, LEAD_Q } from './sound.mjs';
+import crypto from 'node:crypto';
+import { resolveEditStyle, listEditStyleRefs, wrapUntrusted } from '../packs/registry.mjs';
+import { lintEditStyle } from '../packs/lint.mjs';
 
 export const STYLES_DIR = path.join(ROOT, 'edit-styles');
 const LLM_TIMEOUT_MS = 6 * 60 * 1000;
 
 // ---- thẻ kiểu edit -------------------------------------------------------------------------------------------
-/** edit-styles/<id>.md: khối ```---json … ---``` đầu file là preset có version; phần còn lại là hướng dẫn cho LLM. */
+/** edit-styles/<id>.md: khối ```---json … ---``` đầu file là preset có version; phần còn lại là hướng dẫn cho LLM.
+ *  id = mã tham chiếu: cách dựng gốc ("sach-gon") hoặc mục gói ("tac-gia.goi/slug", qua packs/registry.mjs). */
 export function loadStyle(id) {
-  const file = path.join(STYLES_DIR, `${id}.md`);
-  if (!fs.existsSync(file)) throw new Error(`không có kiểu edit "${id}" (có: ${listStyles().join(', ')})`);
+  const r = resolveEditStyle(id);
+  if (!r) throw new Error(`không có kiểu edit "${id}" (có: ${listStyles().join(', ')})`);
+  const file = r.file;
+  if (r.source !== 'builtin') {
+    // cách dựng của gói: preset đã kiểm + kẹp theo schema (L7), phần hướng dẫn bọc như dữ liệu người lạ (L5)
+    const lint = lintEditStyle(fs.readFileSync(file), { slug: r.slug });
+    if (lint.errors.length) throw new Error(`kiểu edit "${id}" không qua kiểm: ${lint.errors[0]}`);
+    return { ...lint.preset, id: r.ref, guide: wrapUntrusted(lint.guide, crypto.randomBytes(8).toString('hex'), 'HƯỚNG DẪN CÁCH DỰNG'), file, source: r.source };
+  }
   const text = fs.readFileSync(file, 'utf8');
   const m = /^---json\s*\n([\s\S]*?)\n---\s*\n([\s\S]*)$/.exec(text.replace(/\r\n/g, '\n'));
   if (!m) throw new Error(`${file}: thiếu khối ---json ở đầu`);
@@ -26,7 +37,7 @@ export function loadStyle(id) {
   return { ...preset, guide: m[2].trim(), file };
 }
 export function listStyles() {
-  return fs.existsSync(STYLES_DIR) ? fs.readdirSync(STYLES_DIR).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)) : [];
+  return listEditStyleRefs();
 }
 
 // ---- transcript cho LLM ------------------------------------------------------------------------------------------

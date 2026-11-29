@@ -9,7 +9,9 @@ import { spawn } from 'node:child_process';
 import Anthropic from '@anthropic-ai/sdk';
 import { config, costOf } from './config.mjs';
 import { findClaude, spawnClaude } from './claude.mjs';
-import { loadCatalog, guidancePath, hasGuidance, parseDuration, fmtDuration } from './jobs.mjs';
+import crypto from 'node:crypto';
+import { parseDuration, fmtDuration } from './jobs.mjs';
+import { resolveTemplate, readGuidance, wrapUntrusted } from '../packs/registry.mjs';
 
 export const REWRITE_MAX_CHARS = 4000;
 export const REWRITE_TIMEOUT_MS = 90_000;
@@ -17,7 +19,8 @@ export const REWRITE_ENGINES = ['auto', 'api', 'claude'];
 
 /** Lấy frontmatter title + các mục §1, §2, §3, §10 của guidance (bỏ phần còn lại để prompt gọn). */
 export function guidanceForRewrite(id) {
-  const md = fs.readFileSync(guidancePath(id), 'utf8');
+  const md = readGuidance(id);
+  if (md === null) throw new Error(`Mẫu ${id} chưa có guidance`);
   const title = (/^title:\s*(.+)$/m.exec(md) || [])[1]?.trim() || '';
   const narration = /^narration:\s*true/m.test(md);
   const parts = md.split(/^(?=## )/m);
@@ -56,8 +59,8 @@ export function buildRewritePrompt({ templateId, content, durationS }) {
 ${content}
 """
 
-## Guidance mẫu ${templateId} (§1–§3, §10)
-${g.text}
+${resolveTemplate(templateId)?.source === 'builtin' ? `## Guidance mẫu ${templateId} (§1–§3, §10)
+${g.text}` : wrapUntrusted(g.text, crypto.randomBytes(8).toString('hex'), `Guidance mẫu ${templateId} (§1–§3, §10)`)}
 `;
 }
 
@@ -69,9 +72,10 @@ export function parseRewrite(text) {
 }
 
 function validate(input) {
-  const templateId = String(input.templateId || '').padStart(3, '0');
-  if (!/^\d{3}$/.test(templateId) || !loadCatalog().some((t) => t.id === templateId)) throw new Error(`Không có mẫu ${templateId}`);
-  if (!hasGuidance(templateId)) throw new Error(`Mẫu ${templateId} chưa có guidance`);
+  const t = resolveTemplate(String(input.templateId || '').trim());
+  if (!t) throw new Error(`Không có mẫu ${String(input.templateId || '').trim()}`);
+  const templateId = t.ref;
+  if (!t.file) throw new Error(`Mẫu ${templateId} chưa có guidance`);
   const content = String(input.content || '').trim();
   if (content.length < 10) throw new Error('Nội dung quá ngắn để viết lại (tối thiểu 10 ký tự)');
   if (content.length > REWRITE_MAX_CHARS) throw new Error(`Nội dung quá dài (tối đa ${REWRITE_MAX_CHARS} ký tự)`);
