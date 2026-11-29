@@ -259,7 +259,7 @@
 @media (max-width: 900px) {
   .tabs { padding: 4px 16px 0; }
   .edit-wrap { grid-template-columns: minmax(0, 1fr); padding: 12px 16px 120px; }
-  .ed-mbar { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .ed-mbar { bottom: calc(12px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 767px) {
   .ed-res { padding: 12px; }
@@ -267,6 +267,8 @@
   .ed-rtitle { flex-basis: 100%; }
   .ed-ract { flex: 1 1 auto; justify-content: flex-end; }
   .ed-ract .ed-review { margin-right: auto; }
+  .ed-ract { min-width: 0; gap: 6px; }
+  .ed-ract > * { min-width: 0; padding-inline: 10px; font-size: 14px; }
   .ed-body, .ed-res.solo .ed-body { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .ed-stage { position: static; width: min(100%, calc(56vh * 9 / 16)); }
   .ed-pop { width: 100%; }

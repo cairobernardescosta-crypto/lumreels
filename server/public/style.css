@@ -156,6 +156,8 @@ dialog a { color: var(--accent); }
   .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
   .sticky { position: static; max-height: none; overflow: visible; }
   .go { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: auto; z-index: 5; }
+  /* Nút dựng của tab Edit nằm cuối form, không nổi đè lên màn kết quả */
+  #edGo { position: static; width: 100%; margin-top: 12px; }
   .job { grid-template-columns: 110px minmax(0, 1fr); gap: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
