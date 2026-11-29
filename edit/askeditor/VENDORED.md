@@ -12,6 +12,8 @@
    - Khoá cache chữ (`model_key`) gồm model + ngôn ngữ, nên đổi model thì chép lại.
    - Không dùng câu mồi (`initial_prompt`) ngoài tiếng Anh (làm whisper bịa câu tiếng Việt).
    - Từ đệm tiếng Việt (ờ, ờm, ừm, ơ, hừm); câu whisper hay bịa ("hãy subscribe…", "ghiền mì gõ"…) bị bỏ ngay ở lượt nghe đầu.
+   - Ghi thiết bị whisper thật (`DEVICE`: `cuda float16` hoặc `cpu int8 (lý do)`) vào cache chữ (`device`), để log Edit thấy khi GPU âm thầm rơi về CPU.
 2. `fx/core/text.py`: khi `FX_LANG=vi`, các mặt chữ Poppins (thiếu dấu Việt) vẽ bằng Be Vietnam Pro (OFL), do `node edit/setup.mjs` ghép từ `engine/fonts`.
 3. `fx/core/models.py`: thêm lệnh `fetch-vision` (chỉ tải model mặt/người; model giọng do `FX_WHISPER` lo).
 4. Mọi `read_text()` ghi rõ `encoding="utf-8"`. Ngoài ra LumReels luôn chạy Python với `-X utf8` / `PYTHONUTF8=1` vì Windows mặc định cp1252 làm vỡ chữ Việt ở các chỗ `write_text()`.
+5. `fx/core/video.py`: `FrameWriter` đọc `FX_VCODEC_ARGS` (danh sách JSON tham số ffmpeg, vd `h264_nvenc`) thay cho libx264 khi Node đặt (`edit/encoder.mjs`); không đặt thì giữ libx264 như gốc.

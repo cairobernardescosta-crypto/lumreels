@@ -184,6 +184,7 @@ def load(clip: str | os.PathLike, model: str = "small.en", refresh: bool = False
 
 
 def _engine(model: str):
+    global DEVICE
     from faster_whisper import WhisperModel
 
     from . import models
@@ -191,6 +192,7 @@ def _engine(model: str):
     threads = max(1, min(8, (os.cpu_count() or 4)))
     override = os.environ.get("FX_WHISPER", "").strip()
     if not override:
+        DEVICE = "cpu int8 (pack model)"
         return WhisperModel(str(models.speech_path(model)), device="cpu", compute_type="int8", cpu_threads=threads)
     device = os.environ.get("FX_DEVICE", "auto").strip().lower() or "auto"
     if device in ("auto", "cuda"):
@@ -199,12 +201,24 @@ def _engine(model: str):
 
             if ctranslate2.get_cuda_device_count() > 0:
                 cuda_libraries()
-                return WhisperModel(override, device="cuda", compute_type="float16", cpu_threads=threads)
+                engine = WhisperModel(override, device="cuda", compute_type="float16", cpu_threads=threads)
+                DEVICE = "cuda float16"
+                return engine
+            why = "no CUDA device"
         except Exception as e:  # no CUDA libraries, an old driver, no room on the card
             if device == "cuda":
                 raise
+            why = str(e)
             print(f"speech model: the GPU could not be used ({e}); using the CPU", file=sys.stderr)
+    else:
+        why = f"FX_DEVICE={device}"
+    DEVICE = f"cpu int8 ({why})"
     return WhisperModel(override, device="cpu", compute_type="int8", cpu_threads=threads)
+
+
+# [LumReels] Where the last engine of this process runs ("cuda float16" | "cpu int8 (why)"), written into the
+# words cache so a silent fall back to the CPU shows in the edit's log.
+DEVICE = ""
 
 
 def model_key(model: str) -> str:
@@ -281,6 +295,7 @@ def transcribe(clip: Path, model: str = "small.en") -> dict:
         "model": model_key(model),
         "source": dict(paths.source_signature(clip), seconds=round(info.duration, 3)),
         "seconds_to_transcribe": round(time.time() - started, 2),
+        "device": DEVICE,
         "text": text,
         "words": to_json(words),
     }

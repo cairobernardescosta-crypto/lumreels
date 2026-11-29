@@ -68,10 +68,17 @@ export const EdlSchema = z.object({
     maxWords: z.number().int().min(1).max(8), position: z.enum(['lower', 'middle']),
     words: z.array(z.object({ i: z.number().int().nonnegative(), w: z.string().min(1), start: sec, end: sec }).strict()),
     highlights: z.array(z.number().int().nonnegative()).describe('chỉ số i của chữ nhấn'),
+    hiOff: z.boolean().default(false).describe('tắt mọi chữ nhấn (chỉnh tay)'),
+    lines: z.array(z.object({
+      start: sec, end: sec,
+      words: z.array(z.object({ w: z.string().min(1).max(80), o: sec, hi: z.boolean() }).strict()).min(1).max(40),
+    }).strict()).max(600).optional()
+      .describe('dòng phụ đề chỉnh tay, GIÂY BẢN RA (thay cho nhóm chữ tự động; o: giây bản ra của từng chữ cho karaoke)'),
   }).strict(),
   sfx: z.array(z.object({ at: sec, name: z.string(), gainDb: z.number().min(-30).max(6) }).strict()),
   music: z.object({
-    file: z.string(), gainDb: z.number().min(-40).max(0), duckDb: z.number().min(0).max(30), fadeOut: z.number().min(0).max(10),
+    file: z.string(), gainDb: z.number().min(-40).max(0), duckDb: z.number().min(0).max(30).describe('0: không hạ nhạc khi nói'), fadeOut: z.number().min(0).max(10),
+    start: z.number().min(0).max(600).default(0).describe('giây của bài nhạc phát ở đầu bản ra'),
   }).strict().nullable(),
   graphics: z.array(GraphicSchema).default([]).describe('đồ hoạ bảng biểu (kiểu thong-tin-do-hoa)'),
   hook: z.object({
@@ -86,7 +93,11 @@ export const EdlSchema = z.object({
   quote: z.object({
     start: sec, end: sec, dimTo: z.number().min(0.1).max(1), blurPx: z.number().min(0).max(30), dimIn: z.number().min(0.1).max(3),
   }).strict().nullable().default(null).describe('câu trích dẫn to giữa khung (giây nguồn); video tối + mờ trong lúc đó'),
-  audio: z.object({ crossfadeMs: z.number().min(5).max(80), keepSourceAudio: z.literal(true) }).strict(),
+  audio: z.object({
+    crossfadeMs: z.number().min(5).max(80), keepSourceAudio: z.literal(true),
+    voiceGainDb: z.number().min(-12).max(12).default(0).describe('nâng/hạ giọng gốc so với nhạc (cả bản vẫn chuẩn về −14 LUFS)'),
+    sfxOff: z.boolean().default(false).describe('tắt mọi tiếng động (giữ danh sách sfx)'),
+  }).strict(),
   notes: z.string().optional(),
 }).strict();
 
@@ -173,6 +184,11 @@ export function validateEdl(input, { sfxNames, checkFiles = true } = {}) {
     if (!inKeep(tl, (w.start + w.end) / 2)) add('word-cut', `captions.words.${i}`, `chữ "${w.w}" ở ${w.start} s nằm trong đoạn bị bỏ`);
     if (i && w.start < e.captions.words[i - 1].start - 1e-6) add('word-order', `captions.words.${i}`, 'chữ phải theo thứ tự thời gian');
     ids.add(w.i);
+  });
+  (e.captions.lines || []).forEach((l, i) => {
+    if (l.end - l.start < 0.05) add('line-time', `captions.lines.${i}`, 'dòng phụ đề kết thúc trước khi bắt đầu');
+    if (l.start > outDur + 0.05) add('line-out', `captions.lines.${i}`, `dòng phụ đề ở ${l.start} s, sau cuối bản ra (${outDur.toFixed(2)} s)`);
+    if (i && l.start < e.captions.lines[i - 1].end - 1e-6) add('line-overlap', `captions.lines.${i}`, 'dòng phụ đề đè dòng trước');
   });
   e.captions.highlights.forEach((h, i) => { if (!ids.has(h)) add('highlight', `captions.highlights.${i}`, `chữ nhấn ${h} không có trong phụ đề`); });
   e.sfx.forEach((s, i) => {

@@ -23,8 +23,10 @@ import {
 import { selectSegments, planGraphics, layoutGraphics, fillUnits, figureList, checkFigures, dropLowFigures } from './graphics.mjs';
 import { fmtVi } from './numbers.mjs';
 import { validateEdl, toOutputNearest, outputDuration, timelineOf, inKeep, OUT } from './edl.mjs';
-import { writeCaptionScene, renderCaptionLayer, captionTop } from './captions-hf.mjs';
+import { writeCaptionScene, renderCaptionLayer, captionTop, LAYER, layerInput } from './captions-hf.mjs';
 import { buildEditMix } from './audio.mjs';
+import { pickEncoder, videoArgs } from './encoder.mjs';
+import { applyPatch, applyManual } from './manual.mjs';
 
 export const EDITS = path.join(ROOT, 'edits');
 const wordKey = (w) => w.toLowerCase().normalize('NFC').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
@@ -75,6 +77,7 @@ export async function editVideo(video, opts = {}) {
 
     const ing = await step('nạp', () => ingest(path.resolve(video), path.join(dir, 'proxy.mov'), { log }));
     fs.writeFileSync(path.join(dir, 'ingest.json'), JSON.stringify(ing, null, 1));
+    (checks.encoders ||= {}).proxy = ing.encoder === 'gpu' ? 'h264_nvenc' : 'libx264';
 
     const analysisFile = path.join(dir, 'analysis.json');
     const an = await step('phân tích', async (pg) => {
@@ -82,9 +85,10 @@ export async function editVideo(video, opts = {}) {
         onProgress: (p) => { log(`  ${p.step}${p.note ? ': ' + p.note : ''}`); pg({ words: 10, quiet: 70, face: 80 }[p.step] ?? 50, p.step); },
       });
       if (!r.ok) throw new Error('phân tích lỗi: ' + r.error);
+      checks.whisperDevice = r.result.device || null;
       return { ...r.result, data: JSON.parse(fs.readFileSync(analysisFile, 'utf8')) };
     });
-    log(`  ${an.words} chữ chắc + ${an.unsure} chữ không chắc · whisper ${an.seconds.words} s · mặt ${an.seconds.face} s (thấy mặt ${Math.round(an.data.face.found_share * 100)}% khung)`);
+    log(`  ${an.words} chữ chắc + ${an.unsure} chữ không chắc · whisper ${an.seconds.words} s (${an.device || '?'}) · mặt ${an.seconds.face} s (thấy mặt ${Math.round(an.data.face.found_share * 100)}% khung)`);
     if (!an.words) throw new Error('không nghe được lời nào trong video');
 
     const words = wordList(an.data);
@@ -231,6 +235,7 @@ async function buildEdl({ id, dir, ing, analysis, words, style, state, checks, w
   const kept = gw.filter((w) => w.startsWith('không bỏ '));
   edl.notes = edlNotes(edl.notes, state) + (kept.length ? ` Code giữ lại (nói liền, cắt sẽ vào giữa từ): ${kept.map((w) => w.slice('không bỏ '.length)).join('; ')}.` : '');
   edl = applyExtraCuts(edl, state.extraCuts);
+  gw.push(...applyManual(edl, state.manual)); // chỉnh tay đã làm (nhạc, giọng, look, zoom/đồ hoạ đã xoá…) giữ qua lần dựng lại
   if (edl.graphics.length) {
     // đồ hoạ: đo khung mặt bản ra (sau reframe + zoom) rồi đặt né mặt, phía trên phụ đề
     const tlk = timelineOf(edl);
@@ -303,23 +308,32 @@ async function renderEdl({ dir, edl, draft, R, outName = 'out.mp4', repair = nul
   return finishRender({ dir, edl, edlFile, base, rb, draft, R, outName });
 }
 
-/** Render nền 1 lượt + nghe lại bản cắt (lumedit render). */
-async function renderBase({ edlFile, base, draft, R }) {
+/**
+ * Render nền 1 lượt + nghe lại bản cắt (lumedit render). check=false: không nghe lại (chỉnh tay không đổi phần cắt).
+ * Mã hoá: NVENC nếu có (edit/encoder.mjs, FX_VCODEC_ARGS), lỗi thì làm lại bằng libx264.
+ */
+async function renderBase({ edlFile, base, draft, R, check = true }) {
   const { log, timings, checks, step } = R;
+  const enc = await pickEncoder();
   const rb = await step('render nền', async (pg) => {
-    const r = await runLumedit(['render', edlFile, '--out', base, ...(draft ? ['--draft-captions'] : [])], {
+    const go = (kind) => runLumedit(['render', edlFile, '--out', base, ...(draft ? ['--draft-captions'] : []), ...(check ? [] : ['--no-check'])], {
+      env: kind === 'gpu' ? { FX_VCODEC_ARGS: JSON.stringify(videoArgs('gpu', { quality: 18 })) } : {},
       onProgress: (p) => {
         if (p.step === 'render') { pg(Math.round(p.pct * 0.6), `${p.done}/${p.total} khung`); if (p.pct % 25 === 0) log(`  render ${p.pct}% (${p.done}/${p.total})`); }
         else { pg(65, 'nghe lại bản cắt'); log(`  ${p.step}${p.note ? ': ' + p.note : ''}`); }
       },
     });
+    let r = await go(enc.kind);
+    if (!r.ok && enc.kind === 'gpu') { log(`  render nền bằng NVENC lỗi (${String(r.error).split(/\r?\n/).pop()}), làm lại bằng libx264`); r = await go('cpu'); r.kind = 'cpu'; }
     if (!r.ok) throw new Error('render nền lỗi: ' + r.error);
-    return r.result;
+    return { ...r.result, encoder: r.kind || enc.kind };
   });
   timings['render nền (vẽ khung)'] = rb.seconds.render;
   if (rb.seconds.overcut_check !== undefined) timings['kiểm lẹm chữ (nghe lại)'] = rb.seconds.overcut_check;
-  checks.overcut = rb.overcut;
-  log(`  lẹm chữ: ${rb.overcut?.verdict}`);
+  (checks.encoders ||= {}).base = rb.encoder === 'gpu' ? 'h264_nvenc' : 'libx264';
+  if (check) { checks.overcut = rb.overcut; log(`  lẹm chữ: ${rb.overcut?.verdict}`); }
+  saveSig(path.dirname(base), 'base', baseSig(readJson(edlFile), draft));
+  saveSig(path.dirname(base), 'baseSeconds', rb.seconds_out);
   return rb;
 }
 
@@ -335,58 +349,94 @@ export function outputSfx(edl) {
   return out.sort((a, b) => a.t - b.t);
 }
 
-/** Bước 6–9: phụ đề, tiếng, ghép, kiểm. */
-async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName }) {
+/**
+ * Bước 6–9: phụ đề, tiếng, ghép, kiểm. reuse.layer / reuse.mix: dùng lại lớp chữ / bản trộn tiếng của lượt trước
+ * (chỉnh tay chỉ đổi nhạc thì không render lại chữ, chỉ đổi chữ thì không trộn lại tiếng). qc=false: bỏ qc-check.
+ */
+async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName, reuse = {}, qc = true }) {
   const { log, timings, checks, warnings, step } = R;
+  const layerFile = path.join(dir, LAYER.file);
+  const mixFile = path.join(dir, 'audio', 'mix.wav');
+  // dùng lại chỉ khi chữ ký khớp đúng EDL hiện tại (lượt trước hỏng giữa chừng thì file cũ không khớp → dựng lại)
+  const lSig = layerSig(edl, draft); const mSig = mixSig(edl);
 
   let overlay = null;
-  await step('phụ đề', async (pg) => {
-    const hasGfx = (edl.graphics || []).length > 0;
-    if ((draft || !edl.captions.words.length) && !hasGfx) { pg(100, draft ? 'phụ đề nháp đã vẽ trong nền' : 'không có chữ'); return; }
+  const hasLayer = () => (edl.graphics || []).length > 0 || (!draft && edl.captions.words.length > 0);
+  if (reuse.layer !== false && sigOk(dir, 'layer', lSig) && (!hasLayer() || fs.existsSync(layerFile))) {
+    overlay = hasLayer() ? layerFile : null; log('  phụ đề: dùng lại lớp chữ lượt trước (không đổi)');
+  } else await step('phụ đề', async (pg) => {
+    fs.rmSync(layerFile, { force: true, recursive: true });
+    if (!hasLayer()) { pg(100, draft ? 'phụ đề nháp đã vẽ trong nền' : 'không có chữ'); saveSig(dir, 'layer', lSig); return; }
     let accent; let style = null;
     try { style = loadStyle(edl.style); accent = style.graphics?.accent; } catch { /* kiểu đã bị xoá: màu mặc định */ }
     const sc = writeCaptionScene(edl, path.join(dir, 'captions'), { captions: !draft, accent, style });
-    checks.captions = { cards: sc.cards, graphics: sc.graphics, overlaps: 0, box: sc.box, safeZone: 'trong 120–960 px, đáy ≤ 80% khung', quote: sc.quote, hookText: sc.hookText, ticker: sc.ticker };
-    overlay = await renderCaptionLayer(path.join(dir, 'captions'), path.join(dir, 'captions.webm'), { log, onPct: (p) => pg(p, 'HyperFrames') });
+    checks.captions = { cards: sc.cards, graphics: sc.graphics, overlaps: 0, box: sc.box, safeZone: 'trong 120–960 px, đáy ≤ 80% khung', quote: sc.quote, hookText: sc.hookText, ticker: sc.ticker, layer: LAYER.name };
+    overlay = await renderCaptionLayer(path.join(dir, 'captions'), layerFile, { log, onPct: (p) => pg(p, 'HyperFrames'), format: LAYER.hf });
+    saveSig(dir, 'layer', lSig);
   });
 
-  const mix = await step('tiếng', () => buildEditMix({
-    base, duration: rb.seconds_out, workDir: path.join(dir, 'audio'), lufs: edl.output.lufs, log,
-    sfx: outputSfx(edl),
-    music: edl.music,
-  }));
+  const duration = rb.seconds_out;
+  let mix;
+  if (reuse.mix !== false && sigOk(dir, 'mix', mSig) && fs.existsSync(mixFile)) { mix = { wav: mixFile }; log('  tiếng: dùng lại bản trộn lượt trước (không đổi)'); }
+  else {
+    mix = await step('tiếng', () => buildEditMix({
+      base, duration, workDir: path.join(dir, 'audio'), lufs: edl.output.lufs, log,
+      sfx: edl.audio?.sfxOff ? [] : outputSfx(edl), music: edl.music, voiceGainDb: edl.audio?.voiceGainDb || 0,
+    }));
+    saveSig(dir, 'mix', mSig);
+  }
 
   const out = path.join(dir, outName);
+  const enc = await pickEncoder();
+  // hình bản ra = nền + lớp chữ: cả hai không đổi so với bản trước (chỉ chỉnh tiếng) → chép luồng hình của bản trước, không mã hoá lại
+  const sigs = readJson(sigFile(dir), {});
+  const vSig = sha([sigs.base || null, lSig, !!overlay]);
+  const prevVideo = sigs.video === vSig && sigs.videoFile && sigs.videoFile !== outName && fs.existsSync(path.join(dir, sigs.videoFile)) ? path.join(dir, sigs.videoFile) : null;
   await step('ghép', async () => {
     const tmp = out.replace(/\.mp4$/, '.part.mp4');
-    const args = ['-hide_banner', '-y', '-i', base];
-    if (overlay) args.push('-c:v', 'libvpx-vp9', '-i', overlay);
-    args.push('-i', mix.wav);
-    const ai = overlay ? 2 : 1;
-    if (overlay) args.push('-filter_complex', '[0:v][1:v]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[v]', '-map', '[v]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-r', String(OUT.fps));
-    else args.push('-map', '0:v:0', '-c:v', 'copy');
-    args.push('-map', `${ai}:a:0`, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-shortest', '-movflags', '+faststart', tmp);
-    const r = await run('ffmpeg', args, { timeoutMs: 60 * 60e3 });
+    const mux = (kind) => {
+      if (kind === 'reuse') {
+        return run('ffmpeg', ['-hide_banner', '-y', '-i', prevVideo, '-i', mix.wav, '-map', '0:v:0', '-c:v', 'copy', '-map', '1:a:0', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
+          '-shortest', '-movflags', '+faststart', tmp], { timeoutMs: 60 * 60e3 });
+      }
+      const args = ['-hide_banner', '-y', '-i', base];
+      if (overlay) args.push(...layerInput(LAYER, overlay));
+      args.push('-i', mix.wav);
+      const ai = overlay ? 2 : 1;
+      if (overlay) args.push('-filter_complex', '[0:v][1:v]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[v]', '-map', '[v]', ...videoArgs(kind, { quality: 18 }), '-pix_fmt', 'yuv420p', '-r', String(OUT.fps));
+      else args.push('-map', '0:v:0', '-c:v', 'copy');
+      args.push('-map', `${ai}:a:0`, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-shortest', '-movflags', '+faststart', tmp);
+      return run('ffmpeg', args, { timeoutMs: 60 * 60e3 });
+    };
+    let kind = prevVideo ? 'reuse' : overlay ? enc.kind : 'copy';
+    if (prevVideo) log(`  ghép: hình không đổi, chép luồng hình của ${path.basename(prevVideo)} (không mã hoá lại)`);
+    let r = await mux(kind);
+    if (r.code !== 0 && kind === 'reuse') { kind = overlay ? enc.kind : 'copy'; r = await mux(kind); }
+    if (r.code !== 0 && kind === 'gpu') { log(`  ghép bằng NVENC lỗi (${r.out.trim().split(/\r?\n/).pop()}), làm lại bằng libx264`); kind = 'cpu'; r = await mux('cpu'); }
     if (r.code !== 0) throw new Error('ghép lỗi: ' + r.out.trim().split(/\r?\n/).slice(-3).join(' | '));
+    (checks.encoders ||= {}).mux = kind === 'gpu' ? 'h264_nvenc' : kind === 'cpu' ? 'libx264' : kind === 'reuse' ? 'chép hình bản trước' : 'copy';
     fs.renameSync(tmp, out);
+    saveSig(dir, 'video', vSig); saveSig(dir, 'videoFile', outName);
   });
 
   await step('kiểm', async () => {
-    const pr = await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate:format=duration', '-of', 'json', out]);
+    const pr = await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate:format=duration,size', '-of', 'json', out]);
     const j = JSON.parse(pr.out);
     const vs = j.streams.find((s) => s.codec_type === 'video'); const as = j.streams.find((s) => s.codec_type === 'audio');
-    checks.file = { width: vs.width, height: vs.height, fps: vs.r_frame_rate, video: vs.codec_name, audio: as?.codec_name || null, duration: +Number(j.format.duration).toFixed(2) };
+    checks.file = { width: vs.width, height: vs.height, fps: vs.r_frame_rate, video: vs.codec_name, audio: as?.codec_name || null, duration: +Number(j.format.duration).toFixed(2), bytes: Number(j.format.size) || null };
     checks.file.ok = vs.width === OUT.width && vs.height === OUT.height && vs.r_frame_rate === '30/1' && !!as;
     const loud = await measureLoudness(out);
     checks.loudness = { lufs: +loud.lufs.toFixed(1), truePeak: +loud.truePeak.toFixed(1), ok: Math.abs(loud.lufs - OUT.lufs) <= 1 && loud.truePeak <= -1 };
     const n = 16; const d = checks.file.duration;
     const sel = Array.from({ length: n }, (_, k) => `eq(n\\,${Math.floor(((k + 0.5) / n) * d * OUT.fps)})`).join('+');
     await run('ffmpeg', ['-hide_banner', '-y', '-i', out, '-vf', `select='${sel}',scale=270:480,tile=4x4:padding=6:color=0x181818`, '-frames:v', '1', '-q:v', '3', path.join(dir, 'preview-final.jpg')]);
-    const q = await runLumedit(['qc', out, '--out', path.join(dir, 'qc.json')]);
-    if (q.ok) {
-      checks.qc = { verdict: q.result.verdict, fails: q.result.findings.filter((f) => f.level === 'fail').map((f) => `${f.check}: ${f.what}`), warns: q.result.findings.filter((f) => f.level === 'warn').map((f) => `${f.check}: ${f.what}`) };
-    } else warnings.push('qc-check lỗi: ' + q.error);
-    log(`  file ${checks.file.width}×${checks.file.height} ${checks.file.fps} ${checks.file.duration} s · ${checks.loudness.lufs} LUFS / ${checks.loudness.truePeak} dBTP · qc ${checks.qc?.verdict || '?'}`);
+    if (qc) {
+      const q = await runLumedit(['qc', out, '--out', path.join(dir, 'qc.json')]);
+      if (q.ok) {
+        checks.qc = { verdict: q.result.verdict, fails: q.result.findings.filter((f) => f.level === 'fail').map((f) => `${f.check}: ${f.what}`), warns: q.result.findings.filter((f) => f.level === 'warn').map((f) => `${f.check}: ${f.what}`) };
+      } else warnings.push('qc-check lỗi: ' + q.error);
+    }
+    log(`  file ${checks.file.width}×${checks.file.height} ${checks.file.fps} ${checks.file.duration} s · ${checks.loudness.lufs} LUFS / ${checks.loudness.truePeak} dBTP · qc ${qc ? checks.qc?.verdict || '?' : 'bỏ qua (chỉnh tay)'}`);
     for (const f of checks.qc?.fails || []) log(`    qc FAIL ${f}`);
   });
   timings.total = +Object.entries(timings).filter(([k]) => !k.includes('(') && k !== 'total').reduce((s, [, v]) => s + v, 0).toFixed(1);
@@ -434,7 +484,7 @@ export async function reviseEdit(id, instruction, opts = {}) {
       // nên cache chữ/mặt (proxy.words.json, proxy.face.json) dùng lại, không chép lời lại
       if (!fs.existsSync(ing.source.file)) throw new Error('không còn file nguồn ' + ing.source.file);
       const t = Date.now();
-      await makeProxy(ing.source.file, ing.info, ing.proxy.file, { log });
+      await makeProxy(ing.source.file, ing.info, ing.proxy.file, { log, encoder: ing.encoder || 'cpu' });
       log(`  dựng lại proxy từ nguồn: ${((Date.now() - t) / 1000).toFixed(1)} s`);
     }
     const edl = await buildEdl({ id, dir, ing, analysis, words, style, state: next, checks, warnings, log });
@@ -457,4 +507,93 @@ export async function reviseEdit(id, instruction, opts = {}) {
 }
 
 // cho script kiểm thử: dựng lại EDL + render từ state.json đã có (không gọi LLM, không phân tích lại)
+// ---- chữ ký từng lớp (render.sig.json): lớp nào chưa đổi so với EDL hiện tại thì chỉnh tay dùng lại được -------------
+const sha = (x) => crypto.createHash('sha1').update(JSON.stringify(x)).digest('hex');
+/** Nền: phần cắt, móc, zoom, khung, đồ hoạ (kính mờ + thu khung vẽ trong nền), trích dẫn, phụ đề nháp (vẽ PIL trong nền). */
+export const baseSig = (edl, draft) => sha([edl.proxy.file, edl.keep, edl.hook, edl.zooms, edl.reframe, edl.graphics || [], edl.quote, draft ? edl.captions : null, !!draft]);
+/** Lớp chữ: phụ đề + đồ hoạ + chữ móc + trích dẫn trên trục bản ra. */
+export const layerSig = (edl, draft) => sha([LAYER.name, edl.style, edl.keep, edl.hook, edl.captions, edl.graphics || [], edl.hookText, edl.quote, !!draft]);
+/** Tiếng: giọng gốc (theo phần cắt) + nhạc + sfx + giọng/sfx chỉnh tay + LUFS. */
+export const mixSig = (edl) => sha([edl.keep, edl.hook, edl.audio, edl.music, edl.audio?.sfxOff ? [] : outputSfx(edl), edl.output.lufs]);
+const sigFile = (dir) => path.join(dir, 'render.sig.json');
+const sigOk = (dir, k, v) => readJson(sigFile(dir), {})[k] === v;
+function saveSig(dir, k, v) { const all = readJson(sigFile(dir), {}); all[k] = v; fs.writeFileSync(sigFile(dir), JSON.stringify(all, null, 1)); }
+
+/** Số giây của video nền (số khung / 30): độ dài bản trộn tiếng khi không render lại nền. */
+async function baseSeconds(base) {
+  const r = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', base]);
+  const n = parseInt(r.out, 10);
+  if (!Number.isFinite(n) || n <= 0) throw new Error('không đọc được video nền ' + path.basename(base));
+  return +(n / OUT.fps).toFixed(3);
+}
+
+/**
+ * Chỉnh tay (edit/manual.mjs): không LLM, không phân tích lại, chỉ dựng lại lớp cần thiết —
+ * xoá zoom → render nền (không nghe lại); phụ đề/look/chữ nhấn/đồ hoạ → lớp chữ; nhạc/giọng/sfx → trộn tiếng; luôn ghép.
+ * Ra out-r<n>.mp4 mới, EDL cũ → versions/edl-<n>.json. patch đã qua parseManual. opts: {log?, progress?, uploads?}.
+ */
+export async function manualEdit(id, patch, opts = {}) {
+  const dir = editDir(id);
+  const R = runner(dir, opts);
+  const { log, checks, warnings } = R;
+  const result = { ok: false, id, dir, revision: null, timings: R.timings, checks, warnings };
+  let backup = null;
+  try {
+    const state = readJson(path.join(dir, 'state.json'));
+    const ing = readJson(path.join(dir, 'ingest.json'));
+    const curEdl = readJson(path.join(dir, 'edl.json'));
+    if (!state || !ing || !curEdl) throw new Error('bản dựng này chưa xong lần đầu (thiếu state/ingest/edl)');
+    let style = null;
+    try { style = loadStyle(state.style); } catch { /* kiểu đã bị xoá: mặc định nhạc −22 dB */ }
+    const ap = applyPatch(curEdl, state, patch, { dir, style, uploads: opts.uploads || {} });
+    const n = (state.revisions?.length || 0) + 1;
+    log(`chỉnh tay lần ${n}: ${ap.summary.join('; ')}`);
+    for (const w of ap.warnings) { log('  ' + w); warnings.push(w); }
+    const edl = ap.edl;
+    const base = path.join(dir, 'base.mp4');
+    // nền chỉ dựng lại khi phần vẽ trong nền đổi (zoom, đồ hoạ có kính mờ) hoặc thiếu/không khớp chữ ký
+    const redoBase = !fs.existsSync(base) || !sigOk(dir, 'base', baseSig(edl, state.draft));
+    if (ap.redo.base && !redoBase) log('  nền: không đổi, dùng lại');
+    const v = validateEdl(edl, { sfxNames: SFX_NAMES, checkFiles: false });
+    if (!v.ok) throw Object.assign(new Error('EDL sau chỉnh tay không hợp lệ: ' + v.errors.slice(0, 4).map((e) => `${e.code} ${e.path}: ${e.msg}`).join('; ')), { code: 400 });
+    if (edl.music && !fs.existsSync(edl.music.file)) throw new Error('không thấy file nhạc ' + path.basename(edl.music.file));
+    const vdir = path.join(dir, 'versions');
+    fs.mkdirSync(vdir, { recursive: true });
+    backup = path.join(vdir, `edl-${n}.json`);
+    fs.copyFileSync(path.join(dir, 'edl.json'), backup);
+    const edlFile = path.join(dir, 'edl.json');
+    fs.writeFileSync(edlFile, JSON.stringify(edl, null, 1));
+    let rb;
+    if (redoBase) {
+      if (!fs.existsSync(ing.proxy.file)) {
+        if (!fs.existsSync(ing.source.file)) throw new Error('không còn file nguồn ' + ing.source.file);
+        const t = Date.now();
+        await makeProxy(ing.source.file, ing.info, ing.proxy.file, { log, encoder: ing.encoder || 'cpu' });
+        R.timings['dựng lại proxy'] = +((Date.now() - t) / 1000).toFixed(1); // proxy bị dọn sau lượt trước (jobs.cleanupEdit)
+        log(`  dựng lại proxy từ nguồn: ${R.timings['dựng lại proxy']} s`);
+      }
+      rb = await renderBase({ edlFile, base, draft: state.draft, R, check: false });
+    } else rb = { seconds_out: readJson(sigFile(dir), {}).baseSeconds || await baseSeconds(base) };
+    // lớp chữ / bản trộn dùng lại khi chữ ký khớp EDL mới (nền đổi vì zoom thì tiếng gốc vẫn y hệt → trộn cũ dùng được)
+    const reuse = {};
+    const outName = `out-r${n}.mp4`;
+    const r = await finishRender({ dir, edl, edlFile, base, rb, draft: state.draft, R, outName, reuse, qc: false });
+    const next = {
+      ...state, manual: ap.manual, music: ap.music, out: outName,
+      revisions: [...(state.revisions || []), { n, manual: true, instruction: ap.summary.join('; '), notes: ap.warnings.join('; '), at: new Date().toISOString(), previous: state.out || 'out.mp4', out: outName, seconds: R.timings.total }],
+    };
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(next, null, 1));
+    Object.assign(result, r, { ok: true, revision: next.revisions[next.revisions.length - 1] });
+  } catch (e) {
+    result.error = e.message;
+    log('LỖI: ' + e.message);
+    if (backup && fs.existsSync(backup)) fs.copyFileSync(backup, path.join(dir, 'edl.json'));
+  }
+  const prevResult = readJson(path.join(dir, 'result.json'), {});
+  // giữ checks/timings của lần dựng đầy đủ (qc, lẹm chữ…), cập nhật phần file/tiếng/thời gian của bản mới
+  const merged = result.ok ? { ...prevResult, out: result.out, edl: result.edl, checks: { ...prevResult.checks, ...checks }, lastManual: { timings: R.timings, warnings } } : prevResult;
+  fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({ ...merged, lastRevise: { ok: result.ok, manual: true, error: result.error || null, at: new Date().toISOString() } }, null, 2));
+  return result;
+}
+
 export const _internal = { buildEdl, renderEdl, runner };

@@ -116,3 +116,73 @@
 .ed-danger button { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); min-height: 44px; }
 .ed-danger button:hover { border-color: var(--bad); }
 .sty:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---- chỉnh tay (phụ đề / nhạc & tiếng / zoom & đồ hoạ) ---- */
+.ed-man { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.ed-man h4 { margin: 0 0 8px; font-size: 14px; color: var(--ink-2); font-weight: 600; }
+.ed-man h5 { margin: 12px 0 6px; font-size: 13px; color: var(--ink-3); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.ed-mtabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.ed-mtabs [role="tab"] { flex: 1; min-height: 44px; padding: 0 8px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); font: 600 14px/1.2 var(--sans); cursor: pointer; }
+.ed-mtabs [role="tab"][aria-selected="true"] { background: var(--panel-2); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+.ed-mtabs [role="tab"]:focus-visible, .ed-man button:focus-visible, .ed-man input:focus-visible, .ed-man select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ed-mpanel { padding: 12px 0 4px; }
+.ed-mpanel[hidden] { display: none; }
+.ed-mrow { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+.ed-mlab { flex: 0 0 auto; min-width: 96px; font-size: 14px; color: var(--ink-2); }
+.ed-mrow select, .ed-mrow .ed-in { flex: 1; min-width: 0; }
+.ed-mhint { margin: 2px 0 8px; font-size: 13px; }
+.ed-num { width: 84px; flex: 0 0 auto; padding: 0 8px; font: 500 14px var(--mono); font-variant-numeric: tabular-nums; }
+.ed-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 460px; overflow-y: auto; overscroll-behavior: contain; }
+.ed-lines li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; grid-template-areas: "tm text text" "tm time act"; gap: 6px 8px; align-items: center; padding: 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); transition: border-color .15s, background .15s; }
+.ed-lines li.none { display: block; color: var(--ink-3); font-size: 14px; }
+.ed-lines li.now { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+.ed-lines li.bad { border-color: var(--bad); }
+.ed-lines .ed-tm { grid-area: tm; align-self: stretch; }
+.ed-lines .ed-ltext { grid-area: text; min-height: 44px; font-size: 15px; }
+.ed-ltime { grid-area: time; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--ink-3); }
+.ed-ltime .ed-in { min-height: 44px; }
+.ed-lact { display: flex; gap: 4px; }
+.ed-lines .ed-lact { grid-area: act; }
+.ed-lact button, .ed-mx { min-height: 44px; min-width: 44px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2); font-size: 13px; cursor: pointer; }
+.ed-lact button:hover:not(:disabled), .ed-mx:hover { color: var(--ink); border-color: var(--ink-3); }
+.ed-lact button:disabled { opacity: .4; cursor: not-allowed; }
+.ed-lact .del { font-size: 18px; color: var(--bad); }
+.ed-lerr { grid-column: 1 / -1; font-size: 13px; color: var(--bad); }
+.ed-tm { min-height: 44px; min-width: 56px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); color: var(--accent); font: 600 13px var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; }
+.ed-tm:hover { border-color: var(--accent); }
+.ed-slider { display: grid; gap: 4px; margin: 8px 0; }
+.ed-slider[hidden] { display: none; }
+.ed-man label[for] { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.ed-man label.ed-mlab { display: block; }
+.ed-man output { font: 600 14px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.ed-man input[type="range"] { width: 100%; min-height: 32px; accent-color: var(--accent); }
+.ed-fxlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ed-fxlist li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); font-size: 14px; }
+.ed-fxlist li.none { display: block; color: var(--ink-3); }
+.ed-fxlist li.gone span { text-decoration: line-through; color: var(--ink-3); }
+.ed-fxlist li.gone { border-style: dashed; }
+.ed-mx[aria-pressed="true"] { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+.ed-mbar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 0 4px; background: var(--panel); }
+.ed-mdirty { flex: 1 1 160px; font-size: 13px; color: var(--ink-3); }
+.ed-mdirty.bad { color: var(--bad); }
+.ed-mreset { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink-2); cursor: pointer; }
+.ed-mapply { min-height: 44px; padding: 0 20px; border-radius: 10px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 700; cursor: pointer; }
+.ed-mreset:disabled, .ed-mapply:disabled { opacity: .45; cursor: not-allowed; }
+.ed-hist li.man .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--panel-2); border: 1px solid var(--line); color: var(--accent); }
+.ed-hist li.orig { color: var(--ink-3); }
+/* màn hẹp: nút Dựng của form nằm cố định ở đáy → thanh Áp dụng dính ngay trên nó */
+@media (max-width: 900px) {
+  .ed-mbar { bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 4; gap: 6px 8px; padding: 6px 0; box-shadow: 0 -10px 16px -12px rgba(0,0,0,.6); }
+  .ed-mdirty { flex-basis: 100%; }
+  .ed-mapply { flex: 1; }
+}
+@media (max-width: 480px) {
+  .ed-mlab { min-width: 0; }
+  .ed-mrow { flex-wrap: wrap; }
+  .ed-mrow .ed-mlab { flex-basis: 100%; }
+  .ed-lines { max-height: none; }
+  .ed-lines li { grid-template-columns: 56px minmax(0, 1fr); grid-template-areas: "tm text" "tm time" "tm act"; }
+  .ed-lines .ed-lact { justify-self: start; }
+  .ed-num { width: 72px; }
+}
+@media (prefers-reduced-motion: reduce) { .ed-lines li { transition: none; } }

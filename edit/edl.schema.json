@@ -347,6 +347,63 @@
             "maximum": 9007199254740991
           },
           "description": "chỉ số i của chữ nhấn"
+        },
+        "hiOff": {
+          "default": false,
+          "description": "tắt mọi chữ nhấn (chỉnh tay)",
+          "type": "boolean"
+        },
+        "lines": {
+          "description": "dòng phụ đề chỉnh tay, GIÂY BẢN RA (thay cho nhóm chữ tự động; o: giây bản ra của từng chữ cho karaoke)",
+          "maxItems": 600,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "end": {
+                "type": "number",
+                "minimum": 0
+              },
+              "words": {
+                "minItems": 1,
+                "maxItems": 40,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "w": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "o": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "hi": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "w",
+                    "o",
+                    "hi"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "start",
+              "end",
+              "words"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -401,12 +458,20 @@
             "duckDb": {
               "type": "number",
               "minimum": 0,
-              "maximum": 30
+              "maximum": 30,
+              "description": "0: không hạ nhạc khi nói"
             },
             "fadeOut": {
               "type": "number",
               "minimum": 0,
               "maximum": 10
+            },
+            "start": {
+              "default": 0,
+              "description": "giây của bài nhạc phát ở đầu bản ra",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 600
             }
           },
           "required": [
@@ -772,6 +837,18 @@
         "keepSourceAudio": {
           "type": "boolean",
           "const": true
+        },
+        "voiceGainDb": {
+          "default": 0,
+          "description": "nâng/hạ giọng gốc so với nhạc (cả bản vẫn chuẩn về −14 LUFS)",
+          "type": "number",
+          "minimum": -12,
+          "maximum": 12
+        },
+        "sfxOff": {
+          "default": false,
+          "description": "tắt mọi tiếng động (giữ danh sách sfx)",
+          "type": "boolean"
         }
       },
       "required": [

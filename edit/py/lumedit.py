@@ -57,6 +57,12 @@ def cmd_analyze(proxy: Path, out: Path) -> dict:
     progress("words", note=f"chép lời ({os.environ.get('FX_WHISPER') or 'small.en'}, {wordsmod.LANG})")
     ws = clip.words
     t_words = time.time() - t0
+    try:  # where whisper ran (cuda float16 | cpu int8 (why)), recorded in the words cache by fx.core.words
+        from fx.core import paths as pathsmod
+        device = json.loads(pathsmod.beside(proxy.resolve(), "words.json").read_text(encoding="utf-8")).get("device") or "?"
+    except (OSError, ValueError):
+        device = "?"
+    progress("words", note=f"whisper {device}")
     progress("quiet")
     quiet = clip.quiet
     progress("face")
@@ -85,9 +91,10 @@ def cmd_analyze(proxy: Path, out: Path) -> dict:
         "hesitations": sorted(wordsmod.HESITATIONS),
         "model": wordsmod.model_key("small.en"), "lang": wordsmod.LANG,
         "seconds": {"words": round(t_words, 1), "face": round(t_face, 1), "total": round(time.time() - t0, 1)},
+        "whisper_device": device,
     }
     out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    return {"out": str(out), "words": len(ws), "unsure": len(clip.unsure), "seconds": data["seconds"]}
+    return {"out": str(out), "words": len(ws), "unsure": len(clip.unsure), "seconds": data["seconds"], "device": device}
 
 
 # ---- shared: the EDL as AskEditor objects ------------------------------------------------------------------
