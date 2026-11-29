@@ -178,95 +178,95 @@
     </button>
   </div>
   <div class="ed-main">
-    <div class="ed-empty" id="edEmpty" data-i18n="ed.empty">Chọn video bên trái rồi bấm Dựng. Bản dựng sẽ hiện ở đây: tiến độ từng bước, video ra, chữ AI đã sửa, và ô sửa bằng lời.</div>
-    <div class="ed-card" id="edView" hidden>
-      <div class="ed-view">
-        <div class="ed-media" id="edMedia"></div>
-        <div>
-          <div class="ed-head"><span class="tt" id="edTitle"></span><span class="st" id="edStatus"></span></div>
-          <div class="jid" id="edId"></div>
-          <div class="bar" id="edBarWrap" hidden><i id="edBar"></i></div>
-          <div class="hint" id="edNote" aria-live="polite"></div>
-          <ol class="steps" id="edSteps" aria-label="Các bước" data-i18n-aria="ed.steps"></ol>
-          <div class="errmsg" id="edViewErr" role="alert"></div>
-          <div class="links" id="edLinks"></div>
+    <div class="ed-empty" id="edEmpty" data-i18n="ed.empty">Chọn video bên trái rồi bấm Dựng.</div>
+    <div class="ed-card ed-res" id="edView" hidden>
+      <div class="ed-rhead">
+        <div class="ed-rtitle"><span class="tt" id="edTitle"></span><span class="ed-dur" id="edDur"></span><span class="st" id="edStatus" hidden></span></div>
+        <div class="ed-ract">
+          <button type="button" class="ed-review" id="edReviewBtn" aria-expanded="false" aria-controls="edReviewPop" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span id="edReviewL"></span>
+          </button>
+          <a class="ed-dl" id="edDl" download hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M4 20h16"/></svg><span data-i18n="ed.mp4">Tải MP4</span></a>
+          <button type="button" class="ed-moreb" id="edMoreBtn" aria-expanded="false" aria-controls="edMorePop" aria-label="Thêm" data-i18n-aria="ed.more">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+          </button>
+        </div>
+        <div class="ed-pop" id="edReviewPop" hidden><ul class="ed-rlist" id="edReviewList"></ul></div>
+        <div class="ed-pop" id="edMorePop" hidden>
+          <div class="ed-popmeta" id="edId"></div>
+          <div class="ed-poplinks" id="edLinks"></div>
+          <h4 data-i18n="ed.specs">Thông số</h4>
           <div class="ed-checks" id="edChecks"></div>
-          <div class="fixes" id="edFixes" hidden>
-            <h4 data-i18n="ed.fixesH">Chữ AI đã sửa trong phụ đề, xem lại giúp</h4>
-            <ul id="edFixList"></ul>
+          <details class="log"><summary data-i18n="ed.log">Nhật ký</summary><pre id="edLog"></pre></details>
+          <button type="button" class="ed-delb" id="edDelete" data-i18n="ed.delete">Xoá bản dựng này</button>
+        </div>
+      </div>
+      <div class="ed-prog" id="edProg" hidden><div class="bar"><i id="edBar"></i></div><span class="ed-progt" id="edProgText" aria-live="polite"></span></div>
+      <div class="errmsg" id="edViewErr" role="alert"></div>
+      <div class="ed-body">
+        <div class="ed-stage">
+          <div class="ed-media" id="edMedia"></div>
+          <div class="ed-tl" id="edTl" hidden>
+            <div class="ed-tltrack" id="edTlTrack" aria-hidden="true"><i class="ed-tlh" id="edTlHead"></i></div>
+            <div class="ed-tlleg" aria-hidden="true"><span class="z" data-i18n="man.zooms">Zoom</span><span class="g" data-i18n="man.gfx">Đồ hoạ</span></div>
           </div>
-          <div class="fixes" id="edFigures" hidden>
-            <h4 data-i18n="ed.figuresH">Số máy nghe không chắc, chưa đưa lên đồ hoạ, nghe lại giúp</h4>
-            <ul id="edFigureList"></ul>
+        </div>
+        <section class="ed-side" id="edMan" hidden aria-label="Chỉnh" data-i18n-aria="man.h">
+          <div class="ed-mtabs" role="tablist" aria-label="Chỉnh" data-i18n-aria="man.h">
+            <button type="button" role="tab" id="edMtCap" aria-controls="edMpCap" aria-selected="true" data-i18n="man.tabCap">Phụ đề</button>
+            <button type="button" role="tab" id="edMtAud" aria-controls="edMpAud" aria-selected="false" tabindex="-1" data-i18n="man.tabAud">Nhạc &amp; tiếng</button>
+            <button type="button" role="tab" id="edMtFx" aria-controls="edMpFx" aria-selected="false" tabindex="-1" data-i18n="man.tabFx">Zoom &amp; đồ hoạ</button>
+            <button type="button" role="tab" id="edMtRev" aria-controls="edMpRev" aria-selected="false" tabindex="-1" data-i18n="ed.reviseH">Sửa bằng lời</button>
           </div>
-          <div class="ed-revise" id="edRevise" hidden>
-            <h4 data-i18n="ed.reviseH">Sửa bằng lời</h4>
-            <form id="edReviseForm" class="ed-row">
+          <div role="tabpanel" id="edMpCap" aria-labelledby="edMtCap" class="ed-mpanel">
+            <div class="ed-captop">
+              <label class="ed-mini" for="edManLook" data-i18n="man.look">Kiểu chữ</label>
+              <select class="ed-sm" id="edManLook"></select>
+              <label class="ed-minichk" title="Bọc *chữ* để đổi màu" data-i18n-title="man.hiTip"><input type="checkbox" id="edManHi" /> <span data-i18n="man.hiShort">Chữ nhấn</span></label>
+            </div>
+            <p class="hint" id="edManDraft" hidden data-i18n="man.draftNote">Bản nháp vẽ phụ đề thẳng vào nền nên chưa sửa tay được. Bỏ "nháp" rồi dựng lại.</p>
+            <ol class="ed-lines" id="edLines" aria-label="Phụ đề" data-i18n-aria="man.tabCap"></ol>
+          </div>
+          <div role="tabpanel" id="edMpAud" aria-labelledby="edMtAud" class="ed-mpanel" hidden>
+            <div class="ed-arow">
+              <label class="ed-mini" for="edManMusic" data-i18n="man.music">Nhạc</label>
+              <select class="ed-sm" id="edManMusic"></select>
+              <input type="file" id="edManMusicFile" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus" hidden />
+            </div>
+            <div class="ed-file" id="edManMusicMsg" aria-live="polite"></div>
+            <div class="ed-agrp" id="edManMusicBox">
+              <div class="ed-arow"><label class="ed-mini" for="edManGain" data-i18n="man.gainS">Âm lượng</label><input type="range" id="edManGain" min="-40" max="0" step="1" /><output id="edManGainV" for="edManGain"></output></div>
+              <div class="ed-arow"><label class="ed-mini" for="edManFade" data-i18n="man.fadeS">Fade cuối</label><input type="range" id="edManFade" min="0" max="10" step="0.5" /><output id="edManFadeV" for="edManFade"></output></div>
+              <div class="ed-arow"><label class="ed-mini" for="edManStart" data-i18n="man.startS">Bắt đầu (s)</label><input class="ed-sm ed-num" id="edManStart" type="number" min="0" max="600" step="0.5" inputmode="decimal" /></div>
+              <label class="ed-minichk"><input type="checkbox" id="edManDuck" /> <span data-i18n="man.duckS">Tự hạ khi nói</span></label>
+            </div>
+            <div class="ed-agrp">
+              <div class="ed-arow" title="Cả bản luôn chuẩn về −14 LUFS: tăng giọng tức là nhạc và tiếng động nhỏ đi tương đối." data-i18n-title="man.loudHint"><label class="ed-mini" for="edManVoice" data-i18n="man.voiceS">Giọng</label><input type="range" id="edManVoice" min="-12" max="12" step="1" /><output id="edManVoiceV" for="edManVoice"></output></div>
+              <label class="ed-minichk"><input type="checkbox" id="edManSfx" /> <span id="edManSfxL">Tiếng động</span></label>
+            </div>
+          </div>
+          <div role="tabpanel" id="edMpFx" aria-labelledby="edMtFx" class="ed-mpanel" hidden>
+            <h5 data-i18n="man.zooms">Zoom</h5>
+            <ul class="ed-fxlist" id="edManZooms"></ul>
+            <h5 data-i18n="man.gfx">Đồ hoạ</h5>
+            <ul class="ed-fxlist" id="edManGfx"></ul>
+          </div>
+          <div role="tabpanel" id="edMpRev" aria-labelledby="edMtRev" class="ed-mpanel" hidden>
+            <form id="edReviseForm" class="ed-revf">
               <label class="sr" for="edReviseText" data-i18n="ed.reviseLabel">Lời sửa</label>
-              <input class="ed-in" id="edReviseText" type="text" maxlength="1000" placeholder='Ví dụ: "bỏ 3 giây đầu", "zoom ít lại"' data-i18n-placeholder="ed.revisePh" autocomplete="off" />
+              <input class="ed-in" id="edReviseText" type="text" maxlength="1000" placeholder="bỏ 3 giây đầu…" data-i18n-placeholder="ed.revisePhS" autocomplete="off" />
               <button type="submit" id="edReviseBtn" data-i18n="ed.reviseBtn">Render lại</button>
             </form>
-            <div class="ed-presets" id="edPresets"><button type="button" data-i18n="ed.p1">bỏ 3 giây đầu</button><button type="button" data-i18n="ed.p2">zoom ít lại</button><button type="button" data-i18n="ed.p3">nhạc nhỏ lại</button><button type="button" data-i18n="ed.p4">phụ đề 2 chữ một lần</button></div>
+            <div class="ed-presets" id="edPresets"><button type="button" data-i18n="ed.p1">bỏ 3 giây đầu</button><button type="button" data-i18n="ed.p2">zoom ít lại</button><button type="button" data-i18n="ed.p3">nhạc nhỏ lại</button></div>
+            <div class="ed-hist" id="edHist" hidden><h5 data-i18n="ed.histH">Các lần sửa</h5><ol id="edHistList"></ol></div>
           </div>
-          <section class="ed-man" id="edMan" hidden aria-labelledby="edManH">
-            <h4 id="edManH" data-i18n="man.h">Chỉnh tay</h4>
-            <div class="ed-mtabs" role="tablist" aria-label="Chỉnh tay" data-i18n-aria="man.h">
-              <button type="button" role="tab" id="edMtCap" aria-controls="edMpCap" aria-selected="true" data-i18n="man.tabCap">Phụ đề</button>
-              <button type="button" role="tab" id="edMtAud" aria-controls="edMpAud" aria-selected="false" tabindex="-1" data-i18n="man.tabAud">Nhạc &amp; tiếng</button>
-              <button type="button" role="tab" id="edMtFx" aria-controls="edMpFx" aria-selected="false" tabindex="-1" data-i18n="man.tabFx">Zoom &amp; đồ hoạ</button>
-            </div>
-            <div role="tabpanel" id="edMpCap" aria-labelledby="edMtCap" class="ed-mpanel">
-              <div class="ed-mrow">
-                <label class="ed-mlab" for="edManLook" data-i18n="man.look">Kiểu chữ</label>
-                <select class="ed-in" id="edManLook"></select>
-              </div>
-              <label class="ed-check"><input type="checkbox" id="edManHi" /> <span data-i18n="man.hi">Chữ nhấn (chữ trong *sao* đổi màu)</span></label>
-              <p class="hint ed-mhint" data-i18n="man.capHint">Bấm mốc giờ để video nhảy tới dòng đó. Bọc *chữ* để nhấn.</p>
-              <p class="hint" id="edManDraft" hidden data-i18n="man.draftNote">Bản nháp vẽ phụ đề thẳng vào nền nên chưa sửa tay được. Bỏ "nháp" rồi dựng lại.</p>
-              <ol class="ed-lines" id="edLines"></ol>
-            </div>
-            <div role="tabpanel" id="edMpAud" aria-labelledby="edMtAud" class="ed-mpanel" hidden>
-              <div class="ed-mrow">
-                <label class="ed-mlab" for="edManMusic" data-i18n="man.music">Nhạc</label>
-                <select class="ed-in" id="edManMusic"></select>
-                <input type="file" id="edManMusicFile" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus" hidden />
-              </div>
-              <div class="ed-file" id="edManMusicMsg" aria-live="polite"></div>
-              <div class="ed-slider" id="edManMusicBox">
-                <label for="edManGain"><span data-i18n="man.musicGain">Âm lượng nhạc</span> <output id="edManGainV" for="edManGain"></output></label>
-                <input type="range" id="edManGain" min="-40" max="0" step="1" />
-                <label class="ed-check"><input type="checkbox" id="edManDuck" /> <span data-i18n="man.duck">Ducking: nhạc nhỏ lại khi có tiếng nói</span></label>
-                <label for="edManFade"><span data-i18n="man.fade">Fade out cuối</span> <output id="edManFadeV" for="edManFade"></output></label>
-                <input type="range" id="edManFade" min="0" max="10" step="0.5" />
-                <div class="ed-mrow">
-                  <label class="ed-mlab" for="edManStart" data-i18n="man.start">Nhạc bắt đầu từ giây</label>
-                  <input class="ed-in ed-num" id="edManStart" type="number" min="0" max="600" step="0.5" inputmode="decimal" />
-                </div>
-              </div>
-              <div class="ed-slider">
-                <label for="edManVoice"><span data-i18n="man.voice">Âm lượng giọng (so với nhạc)</span> <output id="edManVoiceV" for="edManVoice"></output></label>
-                <input type="range" id="edManVoice" min="-12" max="12" step="1" />
-              </div>
-              <p class="hint" data-i18n="man.loudHint">Cả bản luôn chuẩn về −14 LUFS: tăng giọng tức là nhạc và tiếng động nhỏ đi tương đối.</p>
-              <label class="ed-check"><input type="checkbox" id="edManSfx" /> <span id="edManSfxL">Tiếng động (sfx)</span></label>
-            </div>
-            <div role="tabpanel" id="edMpFx" aria-labelledby="edMtFx" class="ed-mpanel" hidden>
-              <h5 data-i18n="man.zooms">Zoom</h5>
-              <ul class="ed-fxlist" id="edManZooms"></ul>
-              <h5 data-i18n="man.gfx">Đồ hoạ</h5>
-              <ul class="ed-fxlist" id="edManGfx"></ul>
-            </div>
-            <div class="errmsg" id="edManErr" role="alert"></div>
-            <div class="ed-mbar">
-              <span class="ed-mdirty" id="edManDirty" aria-live="polite"></span>
-              <button type="button" class="ed-mreset" id="edManReset" data-i18n="man.reset">Bỏ thay đổi</button>
-              <button type="button" class="ed-mapply" id="edManApply" data-i18n="man.apply">Áp dụng</button>
-            </div>
-          </section>
-          <div class="ed-hist" id="edHist" hidden><h4 data-i18n="ed.histH">Các lần sửa</h4><ol id="edHistList"></ol></div>
-          <details class="log"><summary data-i18n="ed.log">Nhật ký</summary><pre id="edLog"></pre></details>
-          <div class="links ed-danger"><button type="button" id="edDelete" data-i18n="ed.delete">Xoá bản dựng này</button></div>
-        </div>
+          <div class="errmsg" id="edManErr" role="alert"></div>
+          <div class="ed-mbar" id="edManBar" hidden>
+            <span class="ed-mdirty" id="edManDirty" aria-live="polite"></span>
+            <button type="button" class="ed-mreset" id="edManReset" data-i18n="man.reset">Bỏ thay đổi</button>
+            <button type="button" class="ed-mapply" id="edManApply" data-i18n="man.apply">Áp dụng</button>
+          </div>
+        </section>
       </div>
     </div>
     <h2 data-i18n="ed.listH">Các bản đã dựng</h2>

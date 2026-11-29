@@ -376,7 +376,7 @@
     'ed.notesPh': 'Ví dụ: bỏ câu chào đầu, giữ đoạn cuối kêu gọi theo dõi',
     'ed.draft': 'Bản nháp nhanh (phụ đề đơn giản, nhanh hơn ~1 phút)',
     'ed.go': 'Dựng',
-    'ed.empty': 'Chọn video bên trái rồi bấm Dựng. Bản dựng sẽ hiện ở đây: tiến độ từng bước, video ra, chữ AI đã sửa, và ô sửa bằng lời.',
+    'ed.empty': 'Chọn video bên trái rồi bấm Dựng.',
     'ed.steps': 'Các bước',
     'ed.fixesH': 'Chữ AI đã sửa trong phụ đề, xem lại giúp',
     'ed.reviseH': 'Sửa bằng lời',
@@ -437,7 +437,7 @@
     'man.start': 'Nhạc bắt đầu từ giây',
     'man.voice': 'Âm lượng giọng (so với nhạc)',
     'man.loudHint': 'Cả bản luôn chuẩn về −14 LUFS: tăng giọng tức là nhạc và tiếng động nhỏ đi tương đối.',
-    'man.sfx': (v) => `Tiếng động (sfx)${v.n ? ` · ${v.n} tiếng` : ' · bản này không có'}`,
+    'man.sfx': (v) => `Tiếng động${v.n ? ` · ${v.n}` : ' · không có'}`,
     'man.zooms': 'Zoom',
     'man.gfx': 'Đồ hoạ',
     'man.zoomKind': (v) => `${v.kind === 'punch' ? 'Zoom giật' : 'Zoom đẩy'} ×${v.scale}`,
@@ -499,6 +499,21 @@
     'ed.figuresH': 'Số máy nghe không chắc, chưa đưa lên đồ hoạ, nghe lại giúp',
     'ed.figAt': '{s} s nguồn',
     'ed.figHeard': 'nghe lại: “{h}”',
+    'ed.more': 'Thêm',
+    'ed.review': (v) => `Cần xem lại (${v.n})`,
+    'ed.revFixes': 'Chữ AI sửa',
+    'ed.revFigs': 'Số chưa chắc',
+    'ed.specs': 'Thông số',
+    'ed.stepOf': '{i}/{n} · {step} · {p}%',
+    'ed.revisePhS': 'bỏ 3 giây đầu…',
+    'man.hiShort': 'Chữ nhấn',
+    'man.hiTip': 'Bọc *chữ* để đổi màu',
+    'man.gainS': 'Âm lượng',
+    'man.fadeS': 'Fade cuối',
+    'man.startS': 'Bắt đầu (s)',
+    'man.duckS': 'Tự hạ khi nói',
+    'man.voiceS': 'Giọng',
+    'man.dirtyS': (v) => `${v.n} thay đổi`,
     'ed.cutRepairs': (v) => `đã sửa ${v.n} vết cắt lẹm chữ`,
 
     // ---- Tạo mẫu từ video (learn-panel.js) ----
@@ -989,7 +1004,7 @@
     'ed.notesPh': 'e.g. cut the opening greeting, keep the follow call at the end',
     'ed.draft': 'Quick draft (simple captions, ~1 min faster)',
     'ed.go': 'Build',
-    'ed.empty': "Pick a video on the left, then hit Build. Your edit shows up here: step-by-step progress, the output video, words AI fixed, and a box to request changes.",
+    'ed.empty': 'Pick a video on the left, then hit Build.',
     'ed.steps': 'Steps',
     'ed.fixesH': 'Words AI fixed in the captions — please check',
     'ed.reviseH': 'Request changes',
@@ -1050,7 +1065,7 @@
     'man.start': 'Music starts at second',
     'man.voice': 'Voice volume (vs. music)',
     'man.loudHint': 'The whole mix is always normalised to −14 LUFS: a louder voice means relatively quieter music and effects.',
-    'man.sfx': (v) => `Sound effects (sfx)${v.n ? ` · ${v.n}` : ' · none in this edit'}`,
+    'man.sfx': (v) => `Sound effects${v.n ? ` · ${v.n}` : ' · none'}`,
     'man.zooms': 'Zooms',
     'man.gfx': 'Graphics',
     'man.zoomKind': (v) => `${v.kind === 'punch' ? 'Punch zoom' : 'Push zoom'} ×${v.scale}`,
@@ -1112,6 +1127,21 @@
     'ed.figuresH': "Numbers the machine wasn't sure it heard, left off the graphics: please listen again",
     'ed.figAt': '{s} s in source',
     'ed.figHeard': 'heard again as: “{h}”',
+    'ed.more': 'More',
+    'ed.review': (v) => `Review (${v.n})`,
+    'ed.revFixes': 'AI-fixed words',
+    'ed.revFigs': 'Unsure numbers',
+    'ed.specs': 'Specs',
+    'ed.stepOf': '{i}/{n} · {step} · {p}%',
+    'ed.revisePhS': 'cut the first 3 seconds…',
+    'man.hiShort': 'Highlights',
+    'man.hiTip': 'Wrap *words* to highlight',
+    'man.gainS': 'Volume',
+    'man.fadeS': 'Fade out',
+    'man.startS': 'Start (s)',
+    'man.duckS': 'Duck under voice',
+    'man.voiceS': 'Voice',
+    'man.dirtyS': (v) => `${v.n} change${S(v.n)}`,
     'ed.cutRepairs': (v) => `fixed ${v.n} cut${S(v.n)} that clipped words`,
 
     // ---- Create a template from a video (learn-panel.js) ----
@@ -1288,6 +1318,7 @@
     root.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
     root.querySelectorAll('[data-i18n-placeholder]').forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
     root.querySelectorAll('[data-i18n-aria]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
+    root.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = t(el.dataset.i18nTitle); });
   }
   function syncSwitch() {
     document.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));

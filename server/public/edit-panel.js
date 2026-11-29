@@ -2,7 +2,6 @@
 // API: GET /api/edit-options, GET/POST /api/edits, GET /api/edits/:id, POST /api/edits/:id/revise (edit/http.mjs)
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtMB = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB');
   const I = window.I18N;
   const t = (k, v) => I.t(k, v);
@@ -144,9 +143,9 @@
   // danh sách nhạc (vẽ lại khi đổi ngôn ngữ, giữ lựa chọn)
   function renderMusic() {
     const sel = $('#edMusic'), keep = sel.value;
-    sel.innerHTML = `<option value="none">${esc(t('ed.noMusic'))}</option>`
-      + (state.opts?.music || []).map((m) => `<option value="${esc(m.id)}">${esc(t('ed.musicSynth', { id: m.id, desc: I.srv(m.desc) }))}</option>`).join('')
-      + `<option value="file">${esc(t('ed.musicFile'))}</option>`;
+    sel.replaceChildren(new Option(t('ed.noMusic'), 'none'),
+      ...(state.opts?.music || []).map((m) => new Option(t('ed.musicSynth', { id: m.id, desc: I.srv(m.desc) }), m.id)),
+      new Option(t('ed.musicFile'), 'file'));
     if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
   }
   // radiogroup: bấm hoặc mũi tên chọn kiểu; chỉ nút đang chọn nằm trong thứ tự Tab (roving tabindex)
@@ -238,6 +237,8 @@
   });
 
   // ---- bản đang xem ------------------------------------------------------------------------------------------------
+  // Màn kết quả kiểu trình edit: 1 dòng đầu (tên · thời lượng · Cần xem lại · Tải MP4 · ⋯), trái là player + thanh
+  // thời gian, phải là bảng chỉnh có tab. Chữ từ server chỉ vào DOM qua textContent / new Option (luật P2).
   async function loadList() {
     let list = [];
     try { list = await fetch('/api/edits').then((r) => r.json()); } catch { return; }
@@ -263,6 +264,7 @@
   function select(id, view) {
     state.current = id;
     document.querySelectorAll('.ed-item').forEach((b) => b.classList.toggle('sel', b.dataset.id === id));
+    closePops();
     if (view) render(view);
     poll();
   }
@@ -277,75 +279,176 @@
     else loadList();
   }
 
+  const fmtDur = (s) => { const x = Math.max(0, Math.round(s)); return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`; };
+  const fmtT = (s) => { const x = Math.max(0, Math.round(s * 10) / 10); const m = Math.floor(x / 60); return `${m}:${(x - m * 60).toFixed(1).padStart(4, '0')}`; };
+  // chỉ nhận đường dẫn cùng gốc ("/edits/…"), không nhận javascript:, //host…
+  const safeUrl = (u) => (typeof u === 'string' && /^\/(?!\/)/.test(u) ? u : null);
+  const video = () => $('#edMedia video');
+  function seek(at, play) {
+    const v = video(); if (!v || !Number.isFinite(at)) return;
+    v.currentTime = Math.max(0, at + 0.02);
+    if (play) v.play().catch(() => {});
+  }
+  const narrow = () => window.matchMedia('(max-width: 767px)').matches;
+
+  // ---- menu bật lên: "Cần xem lại" và "⋯" ----
+  const POPS = ['#edReviewBtn', '#edMoreBtn'];
+  function setPop(btnSel, open) {
+    const b = $(btnSel); const p = $('#' + b.getAttribute('aria-controls'));
+    p.hidden = !open; b.setAttribute('aria-expanded', String(open));
+  }
+  function closePops(except) { POPS.forEach((b) => { if (b !== except) setPop(b, false); }); }
+  POPS.forEach((sel) => $(sel).addEventListener('click', () => {
+    const p = $('#' + $(sel).getAttribute('aria-controls')); const open = p.hidden;
+    closePops(sel); setPop(sel, open);
+    if (open) p.querySelector('a[href], button:not(:disabled), summary')?.focus();
+  }));
+  document.addEventListener('click', (e) => { if (!e.target.closest?.('.ed-pop, #edReviewBtn, #edMoreBtn')) closePops(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const open = POPS.find((s) => !$('#' + $(s).getAttribute('aria-controls')).hidden);
+    if (open) { closePops(); $(open).focus(); }
+  });
+
+  // ---- "Cần xem lại": chữ AI sửa + số nghe không chắc; giờ nguồn → giờ bản ra theo đoạn giữ của EDL ----
+  const EDL = { key: null, keep: null, words: null };
+  async function loadEdl(v) {
+    const url = safeUrl(v.links?.edl); const key = `${v.id}|${v.links?.out || ''}`;
+    if (!url || EDL.key === key) return;
+    EDL.key = key; EDL.keep = null; EDL.words = null;
+    try {
+      const e = await fetch(url, { cache: 'no-store' }).then((r) => r.json());
+      if (EDL.key !== key) return;
+      EDL.keep = Array.isArray(e.keep) ? e.keep.filter((k) => Number.isFinite(k.start) && Number.isFinite(k.end)) : null;
+      EDL.words = new Map((e.captions?.words || []).filter((w) => Number.isFinite(w.start)).map((w) => [w.i, w.start]));
+      if (state.view?.id === v.id) renderReview(state.view);
+    } catch { /* không có EDL: mục vẫn hiện, chỉ không nhảy được */ }
+  }
+  function toOut(src) {
+    if (!EDL.keep || !Number.isFinite(src)) return null;
+    let acc = 0;
+    for (const k of EDL.keep) {
+      if (src < k.start) return acc;
+      if (src <= k.end) return acc + (src - k.start);
+      acc += k.end - k.start;
+    }
+    return null;
+  }
+  function reviewItems(v) {
+    const fixes = (v.fixes || []).map((f) => ({ kind: 'fix', f, at: toOut(EDL.words?.get(f.word)) }));
+    const figs = (v.checks?.figures || []).map((f) => ({ kind: 'fig', f, at: toOut(f.at) }));
+    return { fixes, figs, n: fixes.length + figs.length };
+  }
+  function reviewRow(it) {
+    const li = el('li');
+    const b = el('button', 'ed-ritem'); b.type = 'button';
+    const at = it.at;
+    if (at != null) b.dataset.t = String(at); else b.disabled = true;
+    const tx = el('span', 'rx');
+    if (it.kind === 'fix') tx.append(el('s', null, it.f.heard), ' → ', el('b', null, it.f.text || t('ed.hidden')));
+    else {
+      tx.append(el('b', null, it.f.text), ' · ', el('s', null, it.f.said));
+      if (it.f.why) b.title = String(it.f.why);
+    }
+    if (at != null) b.setAttribute('aria-label', `${fmtT(at)} · ${tx.textContent}`);
+    b.append(el('span', 'tm', at != null ? fmtT(at) : '–'), tx);
+    li.append(b);
+    return li;
+  }
+  function renderReview(v) {
+    const r = reviewItems(v);
+    $('#edReviewBtn').hidden = !r.n;
+    $('#edReviewL').textContent = t('ed.review', { n: r.n });
+    if (!r.n) { setPop('#edReviewBtn', false); $('#edReviewList').replaceChildren(); return; }
+    const out = [];
+    if (r.fixes.length) out.push(el('li', 'h', t('ed.revFixes')), ...r.fixes.map(reviewRow));
+    if (r.figs.length) out.push(el('li', 'h', t('ed.revFigs')), ...r.figs.map(reviewRow));
+    $('#edReviewList').replaceChildren(...out);
+  }
+  $('#edReviewList').addEventListener('click', (e) => {
+    const b = e.target.closest('.ed-ritem'); if (!b || b.disabled) return;
+    document.querySelectorAll('.ed-ritem.on').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    seek(Number(b.dataset.t), true);
+    if (narrow()) { closePops(); video()?.scrollIntoView({ block: 'nearest' }); }
+  });
+
   let lastOut = null;
   function render(v) {
     state.view = v;
     $('#edEmpty').hidden = true; $('#edView').hidden = false;
     const busy = ['queued', 'running'].includes(v.status);
-    $('#edTitle').textContent = v.sourceName || v.id;
+    const name = v.sourceName || v.id;
+    $('#edTitle').textContent = name; $('#edTitle').title = name;
+    const dur = v.checks?.edl?.outSeconds;
+    $('#edDur').textContent = Number.isFinite(dur) && !busy ? fmtDur(dur) : '';
     $('#edId').textContent = `${viewStyleName(v)} · ${v.id}`;
     const st = $('#edStatus');
+    st.hidden = v.status === 'done';
     st.className = 'st ' + (v.status === 'done' ? 'done' : v.status === 'error' ? 'error' : 'run');
     st.textContent = busy ? t(v.status === 'queued' ? 'ed.waitTurn' : v.action === 'revise' ? 'ed.revising' : v.action === 'manual' ? 'man.running' : 'ed.st.running') : stLabel(v.status);
-    // bước (sửa bằng lời bắt đầu từ "LLM lập EDL"; chỉnh tay từ "render nền" hoặc "phụ đề")
+    // tiến độ: 1 thanh + tên bước đang chạy (không còn list các bước)
     const steps = v.steps || [];
-    const from = v.action === 'revise' ? 2 : v.action === 'manual' ? (v.stepFrom ?? 4) : 0;
-    $('#edSteps').innerHTML = steps.map((s, i) => {
-      let cls = '';
-      if (i < from) cls = 'done';
-      else if (v.status === 'done') cls = 'done';
-      else if (busy && i < v.stepIndex) cls = 'done';
-      else if (busy && i === v.stepIndex) cls = 'now';
-      return `<li class="${cls}"><span>${esc(I.srv(s))}</span><span class="pc">${cls === 'now' ? `${v.pct || 0}%` : ''}</span></li>`;
-    }).join('');
-    const doneSteps = v.status === 'done' ? steps.length : Math.max(0, v.stepIndex) + (v.pct || 0) / 100;
-    $('#edBar').style.width = `${Math.min(100, (doneSteps / Math.max(1, steps.length)) * 100)}%`;
-    $('#edBarWrap').hidden = !busy;
-    $('#edNote').textContent = busy ? (v.note || '') : '';
-    // lỗi
+    $('#edProg').hidden = !busy;
+    if (busy) {
+      const i = Math.max(0, Math.min(steps.length - 1, v.stepIndex ?? 0));
+      const done = i + (v.pct || 0) / 100;
+      $('#edBar').style.width = `${Math.min(100, (done / Math.max(1, steps.length)) * 100)}%`;
+      $('#edProgText').textContent = v.status === 'queued' || !steps.length ? t('ed.waitTurn')
+        : t('ed.stepOf', { i: i + 1, n: steps.length, step: I.srv(steps[i]), p: v.pct || 0 });
+      $('#edProgText').title = v.note || '';
+    }
     $('#edViewErr').textContent = v.status === 'error' ? (v.error || t('ed.err')) : v.reviseError ? t('ed.reviseErr', { e: v.reviseError }) : '';
     // video
     const media = $('#edMedia');
-    if (v.links?.out && v.links.out !== lastOut) {
-      lastOut = v.links.out;
-      media.innerHTML = `<video controls playsinline preload="metadata" src="${esc(v.links.out)}"></video>`;
-    } else if (!v.links?.out) {
+    const out = safeUrl(v.links?.out);
+    if (out && out !== lastOut) {
+      lastOut = out;
+      const vid = document.createElement('video');
+      vid.controls = true; vid.playsInline = true; vid.preload = 'metadata'; vid.src = out;
+      media.replaceChildren(vid);
+    } else if (!out) {
       lastOut = null;
-      media.innerHTML = v.links?.preview ? `<img src="${esc(v.links.preview)}" alt="${esc(t('ed.previewAlt'))}">` : `<span>${esc(t('ed.mediaEmpty'))}</span>`;
+      const pv = safeUrl(v.links?.preview);
+      if (pv) { const img = document.createElement('img'); img.src = pv; img.alt = t('ed.previewAlt'); media.replaceChildren(img); }
+      else media.replaceChildren(el('span', null, t('ed.mediaEmpty')));
     }
-    $('#edLinks').innerHTML = [
-      v.links?.out ? `<a href="${esc(v.links.out)}" download>${esc(t('ed.mp4'))}</a>` : '',
-      v.links?.previewFinal ? `<a href="${esc(v.links.previewFinal)}" target="_blank" rel="noopener">${esc(t('ed.gridOut'))}</a>` : '',
-      v.links?.edl ? `<a href="${esc(v.links.edl)}" target="_blank" rel="noopener">EDL</a>` : '',
-    ].join('');
-    // chữ LLM sửa
-    const fx = v.fixes || [];
-    $('#edFixes').hidden = !fx.length;
-    $('#edFixList').innerHTML = fx.map((f) => `<li><s>${esc(f.heard)}</s> → <b>${f.text ? esc(f.text) : esc(t('ed.hidden'))}</b></li>`).join('');
-    // số không chắc (không in lên đồ hoạ)
-    const figs = v.checks?.figures || [];
-    $('#edFigures').hidden = !figs.length;
-    $('#edFigureList').innerHTML = figs.map((f) => `<li title="${esc(f.why)}"><b>${esc(f.text)}</b>${f.at != null ? ` · ${esc(t('ed.figAt', { s: f.at.toFixed(1) }))}` : ''} · <s>${esc(f.said)}</s>${f.heard ? ` → ${esc(t('ed.figHeard', { h: f.heard }))}` : ''}</li>`).join('');
-    // kiểm
+    const dl = $('#edDl'); dl.hidden = !out; if (out) dl.href = out; else dl.removeAttribute('href');
+    // menu ⋯: lưới khung, EDL, thông số
+    const link = (u, label) => { const a = el('a', null, label); a.href = u; a.target = '_blank'; a.rel = 'noopener'; return a; };
+    const pf = safeUrl(v.links?.previewFinal); const edl = safeUrl(v.links?.edl);
+    $('#edLinks').replaceChildren(...[pf && link(pf, t('ed.gridOut')), edl && link(edl, 'EDL')].filter(Boolean));
     const c = v.checks || {};
     const bits = [];
-    if (c.edl) bits.push(esc(t('ed.checksEdl', { out: c.edl.outSeconds ?? '', rm: c.edl.removedSeconds, z: c.edl.zooms })));
-    if (c.overcut) bits.push(c.overcut.lost?.length || c.overcut.chopped?.length ? `<span class="bad">${esc(t('ed.overcut', { v: c.overcut.verdict }))}</span>` : `<span class="ok">${esc(t('ed.noOvercut'))}</span>`);
-    if (c.cutRepairs?.length) bits.push(esc(t('ed.cutRepairs', { n: c.cutRepairs.length })));
-    if (c.loudness) bits.push(`${c.loudness.lufs} LUFS`);
-    if (c.qc?.fails?.length) bits.push(`qc: ${esc(c.qc.fails.join('; '))}`);
-    $('#edChecks').innerHTML = bits.join(' · ');
-    // sửa bằng lời
-    $('#edReviseBtn').disabled = busy || v.status !== 'done';
+    if (c.edl) bits.push(el('span', null, t('ed.checksEdl', { out: c.edl.outSeconds ?? '', rm: c.edl.removedSeconds, z: c.edl.zooms })));
+    if (c.overcut) bits.push(c.overcut.lost?.length || c.overcut.chopped?.length ? el('span', 'bad', t('ed.overcut', { v: c.overcut.verdict })) : el('span', 'ok', t('ed.noOvercut')));
+    if (c.cutRepairs?.length) bits.push(el('span', null, t('ed.cutRepairs', { n: c.cutRepairs.length })));
+    if (c.loudness) bits.push(el('span', null, `${c.loudness.lufs} LUFS`));
+    if (c.qc?.fails?.length) bits.push(el('span', null, `qc: ${c.qc.fails.join('; ')}`));
+    $('#edChecks').replaceChildren(...bits.flatMap((b, k) => (k ? [' · ', b] : [b])));
+    $('#edLog').textContent = (v.log || []).join('\n');
     $('#edDelete').disabled = busy;
-    $('#edRevise').hidden = !(v.links?.out || v.status === 'done');
+    // cần xem lại
+    renderReview(v);
+    if (out && !busy) loadEdl(v);
+    // sửa bằng lời + các lần sửa
+    $('#edReviseBtn').disabled = busy || v.status !== 'done';
     const revs = v.revisions || [];
     $('#edHist').hidden = !revs.length;
-    const play = (u) => (u ? ` <a href="${esc(u)}" target="_blank" rel="noopener">${esc(t('man.watch'))}</a>` : '');
-    $('#edHistList').innerHTML = (v.originalUrl && revs.length ? `<li class="orig">${esc(t('man.original'))}${play(v.originalUrl)}</li>` : '')
-      + revs.map((r) => `<li${r.manual ? ' class="man"' : ''}>${r.manual ? `<span class="tag">${esc(t('man.tag'))}</span> ${esc(r.instruction)}` : `"${esc(r.instruction)}"`}${r.notes ? ` — ${esc(r.notes)}` : ''}${r.manual && r.seconds ? ` · ${esc(t('man.took', { s: Math.round(r.seconds) }))}` : ''}${play(r.url)}</li>`).join('');
+    const watch = (u) => { const s = safeUrl(u); if (!s) return []; const a = el('a', null, t('man.watch')); a.href = s; a.target = '_blank'; a.rel = 'noopener'; return [' ', a]; };
+    const hist = [];
+    if (v.originalUrl && revs.length) { const li = el('li', 'orig', t('man.original')); li.append(...watch(v.originalUrl)); hist.push(li); }
+    for (const r of revs) {
+      const li = el('li', r.manual ? 'man' : null);
+      if (r.manual) li.append(el('span', 'tag', t('man.tag')), ' ', r.instruction || '');
+      else li.append(`"${r.instruction || ''}"`);
+      if (r.notes) li.append(` — ${r.notes}`);
+      if (r.manual && r.seconds) li.append(` · ${t('man.took', { s: Math.round(r.seconds) })}`);
+      li.append(...watch(r.url));
+      hist.push(li);
+    }
+    $('#edHistList').replaceChildren(...hist);
     Man.onView(v, busy);
-    $('#edLog').textContent = (v.log || []).join('\n');
   }
 
   async function revise(text) {
@@ -362,6 +465,7 @@
   $('#edDelete').addEventListener('click', async () => {
     const id = state.current; if (!id) return;
     if (!confirm(t('ed.confirmDel'))) return;
+    closePops();
     const r = await fetch(`/api/edits/${encodeURIComponent(id)}`, { method: 'DELETE' });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { $('#edViewErr').textContent = j.error || t('err.status', { s: r.status }); return; }
@@ -374,14 +478,13 @@
   $('#edPresets').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) $('#edReviseText').value = b.textContent; $('#edReviseText').focus(); });
 
   // ---- chỉnh tay (GET/POST /api/edits/:id/manual, POST /api/edits/:id/music) ------------------------------------
-  // Bảng dòng phụ đề (giây bản ra), nhạc, giọng, sfx, zoom, đồ hoạ. Sửa trong trang (bản nháp cục bộ), bấm Áp dụng
+  // Phụ đề dạng transcript (giây bản ra), nhạc, giọng, sfx, zoom, đồ hoạ. Sửa trong trang (bản nháp cục bộ), bấm Áp dụng
   // thì gửi một bản vá chỉ gồm phần đã đổi; server dựng lại lớp cần thiết ra out-r<n>.mp4.
   const Man = (() => {
-    const M = { id: null, outKey: null, orig: null, cur: null, loading: false };
+    const M = { id: null, outKey: null, orig: null, cur: null, loading: false, sel: -1, now: -1 };
     const clone = (x) => JSON.parse(JSON.stringify(x));
     const sec = (x) => (Math.round(x * 100) / 100).toFixed(2);
     const db = (x) => `${x > 0 ? '+' : ''}${x} dB`;
-    const video = () => $('#edMedia video');
     const isBusy = () => !!state.view && ['queued', 'running'].includes(state.view.status);
 
     async function load(id) {
@@ -391,28 +494,51 @@
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
         if (id !== M.id) return;
-        M.orig = j; M.cur = clone(j); $('#edManErr').textContent = '';
+        M.orig = j; M.cur = clone(j); M.sel = -1; M.now = -1; $('#edManErr').textContent = '';
         paint();
-      } catch (e) { if (id === M.id) $('#edManErr').textContent = t('man.loadErr', { e: I.srv(e.message) }); } finally { M.loading = false; paintDirty(); }
+      } catch (e) { if (id === M.id) $('#edManErr').textContent = t('man.loadErr', { e: I.srv(e.message) }); } finally { M.loading = false; paintTabs(); paintDirty(); }
     }
     // gọi mỗi lần vẽ bản edit: tải lại khi đổi bản hoặc có video ra mới
     function onView(v, busy) {
       const ready = v.status === 'done' && !!v.links?.out;
-      if (v.id !== M.id) { M.id = v.id; M.orig = M.cur = null; M.outKey = null; $('#edManErr').textContent = ''; }
-      $('#edMan').hidden = !M.orig && !ready;
-      if (M.orig) paintDirty();
-      if (!ready || busy) return;
-      const key = `${v.id}|${v.links.out}`;
-      if (key === M.outKey) return;
-      M.outKey = key; load(v.id);
+      if (v.id !== M.id) { M.id = v.id; M.orig = M.cur = null; M.outKey = null; $('#edManErr').textContent = ''; $('#edLines').replaceChildren(); }
+      $('#edMan').hidden = !M.orig && !ready && !v.links?.out;
+      $('#edView').classList.toggle('solo', $('#edMan').hidden);
+      const key = ready ? `${v.id}|${v.links.out}` : null;
+      if (key && !busy && key !== M.outKey) { M.outKey = key; load(v.id); } // load() đặt M.loading ngay (trước await)
+      paintTabs();
+      paintDirty();
+      paintTl();
     }
+
+    // ---- tab: chưa tải được phần chỉnh tay thì chỉ còn "Sửa bằng lời" ----
+    const tabsEl = [...document.querySelectorAll('.ed-mtabs [role="tab"]')];
+    function pickTab(b, focus) {
+      tabsEl.forEach((x) => { const on = x === b; x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1; $('#' + x.getAttribute('aria-controls')).hidden = !on; });
+      if (focus) b.focus();
+      if (b.id === 'edMtCap') scrollToNow(true);
+    }
+    function paintTabs() {
+      const has = !!M.cur;
+      tabsEl.forEach((x) => { if (x.id !== 'edMtRev') x.disabled = !has; });
+      const sel = tabsEl.find((x) => x.getAttribute('aria-selected') === 'true');
+      if (!has && sel && sel.id !== 'edMtRev' && !M.loading) { pickTab($('#edMtRev')); M.autoRev = true; }
+      else if (has && M.autoRev) { M.autoRev = false; if (sel?.id === 'edMtRev') pickTab($('#edMtCap')); }
+    }
+    tabsEl.forEach((b) => b.addEventListener('click', () => pickTab(b)));
+    $('.ed-mtabs').addEventListener('keydown', (e) => {
+      const on = tabsEl.filter((x) => !x.disabled);
+      const i = on.indexOf(document.activeElement); if (i < 0) return;
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (step) { e.preventDefault(); pickTab(on[(i + step + on.length) % on.length], true); }
+    });
 
     // ---- vẽ ----
     const musicLabel = (name) => (!name ? '' : name.startsWith('synth:') ? t('man.synth', { id: name.slice(6) }) : name);
     function paint() {
       const c = M.cur; if (!c) return;
-      $('#edMan').hidden = false;
-      $('#edManLook').innerHTML = c.captions.looks.map((l) => `<option value="${esc(l.id)}">${esc(I.lang === 'en' ? l.nameEn : l.name)}</option>`).join('');
+      $('#edMan').hidden = false; $('#edView').classList.remove('solo');
+      $('#edManLook').replaceChildren(...c.captions.looks.map((l) => new Option(I.lang === 'en' ? l.nameEn : l.name, l.id)));
       $('#edManLook').value = c.captions.look;
       $('#edManHi').checked = c.captions.highlights;
       $('#edManDraft').hidden = !c.draft;
@@ -420,22 +546,36 @@
       paintLines();
       const mu = c.music;
       const opts = [];
-      if (M.orig.music.on) opts.push(`<option value="keep">${esc(t('man.musicKeep', { name: musicLabel(M.orig.music.name) }))}</option>`);
-      opts.push(`<option value="none">${esc(t('ed.noMusic'))}</option>`);
-      for (const s of mu.synth) opts.push(`<option value="synth:${esc(s)}">${esc(t('man.synth', { id: s }))}</option>`);
-      for (const u of mu.uploads) opts.push(`<option value="upload:${esc(u.file)}">${esc(t('man.uploaded', { name: u.name }))}</option>`);
-      opts.push(`<option value="file">${esc(t('ed.musicFile'))}</option>`);
-      $('#edManMusic').innerHTML = opts.join('');
+      if (M.orig.music.on) opts.push(new Option(t('man.musicKeep', { name: musicLabel(M.orig.music.name) }), 'keep'));
+      opts.push(new Option(t('ed.noMusic'), 'none'));
+      for (const s of mu.synth) opts.push(new Option(t('man.synth', { id: s }), `synth:${s}`));
+      for (const u of mu.uploads) opts.push(new Option(t('man.uploaded', { name: u.name }), `upload:${u.file}`));
+      opts.push(new Option(t('ed.musicFile'), 'file'));
+      $('#edManMusic').replaceChildren(...opts);
       $('#edManMusic').value = mu.source || (M.orig.music.on ? 'keep' : 'none');
       $('#edManGain').value = mu.gainDb; $('#edManDuck').checked = mu.duck; $('#edManFade').value = mu.fadeOut; $('#edManStart').value = mu.start;
       $('#edManVoice').value = c.voice.gainDb;
       $('#edManSfx').checked = c.sfx.on; $('#edManSfx').disabled = !c.sfx.count;
       $('#edManSfxL').textContent = t('man.sfx', { n: c.sfx.count });
       paintAudioOut();
-      const rm = (on, what) => `<button type="button" class="ed-mx" aria-pressed="${on}" aria-label="${esc(on ? t('man.undoN', { what }) : t('man.removeN', { what }))}">${esc(on ? t('man.undo') : t('man.remove'))}</button>`;
-      $('#edManZooms').innerHTML = c.zooms.length ? c.zooms.map((z) => `<li data-n="${z.n}" class="${z.gone ? 'gone' : ''}"><button type="button" class="ed-tm" data-t="${z.at}" aria-label="${esc(t('man.jump', { s: sec(z.at) }))}">${sec(z.at)}</button><span>${esc(t('man.zoomKind', { kind: z.kind, scale: z.scale.toFixed(2) }))}</span>${rm(!!z.gone, `zoom ${sec(z.at)} s`)}</li>`).join('') : `<li class="none">${esc(t('man.noZoom'))}</li>`;
-      $('#edManGfx').innerHTML = c.graphics.length ? c.graphics.map((g) => `<li data-id="${esc(g.id)}" class="${g.gone ? 'gone' : ''}"><button type="button" class="ed-tm" data-t="${g.at}" aria-label="${esc(t('man.jump', { s: sec(g.at) }))}">${sec(g.at)}</button><span>${esc(g.type)}${g.title ? ` · ${esc(String(g.title).slice(0, 40))}` : ''}</span>${rm(!!g.gone, `${g.type} ${sec(g.at)} s`)}</li>`).join('') : `<li class="none">${esc(t('man.noGfx'))}</li>`;
+      $('#edManZooms').replaceChildren(...(c.zooms.length ? c.zooms.map((z) => fxRow(z.at, t('man.zoomKind', { kind: z.kind, scale: z.scale.toFixed(2) }), !!z.gone, `zoom ${sec(z.at)} s`, { n: String(z.n) })) : [el('li', 'none', t('man.noZoom'))]));
+      $('#edManGfx').replaceChildren(...(c.graphics.length ? c.graphics.map((g) => fxRow(g.at, `${g.type}${g.title ? ` · ${String(g.title).slice(0, 40)}` : ''}`, !!g.gone, `${g.type} ${sec(g.at)} s`, { id: String(g.id) })) : [el('li', 'none', t('man.noGfx'))]));
+      paintTl();
       paintDirty();
+    }
+    function tmBtn(at) {
+      const b = el('button', 'ed-tm', fmtT(at)); b.type = 'button'; b.dataset.t = String(at);
+      b.setAttribute('aria-label', t('man.jump', { s: sec(at) }));
+      return b;
+    }
+    function fxRow(at, label, gone, what, data) {
+      const li = el('li', gone ? 'gone' : null);
+      Object.assign(li.dataset, data);
+      const x = el('button', 'ed-mx', gone ? t('man.undo') : t('man.remove')); x.type = 'button';
+      x.setAttribute('aria-pressed', String(gone));
+      x.setAttribute('aria-label', gone ? t('man.undoN', { what }) : t('man.removeN', { what }));
+      li.append(tmBtn(at), el('span', null, label), x);
+      return li;
     }
     function paintAudioOut() {
       $('#edManGainV').textContent = db(Number($('#edManGain').value));
@@ -454,26 +594,59 @@
       });
       return bad;
     }
+    // một dòng transcript: mốc giờ nhỏ + chữ sửa tại chỗ; giờ bắt đầu/kết thúc và Tách/Gộp/Xoá chỉ hiện khi rê chuột
+    // hoặc khi dòng đang chọn
+    function lineRow(l, k, n, bad, draft) {
+      const li = el('li', 'ed-ln'); li.dataset.k = String(k);
+      if (bad.has(k)) li.classList.add('bad');
+      if (k === M.sel) li.classList.add('sel');
+      if (k === M.now) li.classList.add('now');
+      const tx = el('input', 'ed-ltext'); tx.value = l.text; tx.maxLength = 200; tx.disabled = draft; tx.spellcheck = false;
+      tx.setAttribute('aria-label', t('man.lineText', { n: k + 1 }));
+      const num = (f, v) => {
+        const i = el('input', 'ed-sm ed-num'); i.type = 'number'; i.step = '0.05'; i.min = '0'; i.inputMode = 'decimal';
+        i.dataset.f = f; i.value = sec(v); i.disabled = draft;
+        i.setAttribute('aria-label', t(f === 'start' ? 'man.lineStart' : 'man.lineEnd', { n: k + 1 }));
+        return i;
+      };
+      const times = el('span', 'ed-ltime'); times.append(num('start', l.start), el('span', null, '→'), num('end', l.end));
+      times.lastChild.previousSibling.setAttribute('aria-hidden', 'true');
+      const act = el('span', 'ed-lact');
+      const btn = (a, label, aria, dis, cls) => { const b = el('button', cls || null, label); b.type = 'button'; b.dataset.a = a; b.setAttribute('aria-label', aria); b.disabled = dis; return b; };
+      act.append(btn('split', t('man.split'), t('man.splitN', { n: k + 1 }), draft),
+        btn('merge', t('man.merge'), t('man.mergeN', { n: k + 1 }), draft || k + 1 >= n),
+        btn('del', '×', t('man.delN', { n: k + 1 }), draft, 'del'));
+      const x = el('div', 'ed-lx'); x.append(times, act);
+      li.append(tmBtn(l.start), tx, x);
+      if (bad.has(k)) li.append(el('span', 'ed-lerr', bad.get(k)));
+      return li;
+    }
     function paintLines() {
       const c = M.cur; const lines = c.captions.lines;
       const bad = lineErrors(lines);
-      const dis = c.draft ? ' disabled' : '';
-      $('#edLines').innerHTML = lines.length ? lines.map((l, k) => `<li data-k="${k}"${bad.has(k) ? ' class="bad"' : ''}>
-        <button type="button" class="ed-tm" data-t="${l.start}" aria-label="${esc(t('man.jump', { s: sec(l.start) }))}">${sec(l.start)}</button>
-        <input class="ed-in ed-ltext" value="${esc(l.text)}" maxlength="200" aria-label="${esc(t('man.lineText', { n: k + 1 }))}"${dis} />
-        <span class="ed-ltime">
-          <input class="ed-in ed-num" data-f="start" type="number" step="0.05" min="0" inputmode="decimal" value="${sec(l.start)}" aria-label="${esc(t('man.lineStart', { n: k + 1 }))}"${dis} />
-          <span aria-hidden="true">→</span>
-          <input class="ed-in ed-num" data-f="end" type="number" step="0.05" min="0" inputmode="decimal" value="${sec(l.end)}" aria-label="${esc(t('man.lineEnd', { n: k + 1 }))}"${dis} />
-        </span>
-        <span class="ed-lact">
-          <button type="button" data-a="split" aria-label="${esc(t('man.splitN', { n: k + 1 }))}"${dis}>${esc(t('man.split'))}</button>
-          <button type="button" data-a="merge" aria-label="${esc(t('man.mergeN', { n: k + 1 }))}"${k + 1 < lines.length ? dis : ' disabled'}>${esc(t('man.merge'))}</button>
-          <button type="button" data-a="del" class="del" aria-label="${esc(t('man.delN', { n: k + 1 }))}"${dis}>×</button>
-        </span>
-        ${bad.has(k) ? `<span class="ed-lerr">${esc(bad.get(k))}</span>` : ''}
-      </li>`).join('') : `<li class="none">${esc(t('man.noLines'))}</li>`;
+      $('#edLines').replaceChildren(...(lines.length ? lines.map((l, k) => lineRow(l, k, lines.length, bad, !!c.draft)) : [el('li', 'none', t('man.noLines'))]));
     }
+    // thanh thời gian dưới player: vạch zoom, khoảng đồ hoạ, đầu phát
+    function paintTl() {
+      const c = M.cur; const tl = $('#edTl');
+      tl.hidden = !c || !video() || !(c.duration > 0);
+      if (tl.hidden) return;
+      const pc = (x) => `${Math.max(0, Math.min(100, (x / c.duration) * 100))}%`;
+      const marks = [];
+      for (const g of c.graphics) { const m = el('i', 'g' + (g.gone ? ' gone' : '')); m.style.left = pc(g.at); m.style.width = `calc(${pc(Math.max(0.2, (g.until ?? g.at + 1) - g.at))})`; marks.push(m); }
+      for (const z of c.zooms) { const m = el('i', 'z' + (z.gone ? ' gone' : '')); m.style.left = pc(z.at); marks.push(m); }
+      $('#edTlTrack').replaceChildren(...marks, $('#edTlHead'));
+      paintHead();
+    }
+    function paintHead() {
+      const v = video(); const c = M.cur; if (!v || !c?.duration) return;
+      $('#edTlHead').style.left = `${Math.min(100, (v.currentTime / c.duration) * 100)}%`;
+    }
+    $('#edTlTrack').addEventListener('click', (e) => {
+      const c = M.cur; if (!c) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      seek(((e.clientX - r.left) / r.width) * c.duration, false);
+    });
 
     // ---- bản vá = phần khác bản đang có ----
     function patch() {
@@ -496,36 +669,47 @@
       const gr = c.graphics.filter((g) => g.gone).map((g) => g.id); if (gr.length) p.graphics = { remove: gr };
       return p;
     }
+    // thanh Áp dụng / Bỏ thay đổi: chỉ hiện khi có thay đổi (hoặc dòng lỗi, hoặc đang dựng bản chỉnh tay)
     function paintDirty() {
       const p = patch(); const n = Object.values(p).reduce((s, v) => s + Object.keys(v).length, 0);
       const bad = M.cur ? lineErrors(M.cur.captions.lines).size : 0;
+      const applying = isBusy() && state.view?.action === 'manual' && !!M.orig; // trang mở giữa chừng: tiến độ đã ở dòng đầu
       const what = [...new Set([(p.captions || p.graphics) && t('man.wCap'), (p.music || p.voice || p.sfx) && t('man.wAud'), (p.zooms || p.graphics) && t('man.wBase')].filter(Boolean))];
-      const el = $('#edManDirty');
-      el.textContent = bad ? t('man.fixFirst', { n: bad }) : n ? t('man.dirty', { n, what: what.join(' + ') }) : t('man.clean');
-      el.classList.toggle('bad', !!bad);
+      $('#edManBar').hidden = !(n || bad || applying);
+      const d = $('#edManDirty');
+      d.textContent = bad ? t('man.fixFirst', { n: bad }) : applying ? t('man.running') : t('man.dirtyS', { n });
+      d.title = n ? t('man.dirty', { n, what: what.join(' + ') }) : '';
+      d.classList.toggle('bad', !!bad);
       $('#edManApply').disabled = !n || !!bad || isBusy() || M.loading;
-      $('#edManApply').textContent = isBusy() && state.view?.action === 'manual' ? t('man.applying') : t('man.apply');
+      $('#edManApply').textContent = applying ? t('man.applying') : t('man.apply');
       $('#edManReset').disabled = !n || isBusy();
     }
 
     // ---- sự kiện ----
-    const tabsEl = [...document.querySelectorAll('.ed-mtabs [role="tab"]')];
-    function pickTab(b, focus) {
-      tabsEl.forEach((x) => { const on = x === b; x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1; $('#' + x.getAttribute('aria-controls')).hidden = !on; });
-      if (focus) b.focus();
-    }
-    tabsEl.forEach((b) => b.addEventListener('click', () => pickTab(b)));
-    $('.ed-mtabs').addEventListener('keydown', (e) => {
-      const i = tabsEl.indexOf(document.activeElement); if (i < 0) return;
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-      if (step) { e.preventDefault(); pickTab(tabsEl[(i + step + tabsEl.length) % tabsEl.length], true); }
-    });
     // bấm mốc giờ → video nhảy tới đúng giây (dòng phụ đề, zoom, đồ hoạ)
     $('#edMan').addEventListener('click', (e) => {
-      const tm = e.target.closest('.ed-tm'); if (!tm) return;
-      const v = video(); if (!v) return;
-      v.currentTime = Math.max(0, Number(tm.dataset.t) + 0.02);
-      v.play().catch(() => {});
+      const tm = e.target.closest('.ed-tm'); if (tm) seek(Number(tm.dataset.t), true);
+    });
+    function setSel(k) {
+      M.sel = k;
+      document.querySelectorAll('#edLines li.sel').forEach((x) => { if (Number(x.dataset.k) !== k) x.classList.remove('sel'); });
+      $(`#edLines li[data-k="${k}"]`)?.classList.add('sel');
+    }
+    // chọn 1 dòng (bấm vào chữ) → dòng mở công cụ, video đứng ở đầu dòng
+    $('#edLines').addEventListener('focusin', (e) => {
+      const li = e.target.closest('li[data-k]'); if (!li || !M.cur) return;
+      const k = Number(li.dataset.k);
+      if (k !== M.sel) {
+        setSel(k);
+        const v = video(); const l = M.cur.captions.lines[k];
+        if (v && l && v.paused && e.target.classList.contains('ed-ltext')) seek(l.start, false);
+      }
+    });
+    $('#edLines').addEventListener('keydown', (e) => {
+      if (!e.target.classList.contains('ed-ltext') || !['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      const k = Number(e.target.closest('li').dataset.k) + (e.key === 'ArrowUp' ? -1 : 1);
+      const nx = $(`#edLines li[data-k="${k}"] .ed-ltext`);
+      if (nx) { e.preventDefault(); nx.focus(); }
     });
     $('#edLines').addEventListener('input', (e) => {
       const li = e.target.closest('li[data-k]'); if (!li || !M.cur) return;
@@ -536,9 +720,9 @@
       document.querySelectorAll('#edLines li[data-k]').forEach((x) => {
         const k = Number(x.dataset.k); x.classList.toggle('bad', bad.has(k));
         let er = x.querySelector('.ed-lerr');
-        if (bad.has(k)) { if (!er) { er = document.createElement('span'); er.className = 'ed-lerr'; x.append(er); } er.textContent = bad.get(k); } else er?.remove();
+        if (bad.has(k)) { if (!er) { er = el('span', 'ed-lerr'); x.append(er); } er.textContent = bad.get(k); } else er?.remove();
         const tb = x.querySelector('.ed-tm'); const ln = M.cur.captions.lines[k];
-        if (tb && ln) { tb.dataset.t = ln.start; tb.textContent = sec(ln.start); }
+        if (tb && ln) { tb.dataset.t = String(ln.start); tb.textContent = fmtT(ln.start); }
       });
       paintDirty();
     });
@@ -555,18 +739,33 @@
         lines.splice(k, 1, { start: l.start, end: mid, text: a }, { start: mid, end: l.end, text: z });
       }
       $('#edManErr').textContent = '';
+      M.sel = Math.min(k, lines.length - 1);
       paintLines(); paintDirty();
-      $(`#edLines li[data-k="${Math.min(k, lines.length - 1)}"] .ed-ltext`)?.focus();
+      $(`#edLines li[data-k="${M.sel}"] .ed-ltext`)?.focus();
     });
-    // dòng đang phát sáng lên theo giờ video
+    // dòng đang phát tô sáng và tự cuộn tới (trong khung danh sách, không kéo cả trang; đang gõ thì không cuộn)
+    function scrollToNow(force) {
+      const list = $('#edLines'); const li = $(`#edLines li[data-k="${M.now}"]`); // .ed-lines position: relative → li.offsetTop tính từ khung list
+      if (!li || list.hidden || !list.offsetParent) return;
+      if (!force && list.contains(document.activeElement)) return;
+      const top = li.offsetTop; const bot = top + li.offsetHeight;
+      if (top < list.scrollTop + 8 || bot > list.scrollTop + list.clientHeight - 8) {
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        list.scrollTo({ top: Math.max(0, top - list.clientHeight / 3), behavior: reduce || force ? 'auto' : 'smooth' });
+      }
+    }
     $('#edMedia').addEventListener('timeupdate', (e) => {
       if (!M.cur || e.target.tagName !== 'VIDEO') return;
-      const tt = e.target.currentTime;
-      document.querySelectorAll('#edLines li[data-k]').forEach((x) => {
-        const l = M.cur.captions.lines[Number(x.dataset.k)];
-        x.classList.toggle('now', !!l && tt >= l.start && tt < l.end);
-      });
+      paintHead();
+      const tt = e.target.currentTime; const lines = M.cur.captions.lines;
+      const k = lines.findIndex((l) => tt >= l.start && tt < l.end);
+      if (k === M.now) return;
+      $(`#edLines li[data-k="${M.now}"]`)?.classList.remove('now');
+      M.now = k;
+      $(`#edLines li[data-k="${k}"]`)?.classList.add('now');
+      scrollToNow(false);
     }, true);
+    $('#edMedia').addEventListener('loadedmetadata', () => paintTl(), true);
     $('#edManLook').addEventListener('change', (e) => { M.cur.captions.look = e.target.value; paintDirty(); });
     $('#edManHi').addEventListener('change', (e) => { M.cur.captions.highlights = e.target.checked; paintDirty(); });
     const num = (id, f) => $(id).addEventListener('input', (e) => { const x = Number(e.target.value); if (Number.isFinite(x) && M.cur) f(x); paintAudioOut(); paintDirty(); });
@@ -598,10 +797,10 @@
         paint();
       } catch (err) { msg.textContent = t('man.uploadErr', { e: I.srv(err.message) }); }
     });
-    const toggleGone = (list, li, find) => { const x = list.find(find); if (x) x.gone = !x.gone; paint(); li && $(`#${li}`)?.focus(); };
-    $('#edManZooms').addEventListener('click', (e) => { const b = e.target.closest('.ed-mx'); if (b) toggleGone(M.cur.zooms, null, (x) => x.n === Number(b.closest('li').dataset.n)); });
-    $('#edManGfx').addEventListener('click', (e) => { const b = e.target.closest('.ed-mx'); if (b) toggleGone(M.cur.graphics, null, (x) => x.id === b.closest('li').dataset.id); });
-    $('#edManReset').addEventListener('click', () => { if (M.orig) { M.cur = clone(M.orig); $('#edManErr').textContent = ''; $('#edManMusicMsg').textContent = ''; paint(); } });
+    const toggleGone = (list, find) => { const x = list.find(find); if (x) x.gone = !x.gone; paint(); };
+    $('#edManZooms').addEventListener('click', (e) => { const b = e.target.closest('.ed-mx'); if (b) toggleGone(M.cur.zooms, (x) => x.n === Number(b.closest('li').dataset.n)); });
+    $('#edManGfx').addEventListener('click', (e) => { const b = e.target.closest('.ed-mx'); if (b) toggleGone(M.cur.graphics, (x) => String(x.id) === b.closest('li').dataset.id); });
+    $('#edManReset').addEventListener('click', () => { if (M.orig) { M.cur = clone(M.orig); M.sel = -1; $('#edManErr').textContent = ''; $('#edManMusicMsg').textContent = ''; paint(); } });
     $('#edManApply').addEventListener('click', async () => {
       const p = patch(); if (!M.id || !Object.keys(p).length) return;
       $('#edManApply').disabled = true; $('#edManErr').textContent = '';
