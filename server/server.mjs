@@ -21,6 +21,8 @@ import { handlePackRoute } from '../packs/http.mjs';
 import { listTemplates, resolveTemplate, parsePackRef, BUILTIN_TEMPLATE_RE } from '../packs/registry.mjs';
 import { originOk } from '../edit/http.mjs';
 import { isCloneVoice, cloneRef } from '../engine/audio/voice-store.mjs';
+import { handleDraftRoute, initDrafts } from '../packs/drafts-http.mjs';
+import { listTemplates, thumbFile } from '../packs/registry.mjs';
 
 const AUDIO_SAMPLES = path.join(ROOT, 'engine', 'audio', 'samples');
 /** File nghe thử (cache trong engine/audio/samples/, chỉ sinh khi chưa có). Trả đường dẫn tuyệt đối. */
@@ -159,8 +161,17 @@ function templateList() {
       thumb: demoPoster ? `/demo/${t.id}.webp` : keyThumb ? `/thumbs/${t.id}.webp` : refThumb ? `/ref/${t.id}/frames/${refThumb}` : `/poster/${t.id}.svg`,
       video: demo ? `/demo/${t.id}.mp4` : refVideo ? `/ref/${t.id}/video.mp4` : null,
       videoKind: demo ? 'demo' : refVideo ? 'ref' : null,
+      source: 'builtin',
     };
-  });
+  }).concat(listTemplates().filter((t) => t.source !== 'builtin').map((t) => {
+    // mẫu gói đã cài + "Của tôi" (local.mine, tạo từ video): ảnh đại diện lấy từ job dựng thử, không có video demo
+    const slug = t.ref.split('/')[1];
+    return {
+      id: t.ref, name: t.name, blurb: t.blurb || '', category: t.category, genre: t.genre, technique: t.technique,
+      difficulty: t.difficulty, narration: t.narration, hasGuidance: true, source: t.source, packId: t.packId, restricted: true,
+      thumb: thumbFile(t.packId, 'template', slug) ? `/pack-thumbs/${t.packId}/template-${slug}.webp` : null, video: null, videoKind: null,
+    };
+  }));
 }
 
 /** Poster SVG cho mẫu chưa có video demo: nền gradient theo id, tên phong cách, nhóm. */
@@ -213,6 +224,15 @@ async function startJob(job) {
   else enqueueJob(job.id, () => runJob(job.id));
 }
 
+/** Job dựng thử của nháp "Tạo mẫu từ video": xếp vào hàng đợi chung, trả job khi xong. */
+function draftTestRunner(id) {
+  return new Promise((resolve) => {
+    enqueueJob(id, async () => {
+      try { resolve(await runJob(id, { force: true })); } catch (e) { console.error('[draft-test]', id, e.message); resolve(readJob(id)); }
+    });
+  });
+}
+
 let rewriteBusy = false;
 let rewriteLast = 0;
 
@@ -233,6 +253,8 @@ const server = http.createServer(async (req, res) => {
     if (await handleEditRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
     // ---- Giọng của tôi (server/voices-http.mjs) ----
     if (await handleVoiceRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
+    // ---- Tạo mẫu từ video (packs/drafts-http.mjs): job dựng thử đi qua hàng đợi chung ----
+    if (await handleDraftRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS, runTest: draftTestRunner })) return;
     // ---- API ----
     if (p === '/api/templates' && req.method === 'GET') return send(res, 200, templateList());
     if (p === '/api/version' && req.method === 'GET') return send(res, 200, { version: PKG_VERSION, update: updateState });
@@ -353,6 +375,7 @@ const server = http.createServer(async (req, res) => {
 markStale();
 initEdits(); // edit đang chạy dở khi server tắt → báo lỗi để bấm lại
 initVoices(); // giọng nhân bản đang xử lý dở → báo lỗi
+initDrafts(); // nháp "Tạo mẫu từ video" đang chạy dở → báo lỗi
 // Job queued còn sót (server tắt trước khi kịp chạy) → chạy lại.
 for (const j of listJobs()) if (j.status === 'queued' && resolveMode(j.mode) !== 'manual') enqueueJob(j.id, () => runJob(j.id));
 // Bộ hẹn giờ: 15 giây kiểm 1 lần, job tới giờ thì xếp hàng chạy.

@@ -11,6 +11,8 @@
 //   node cli.mjs edit <video> --style <id> [--music file] [--content "dặn thêm"] [--names "Lumfin, …"] [--target 45] [--draft] [--llm off] [--json]
 //   node cli.mjs edit-revise <editId> "<lời sửa>" [--file f]   ·   edit-show <editId>   ·   edit-run <editId>   ·   edit-rm <editId>
 //   node cli.mjs pack inspect|install|list|rm|export …   (gói mẫu .lumpack, xem: node cli.mjs pack)
+//   node cli.mjs learn <video> --kind template --consent [--name "…"] [--from 0] [--note "…"] [--no-test] [--json]
+//   node cli.mjs drafts [--json]  ·  draft-show <id>  ·  draft-save <id> --slug <slug> --name "…"  ·  draft-rm <id>
 //   node cli.mjs voices [--json]   ·   voice-add <file> --name "Tên" --consent [--text "lời đoạn mẫu"]   ·   voice-rename <id> "Tên"   ·   voice-rm <id>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -75,7 +77,59 @@ function usage() {
                                   nhân bản giọng từ 1 file (wav/mp3/m4a/ogg/webm, 10 giây – 3 phút, ≤ 30 MB).
                                   --consent: xác nhận đây là giọng của bạn, hoặc bạn được người đó cho phép dùng.
                                   Lưu ở ~/.lumreels/voices/<id>/ (đổi bằng LUMREELS_VOICES_DIR). Dùng: make … --voice <id>
-  voice-rename <id> "Tên"  ·  voice-rm <id>`);
+  voice-rename <id> "Tên"  ·  voice-rm <id>
+  learn <video> --kind template --consent [--name "Tên mẫu"] [--from 0] [--note "đây là video gì"] [--category faceless|ads|multi-style|viet-nam] [--no-test] [--json]
+                       tạo mẫu dựng từ 1 video trên máy (mp4/mov/webm, 4 giây – 3 phút, ≤ 200 MB): đo → AI viết guidance
+                       → dựng thử 1 lần (chạy khoá) → so với gốc → sửa 1 vòng → nháp. Học PHONG CÁCH, không chép chữ/logo/nhân vật.
+                       --consent: xác nhận video này của bạn, hoặc bạn chỉ dùng để học phong cách dựng.
+                       --from: giây bắt đầu đoạn 8 giây được học (mặc định 0). --no-test: bỏ dựng thử (tự chịu rủi ro).
+                       Nháp ở ~/.lumreels/drafts/<id>/ (đổi bằng LUMREELS_HOME); video tham khảo không bao giờ vào gói.
+  drafts [--json]      danh sách nháp  ·  draft-show <id> [--json] [--text]  (in guidance nháp với --text)
+  draft-save <id> --slug <ten-ma> --name "Tên"   lưu thành mẫu "Của tôi": make --template local.mine/<ten-ma>
+  draft-rm <id>        bỏ nháp (xoá video tham khảo + bản nháp)`);
+}
+
+async function learnCmd() {
+  const D = await import('./packs/drafts.mjs');
+  const fmtS = (ms) => `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}`;
+  const summary = (v) => {
+    console.log(`Nháp ${v.id}  ${v.status}${v.error ? '  — ' + v.error : ''}`);
+    for (const k of v.stepOrder) { const s = v.steps[k]; if (s) console.log(`  ${k.padEnd(10)} ${fmtS(s.ms).padStart(6)}  $${(s.costUSD || 0).toFixed(3)}${s.engine ? `  ${s.engine}/${s.model}` : ''}${s.note ? '  ' + s.note : ''}`); }
+    console.log(`  tổng       ${fmtS(v.totals.ms).padStart(6)}  $${v.totals.costUSD.toFixed(3)}${v.tested === false ? '  (chưa dựng thử)' : ''}`);
+    if (v.compare) for (const r of v.compare.rows) console.log(`  ${r.off ? '≠' : '='} ${r.label}: gốc ${r.ref ?? '-'} · thử ${r.test ?? '-'}${r.dev != null ? ` (lệch ${Math.round(r.dev * 100)}%)` : ''}`);
+    if (v.review?.diffs?.length) console.log('  điểm lệch AI thấy:\n' + v.review.diffs.map((x) => '   - ' + x).join('\n'));
+    if (v.lint) { for (const e of v.lint.errors) console.log('  LỖI: ' + e); for (const w of v.lint.warnings) console.log('  Cảnh báo: ' + w); }
+    if (v.testJobId) console.log(`  dựng thử: jobs/${v.testJobId}/out.mp4`);
+    if (v.savedAs) console.log(`  đã lưu: ${v.savedAs} "${v.savedName}"  (make --template ${v.savedAs})`);
+  };
+  if (cmd === 'learn') {
+    if (!pos[0]) { usage(); process.exit(2); }
+    if (opt.kind && opt.kind !== 'template') { console.error('Bản này chỉ có --kind template (cách dựng Edit làm sau)'); process.exit(2); }
+    if (!opt.consent) { console.error(`Cần --consent: "${D.CONSENT_TEXT}"`); process.exit(2); }
+    const src = path.resolve(pos[0]);
+    const d = await D.prepareDraft({ src, filename: path.basename(src), consent: true, name: typeof opt.name === 'string' ? opt.name : undefined, from: opt.from, note: typeof opt.note === 'string' ? opt.note : undefined, category: opt.category, skipTest: !!opt['no-test'] });
+    if (!opt.json) console.log(`Nháp ${d.id} — ${D.draftDir(d.id)}`);
+    const r = await D.runDraft(d.id, { log: (l) => { if (!opt.json) console.log('  ' + l); } });
+    const v = D.draftView(r);
+    if (opt.json) out(v); else { summary(v); if (r.status === 'ready') console.log(`Xem guidance: node cli.mjs draft-show ${r.id} --text · Lưu: node cli.mjs draft-save ${r.id} --slug <ten-ma> --name "Tên"`); }
+    process.exit(r.status === 'ready' ? 0 : 1);
+  }
+  if (cmd === 'drafts') {
+    const list = D.listDrafts().map((d) => D.draftView(d));
+    if (opt.json) return out(list);
+    if (!list.length) console.log('(chưa có nháp nào)');
+    for (const v of list) console.log(`${v.id}  ${v.status.padEnd(10)} ${fmtS(v.totals.ms).padStart(6)}  $${v.totals.costUSD.toFixed(3)}  ${v.savedAs || v.name || v.video?.filename || ''}`);
+    return;
+  }
+  const v = D.draftView(D.readDraft(pos[0] || ''), { withText: !!opt.text || opt.json, withLog: !!opt.json });
+  if (!v) { console.error('Không thấy nháp'); process.exit(1); }
+  if (cmd === 'draft-show') { if (opt.json) out(v); else { summary(v); if (opt.text) console.log('\n' + (v.guidance || '(không có guidance)')); } return; }
+  if (cmd === 'draft-save') {
+    const r = D.saveDraft(v.id, { slug: opt.slug, name: typeof opt.name === 'string' ? opt.name : undefined });
+    if (opt.json) out(r); else console.log(`Đã lưu vào Của tôi: ${r.ref} "${r.name}"${r.thumb ? ` (ảnh từ job ${r.thumbFrom})` : ''}. Dựng: node cli.mjs make --template ${r.ref} --content "…"`);
+    return;
+  }
+  if (cmd === 'draft-rm') { D.discardDraft(v.id); console.log(`Đã bỏ nháp ${v.id} (xoá video tham khảo + bản nháp)`); }
 }
 
 async function packCmd() {
@@ -312,6 +366,8 @@ ${res.warnings.length} cảnh báo âm thanh (xem trên)` : ''}`);
     out({ ...j, paths: jobPaths(j.id), log: readLog(j.id, 40) });
   } else if (cmd === 'pack') {
     await packCmd();
+  } else if (['learn', 'drafts', 'draft-show', 'draft-save', 'draft-rm'].includes(cmd)) {
+    await learnCmd();
   } else if (cmd === 'edit-styles') {
     const { editStyles } = await import('./edit/jobs.mjs');
     const list = editStyles();

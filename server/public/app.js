@@ -566,6 +566,18 @@
     loadJobs();
   });
 
+  // learn-panel.js vừa lưu 1 mẫu "Của tôi" → nạp lại danh sách, lọc Của tôi, chọn luôn mẫu đó
+  window.addEventListener('lumreels:templates', async (e) => {
+    await loadTemplates();
+    const ref = e.detail?.pick;
+    if (!ref) return;
+    const chip = document.querySelector('.chip[data-cat="mine"]');
+    if (chip) chip.click();
+    if (multi) setMulti(false);
+    pick(ref);
+    document.querySelector(`#grid .tpl[data-id="${CSS.escape(ref)}"]`)?.scrollIntoView({ block: 'nearest' });
+  });
+
   updateDur();
   loadTemplates();
   loadJobs();
