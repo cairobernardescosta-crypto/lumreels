@@ -96,7 +96,8 @@
     }
     const q = $('#q').value.trim().toLowerCase();
     const readyOnly = $('#readyOnly').checked;
-    const list = templates.filter((x) => (!cat || x.category === cat) && (!readyOnly || x.hasGuidance) &&
+    // "Của tôi" (cat = mine): mẫu tự tạo từ video (gói local.mine)
+    const list = templates.filter((x) => (!cat || (cat === 'mine' ? x.source === 'local' : x.category === cat)) && (!readyOnly || x.hasGuidance) &&
       (!q || `${x.name} ${x.genre} ${x.blurb}`.toLowerCase().includes(q) || x.id.includes(q)));
     const ready = templates.filter((x) => x.hasGuidance).length;
     $('#tplCount').textContent = t('pick.count', { ready, total: templates.length });
@@ -506,6 +507,18 @@
     if (viewing) $('#vDesc').textContent = viewerDesc(viewing);
     note(''); // báo nhẹ tự ẩn: bỏ luôn cho khỏi lẫn ngôn ngữ
     loadJobs();
+  });
+
+  // learn-panel.js vừa lưu 1 mẫu "Của tôi" → nạp lại danh sách, lọc Của tôi, chọn luôn mẫu đó
+  window.addEventListener('lumreels:templates', async (e) => {
+    await loadTemplates();
+    const ref = e.detail?.pick;
+    if (!ref) return;
+    const chip = document.querySelector('.chip[data-cat="mine"]');
+    if (chip) chip.click();
+    if (multi) setMulti(false);
+    pick(ref);
+    document.querySelector(`#grid .tpl[data-id="${CSS.escape(ref)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
 
   updateDur();

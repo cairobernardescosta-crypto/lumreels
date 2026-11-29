@@ -16,6 +16,14 @@ export const STYLES_DIR = path.join(ROOT, 'edit-styles');
 export function home() { return path.resolve(process.env.LUMREELS_HOME || path.join(os.homedir(), '.lumreels')); }
 export function packsDir() { return path.join(home(), 'packs'); }
 export const HOME = home();
+/** Kho nháp "Tạo mẫu từ video" (THIET-KE §2.4, §4): ~/.lumreels/drafts/<draftId>/. Không bao giờ vào gói. */
+export function draftsDir() { return path.join(home(), 'drafts'); }
+export const DRAFT_ID_RE = /^d\d{12}-[0-9a-f]{4}$/;
+/** Guidance nháp đang viết/dựng thử của 1 nháp (mã tham chiếu "draft:<id>", chỉ dùng cho job dựng thử). */
+export function draftGuidanceFile(id) {
+  if (typeof id !== 'string' || !DRAFT_ID_RE.test(id)) return null;
+  return path.join(draftsDir(), id, 'work', 'guidance.md');
+}
 
 // ---------- id / slug ----------
 export const BUILTIN_TEMPLATE_RE = /^\d{3}$/;
@@ -109,6 +117,15 @@ export function resolveTemplate(ref) {
       ref: id, source: 'builtin', restricted: isRestrictedSource('builtin'), file: fs.existsSync(file) ? file : null,
       thumbFile: fs.existsSync(thumb) ? thumb : null,
       meta: { name: t.name, blurb: t.blurb || '', category: t.category, genre: t.genre, technique: t.technique || [], difficulty: t.difficulty, narration: !!t.narration },
+    };
+  }
+  if (r.startsWith('draft:')) { // nháp "Tạo mẫu từ video": luôn chạy khoá, không ảnh tham chiếu, không nằm trong danh sách mẫu
+    const file = draftGuidanceFile(r.slice(6));
+    if (!file || !fs.existsSync(file)) return null;
+    const fm = metaFromGuidance(fs.readFileSync(file, 'utf8'));
+    return {
+      ref: r, source: 'draft', restricted: isRestrictedSource('draft'), file, thumbFile: null,
+      meta: { name: fm.title || 'Nháp', blurb: '', category: fm.category, genre: fm.genre, technique: fm.technique || [], difficulty: fm.difficulty, narration: !!fm.narration },
     };
   }
   const p = parsePackRef(r);

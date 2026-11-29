@@ -197,9 +197,9 @@ function resolveItem(spec) {
   if (t) {
     if (!t.file) throw new Error(`mẫu ${ref} chưa có guidance`);
     const slug = t.source === 'builtin' ? `mau-${t.ref}` : parsePackRef(t.ref).slug;
-    return { kind: 'template', ref: t.ref, file: t.file, thumbFile: t.thumbFile, slug, blurb: t.meta.blurb || undefined };
+    return { kind: 'template', ref: t.ref, file: t.file, thumbFile: t.thumbFile, slug, blurb: t.meta.blurb || undefined, packId: t.packId };
   }
-  if (s) return { kind: 'edit-style', ref: s.ref, file: s.file, thumbFile: s.thumbFile, slug: s.slug };
+  if (s) return { kind: 'edit-style', ref: s.ref, file: s.file, thumbFile: s.thumbFile, slug: s.slug, packId: s.packId };
   throw new Error(`không thấy mẫu / cách dựng "${ref}"`);
 }
 
@@ -211,6 +211,10 @@ export function exportPack({ id, version = '1.0.0', name, nameEn, description, a
     const r = resolveItem(spec);
     const lint = r.kind === 'template' ? lintGuidance(fs.readFileSync(r.file)) : lintEditStyle(fs.readFileSync(r.file), { slug: r.slug });
     if (lint.errors.length) throw new Error(`${r.ref}: ${lint.errors[0]}`);
+    // §4.3 luật 3: ảnh của mẫu tự tạo phải cắt từ job dựng thử trên máy (thumbFrom ghi lúc Lưu), không bao giờ từ video tham khảo
+    if (r.packId === 'local.mine' && r.thumbFile && !readPackManifest('local.mine')?.items?.find((x) => x.kind === r.kind && x.slug === r.slug)?.thumbFrom) {
+      throw new Error(`${r.ref}: ảnh đại diện không ghi nguồn từ job dựng thử (thiếu thumbFrom) — không xuất`);
+    }
     const thumb = r.thumbFile ? fs.readFileSync(r.thumbFile) : null;
     out.push({ kind: r.kind, slug: r.slug, spec: 1, text: lint.text, ...(r.blurb ? { blurb: r.blurb.slice(0, 140) } : {}), ...(thumb ? { thumb: thumb.toString('base64') } : {}) });
   }
