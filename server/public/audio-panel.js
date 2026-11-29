@@ -12,7 +12,8 @@
   document.head.appendChild(css);
 
   let opts = null;
-  const optsP = fetch('/api/audio/options').then((r) => r.json()).then((o) => (opts = o)).catch(() => null);
+  const loadOpts = () => fetch('/api/audio/options').then((r) => r.json()).then((o) => (opts = o)).catch(() => null);
+  const optsP = loadOpts();
 
   // ---------- nghe thử (1 trình phát chung) ----------
   const player = new Audio();
@@ -59,8 +60,12 @@
       : v.lang === 'en' ? `${srv(v.name)} · ${srv(v.style)}` : `${v.name} · ${srv(v.gender)}, ${srv(v.region)} · ${srv(v.style)}`)}</option>`;
     const allV = opts?.voices || [{ id: 'auto', name: 'Theo mẫu (chỉ đọc khi mẫu có lời)' }];
     const langs = opts?.langs || [{ id: 'vi', name: 'Tiếng Việt' }, { id: 'en', name: 'English' }];
-    const voices = allV.filter((v) => !v.engine).map(vOpt).join('') + langs.map((l) => {
-      const vs = allV.filter((v) => v.engine && (v.lang || 'vi') === l.id);
+    // "Giọng của tôi" (giọng nhân bản, v.mine) đứng nhóm riêng, trước các nhóm ngôn ngữ
+    const mine = allV.filter((v) => v.mine);
+    const mineOpt = (v) => `<option value="${esc(v.id)}" ${cur.voice === v.id ? 'selected' : ''}>${esc(v.name)} · ${esc(t('vc.optTag'))}</option>`;
+    const voices = allV.filter((v) => !v.engine).map(vOpt).join('')
+      + (mine.length ? `<optgroup label="${esc(t('vc.title'))}">${mine.map(mineOpt).join('')}</optgroup>` : '') + langs.map((l) => {
+      const vs = allV.filter((v) => v.engine && !v.mine && (v.lang || 'vi') === l.id);
       return vs.length ? `<optgroup label="${esc(srv(l.name))}">${vs.map(vOpt).join('')}</optgroup>` : '';
     }).join('');
     return `
@@ -96,15 +101,36 @@
 
   // ---------- (1) form dựng ----------
   const mount = document.getElementById('audioPanel');
+  /** Vẽ lại form dựng với lựa chọn cur; gắn lại khối "Giọng của tôi" (voice-clone.js) ngay dưới ô giọng đọc. */
+  function renderMount(cur) {
+    mount.innerHTML = `<div class="ap-title">${esc(t('ap.title'))}</div>` + controlsHtml(cur);
+    attachVoices();
+  }
+  function attachVoices() {
+    const vc = window.LumVoices?.el;
+    if (!mount || !vc) return;
+    const row = $('[data-ap="voice"]', mount)?.closest('.ap-row');
+    if (row) row.after(vc);
+  }
   if (mount) {
     mount.classList.add('ap');
     mount.innerHTML = `<div class="ap-title">${esc(t('ap.title'))}</div><div class="hint">${esc(t('ap.loadingOpts'))}</div>`;
-    optsP.then(() => { mount.innerHTML = `<div class="ap-title">${esc(t('ap.title'))}</div>` + controlsHtml({ music: 'auto', voice: 'auto', sfx: true }); });
+    optsP.then(() => renderMount({ music: 'auto', voice: 'auto', sfx: true }));
     wirePreview(mount);
   }
   window.LumAudio = {
     /** Giá trị cho POST /api/jobs: { music, voice, sfx }. */
     value: () => (mount && $('[data-ap="music"]', mount) ? readControls(mount) : undefined),
+    /** Tải lại danh sách giọng (sau khi thêm/xoá/đổi tên giọng nhân bản). selectVoice: chọn luôn giọng này. */
+    reload: async (selectVoice) => {
+      await loadOpts();
+      if (mount && $('[data-ap="music"]', mount)) {
+        const cur = readControls(mount);
+        if (selectVoice) cur.voice = selectVoice;
+        renderMount(cur);
+      }
+    },
+    attachVoices,
   };
 
   // ---------- (2) mỗi video đã dựng ----------
@@ -182,7 +208,7 @@
   window.addEventListener('lumreels:lang', () => {
     if (mount) {
       const title = `<div class="ap-title">${esc(t('ap.title'))}</div>`;
-      mount.innerHTML = $('[data-ap="music"]', mount) ? title + controlsHtml(readControls(mount)) : title + `<div class="hint">${esc(t('ap.loadingOpts'))}</div>`;
+      if ($('[data-ap="music"]', mount)) renderMount(readControls(mount)); else mount.innerHTML = title + `<div class="hint">${esc(t('ap.loadingOpts'))}</div>`;
     }
     document.querySelectorAll('details.ap-job').forEach((d) => {
       const sum = $('summary', d); if (sum) sum.textContent = t('ap.summary');

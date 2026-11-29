@@ -4,6 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { MUSIC_STYLES, MUSIC_LIST } from './music.mjs';
 import { DEFAULT_VOICE, DEFAULT_VOICE_EN, voiceLang, detectLang, isKokoroVoice, edgeVoiceFor } from './voice.mjs';
+import { isCloneVoice, readClone, listClones } from './voice-store.mjs';
 
 const PY = process.env.LUMREELS_PYTHON || 'python';
 
@@ -51,6 +52,8 @@ export const defaultVoiceFor = (lang) => (lang === 'en' ? DEFAULT_VOICE_EN : DEF
 /** { engine, speaker, lang } cho 1 giá trị voice. VieNeu/Kokoro không có trên máy → rơi về edge-tts cùng ngôn ngữ, cùng giới. */
 export function voiceEngine(voice) {
   const lang = voiceLang(voice);
+  // giọng nhân bản (vc-…): chỉ VieNeu đọc được, và chỉ đọc tiếng Việt (Kokoro không nhân bản giọng)
+  if (isCloneVoice(voice)) return ttsAvailable().vieneu ? { engine: 'vieneu', speaker: voice, lang: 'vi', clone: true } : { engine: 'edge', speaker: edgeVoiceFor(voice), lang: 'vi' };
   if (String(voice).startsWith('edge:')) return { engine: 'edge', speaker: voice.slice(5), lang };
   if (/^[a-z]{2}-[A-Z]{2}-\w+Neural$/.test(voice)) return { engine: 'edge', speaker: voice, lang };
   if (isKokoroVoice(voice)) return ttsAvailable().kokoro ? { engine: 'kokoro', speaker: voice, lang } : { engine: 'edge', speaker: edgeVoiceFor(voice), lang };
@@ -68,6 +71,13 @@ export function normalizeAudioPrefs(a) {
   const music = String(a.music ?? 'auto').trim() || 'auto';
   if (!['auto', 'none', ...MUSIC_STYLES].includes(music)) throw new Error(`audio.music "${music}" không có (auto | none | ${MUSIC_STYLES.join(' | ')})`);
   const voice = String(a.voice ?? 'auto').trim() || 'auto';
+  if (isCloneVoice(voice)) {
+    const c = readClone(voice);
+    if (!c) throw new Error(`audio.voice "${voice}": không có giọng nhân bản này (đã xoá?). Xem: node cli.mjs voices`);
+    if (c.status !== 'ready') throw new Error(`audio.voice "${voice}" (${c.name}): giọng nhân bản chưa sẵn sàng (${c.status})`);
+    const sfx = a.sfx === undefined ? true : !(a.sfx === false || a.sfx === 'false' || a.sfx === 0 || a.sfx === '0');
+    return { music, voice, sfx };
+  }
   const known = ['auto', 'none', ...VIENEU_VOICES.map((v) => v.id), ...KOKORO_VOICES.map((v) => v.id), ...EDGE_VOICES.map((v) => v.id)];
   // ngoài danh sách vẫn nhận: giọng Kokoro khác (am_puck…) và mọi giọng edge-tts dạng edge:xx-XX-…Neural
   if (!known.includes(voice) && !isKokoroVoice(voice) && !/^edge:[a-z]{2}-[A-Z]{2}-\w+Neural$/.test(voice)) {
@@ -109,6 +119,11 @@ export function applyAudioPrefs(spec, prefs) {
   return out;
 }
 
+/** Giọng nhân bản đã sẵn sàng → mục chọn giọng (nhóm "mine", đọc tiếng Việt bằng VieNeu). */
+export function cloneVoices() {
+  return listClones().filter((c) => c.status === 'ready').map((c) => ({ id: c.id, name: c.name, engine: 'vieneu', lang: 'vi', mine: true, style: 'giọng nhân bản' }));
+}
+
 /** Danh sách cho UI / API. */
 export function audioOptions() {
   const t = ttsAvailable();
@@ -121,7 +136,7 @@ export function audioOptions() {
     music: [{ id: 'auto', name: 'Tự chọn theo mẫu' }, { id: 'none', name: 'Không nhạc' }, ...MUSIC_LIST.map((m) => ({ id: m.name, name: m.name, desc: m.desc }))],
     // giọng có `lang` ('vi' | 'en'): UI nhóm theo <optgroup>. "auto" = đoán ngôn ngữ từ nội dung (có dấu tiếng Việt → vi).
     voices: [{ id: 'auto', name: 'Theo mẫu (chỉ đọc khi mẫu có lời)' }, { id: 'none', name: 'Không lời đọc' },
-      ...(t.vieneu ? VIENEU_VOICES : []), ...edge('vi'), ...(t.kokoro ? KOKORO_VOICES : []), ...edge('en')],
+      ...(t.vieneu ? cloneVoices() : []), ...(t.vieneu ? VIENEU_VOICES : []), ...edge('vi'), ...(t.kokoro ? KOKORO_VOICES : []), ...edge('en')],
     langs: [{ id: 'vi', name: 'Tiếng Việt' }, { id: 'en', name: 'English' }],
     vieneu: t.vieneu, kokoro: t.kokoro, edgeTts: t.edge,
     hint: hints.length ? hints.join(' · ') : null,

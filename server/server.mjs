@@ -16,6 +16,8 @@ import { audioOptions, normalizeAudioPrefs, voiceEngine, sampleTextFor } from '.
 import { MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
 import { synthVoice } from '../engine/audio/voice.mjs';
 import { handleEditRoute, initEdits } from '../edit/http.mjs';
+import { handleVoiceRoute, initVoices } from './voices-http.mjs';
+import { isCloneVoice, cloneRef } from '../engine/audio/voice-store.mjs';
 
 const AUDIO_SAMPLES = path.join(ROOT, 'engine', 'audio', 'samples');
 /** File nghe thử (cache trong engine/audio/samples/, chỉ sinh khi chưa có). Trả đường dẫn tuyệt đối. */
@@ -31,6 +33,8 @@ async function audioPreviewFile(q) {
     const { voice: v } = normalizeAudioPrefs({ voice });
     const text = String(q.get('text') || sampleTextFor(v)).trim().slice(0, 160);
     if (v === 'auto' || v === 'none') throw new Error('chọn 1 giọng cụ thể để nghe thử');
+    // giọng nhân bản: câu nghe thử đã đọc sẵn lúc tạo giọng
+    if (isCloneVoice(v) && !q.get('text')) { const f = path.join(path.dirname(cloneRef(v).wav), 'sample.wav'); if (fs.existsSync(f)) return f; }
     const ve = voiceEngine(v);
     const [r] = await synthVoice([{ t: 0, text }], path.join(AUDIO_SAMPLES, 'voices'), { engine: ve.engine, voice: ve.speaker, log: (l) => console.log('[audio] ' + l) });
     return r.file;
@@ -203,6 +207,8 @@ const server = http.createServer(async (req, res) => {
   try {
     // ---- Edit video của bạn (edit/http.mjs) ----
     if (await handleEditRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
+    // ---- Giọng của tôi (server/voices-http.mjs) ----
+    if (await handleVoiceRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
     // ---- API ----
     if (p === '/api/templates' && req.method === 'GET') return send(res, 200, templateList());
     if (p === '/api/version' && req.method === 'GET') return send(res, 200, { version: PKG_VERSION, update: updateState });
@@ -317,6 +323,7 @@ const server = http.createServer(async (req, res) => {
 
 markStale();
 initEdits(); // edit đang chạy dở khi server tắt → báo lỗi để bấm lại
+initVoices(); // giọng nhân bản đang xử lý dở → báo lỗi
 // Job queued còn sót (server tắt trước khi kịp chạy) → chạy lại.
 for (const j of listJobs()) if (j.status === 'queued' && resolveMode(j.mode) !== 'manual') enqueueJob(j.id, () => runJob(j.id));
 // Bộ hẹn giờ: 15 giây kiểm 1 lần, job tới giờ thì xếp hàng chạy.
