@@ -18,9 +18,10 @@ import { ROOT, runLumedit } from './env.mjs';
 import { ingest, makeProxy } from './ingest.mjs';
 import {
   loadStyle, wordList, propose, compileEdl, parseNames, proposeRevision, applyOverrides, applyExtraCuts, outputCutToSource,
-  callClaude, parseProposal,
+  callClaude, parseProposal, repairCuts,
 } from './planner.mjs';
-import { selectSegments, planGraphics, layoutGraphics } from './graphics.mjs';
+import { selectSegments, planGraphics, layoutGraphics, fillUnits, figureList, checkFigures, dropLowFigures } from './graphics.mjs';
+import { fmtVi } from './numbers.mjs';
 import { validateEdl, toOutputNearest, outputDuration, OUT } from './edl.mjs';
 import { writeCaptionScene, renderCaptionLayer, captionTop } from './captions-hf.mjs';
 import { buildEditMix } from './audio.mjs';
@@ -47,7 +48,8 @@ function runner(dir, opts) {
   const step = async (name, fn) => {
     const t = Date.now(); log(`— ${name}`); progress(name, 0);
     const r = await fn((pct, note) => progress(name, pct, note));
-    timings[name] = +((Date.now() - t) / 1000).toFixed(1); log(`  xong ${name}: ${timings[name]} s`); progress(name, 100);
+    const took = +((Date.now() - t) / 1000).toFixed(1);
+    timings[name] = +((timings[name] || 0) + took).toFixed(1); log(`  xong ${name}: ${took} s`); progress(name, 100); // bước chạy lại (sửa lẹm chữ) cộng dồn
     return r;
   };
   return { log, timings, checks, warnings, step };
@@ -107,8 +109,11 @@ export async function editVideo(video, opts = {}) {
         for (const d of p.proposal.drop) for (let i = d.from; i <= d.to; i++) dropped.add(i);
         if (style.cutFillers) for (const w of words) if (style.hesitations.has(wordKey(w.w))) dropped.add(w.i);
         const gp = await planGraphics({ words, dropped, style, content: opts.content, names, callClaude, parse: parseProposal, log });
-        p.graphics = gp.graphics; p.warnings.push(...gp.warnings);
+        p.warnings.push(...gp.warnings);
         log(`  đồ hoạ (vòng ${gp.rounds}): ${gp.graphics.map((g) => `${g.type}@${words[g.at].s.toFixed(1)}s`).join(', ') || 'không có'}`);
+        pg(85, 'đơn vị + nghe lại số');
+        const fc = await checkGraphicNumbers({ graphics: gp.graphics, words, proxy: ing.proxy.file, dir, log, warnings: p.warnings });
+        p.graphics = fc.graphics; p.figures = fc.figures; p.units = fc.units;
       }
       return p;
     });
@@ -126,10 +131,12 @@ export async function editVideo(video, opts = {}) {
       version: 1, style: style.id, music, content: opts.content || '', names,
       draft: !!opts.draft, llm: opts.llm || 'on', proposal: plan.proposal, overrides: {}, extraCuts: [], revisions: [],
       target, segments: selection?.segments || null, exclude: selection ? [...selection.exclude] : [], graphics: plan.graphics || [],
+      figures: plan.figures || [], units: plan.units || [], cutRepairs: [],
     };
     fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state, null, 1));
     const edl = await buildEdl({ id, dir, ing, analysis: an.data, words, style, state, checks, warnings, log });
-    const r = await renderEdl({ dir, edl, draft: state.draft, R, outName: 'out.mp4' });
+    const repair = cutRepairer({ id, dir, ing, analysis: an.data, words, style, state, checks, warnings, log });
+    const r = await renderEdl({ dir, edl, draft: state.draft, R, outName: 'out.mp4', repair });
     fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ ...state, out: 'out.mp4' }, null, 1));
     Object.assign(result, r, { ok: true });
   } catch (e) {
@@ -140,15 +147,72 @@ export async function editVideo(video, opts = {}) {
   return result;
 }
 
+/**
+ * Số trên đồ hoạ (kế hoạch theo chỉ số chữ): điền đơn vị người nói dùng (ngay sau số hoặc câu xung quanh), nghe lại
+ * riêng từng chỗ có số (lumedit hear), số không chắc thì không in lên đồ hoạ. Trả {graphics, figures, units}.
+ */
+async function checkGraphicNumbers({ graphics, words, proxy, dir, log, warnings }) {
+  const units = fillUnits(graphics, words);
+  for (const u of units) log(`  đơn vị ${u.inferred ? 'suy từ câu xung quanh' : 'theo lời'}: ${u.type} "${u.text}" → ${u.unit} (lời: "${u.from}" ở ${u.at.toFixed(1)} s)`);
+  const figs = figureList(graphics, words);
+  const spans = [...new Set(figs.filter((f) => f.span).map((f) => `${f.span[0].toFixed(2)}-${f.span[1].toFixed(2)}`))];
+  let heard = {};
+  if (spans.length) {
+    const hf = path.join(dir, 'figures.heard.json');
+    const r = await runLumedit(['hear', proxy, '--spans', spans.join(','), '--out', hf]);
+    if (r.ok) heard = readJson(hf, {});
+    else warnings.push('nghe lại số lỗi, chỉ xét xác suất whisper: ' + r.error);
+  }
+  const low = checkFigures(figs, words, heard);
+  const dl = dropLowFigures(graphics, low);
+  const figures = low.map((f) => ({
+    value: f.value, unit: f.unit, type: f.type, where: f.where, at: f.from != null ? +words[f.from].s.toFixed(2) : null,
+    said: f.said, heard: f.heard, why: f.why, text: `${fmtVi(f.value)}${f.unit ? (/^[%°]/.test(f.unit) ? '' : ' ') + f.unit : ''}`,
+  }));
+  for (const f of figures) log(`  số không chắc, không in lên đồ hoạ: ${f.text} (${f.type}${f.at != null ? ` ở ${f.at.toFixed(1)} s` : ''}, lời "${f.said}"): ${f.why}`);
+  for (const d of dl.dropped) log(`    → ${d}`);
+  log(`  kiểm số: ${figs.length} số trên đồ hoạ, ${spans.length} chỗ nghe lại, ${figures.length} số không chắc`);
+  return { graphics: dl.plan, figures, units };
+}
+
+/** notes của EDL: ghi chú LLM + những gì người dùng cần biết (số không chắc, đơn vị suy ra, sửa lẹm chữ). */
+function edlNotes(base, state) {
+  const parts = [base || ''];
+  if (state.figures?.length) parts.push(`Số máy nghe không chắc, không in lên đồ hoạ (cần người xem lại): ${state.figures.map((f) => `${f.text}${f.at != null ? ` ở ${f.at.toFixed(1)} s nguồn` : ''} — ${f.why}`).join('; ')}.`);
+  if (state.units?.length) parts.push(`Đơn vị điền thêm: ${state.units.map((u) => `"${u.text}" → ${u.unit}${u.inferred ? ` (suy từ "${u.from}")` : ''}`).join('; ')}.`);
+  if (state.cutRepairs?.length) parts.push(`Sửa lẹm chữ sau khi nghe lại bản cắt: ${state.cutRepairs.map((r) => r.why).join('; ')}.`);
+  return parts.filter(Boolean).join(' ');
+}
+
+/** Sau render nền: chữ mất/lẹm ở vết nối → giữ lại/nới vết cắt (repairCuts), dựng lại EDL. Một lần; trả EDL mới hoặc null. */
+function cutRepairer(ctx, rounds = 2) {
+  let used = 0;
+  return async (overcut) => {
+    if (used >= rounds) return null;
+    used++;
+    const cur = readJson(path.join(ctx.dir, 'edl.json'));
+    const fixes = repairCuts(cur, overcut, ctx.analysis);
+    if (!fixes.length) return null;
+    ctx.state.cutRepairs = [...(ctx.state.cutRepairs || []), ...fixes];
+    for (const f of fixes) ctx.log(`  sửa lẹm chữ: ${f.why}`);
+    return buildEdl(ctx);
+  };
+}
+
 /** state (đề xuất + núm kiểu + cắt thêm + đồ hoạ) → EDL đã kiểm (đồ hoạ đã đặt né mặt). */
 async function buildEdl({ id, dir, ing, analysis, words, style, state, checks, warnings, log }) {
   const st = applyOverrides(style, state.overrides);
   const byI = new Map(words.map((w) => [w.i, w.w]));
   checks.fixes = state.proposal.fixes.map((f) => ({ word: f.word, heard: byI.get(f.word), text: f.text }));
   if (checks.fixes.length) log(`  chữ LLM sửa (cần người xem lại): ${checks.fixes.map((f) => `${f.heard} → ${f.text || '(ẩn)'}`).join(', ')}`);
+  checks.figures = state.figures || [];
+  checks.units = state.units || [];
+  if (state.cutRepairs?.length) checks.cutRepairs = state.cutRepairs;
   let edl = compileEdl({ id, ingestRes: ing, analysis, words, proposal: state.proposal, style: st, music: state.music, draft: state.draft,
-    exclude: state.exclude || [], graphics: state.graphics || [] });
+    exclude: state.exclude || [], graphics: state.graphics || [], restore: state.cutRepairs || [] });
   const gw = edl._warnings || []; delete edl._warnings;
+  const kept = gw.filter((w) => w.startsWith('không bỏ '));
+  edl.notes = edlNotes(edl.notes, state) + (kept.length ? ` Code giữ lại (nói liền, cắt sẽ vào giữa từ): ${kept.map((w) => w.slice('không bỏ '.length)).join('; ')}.` : '');
   edl = applyExtraCuts(edl, state.extraCuts);
   if (edl.graphics.length) {
     // đồ hoạ: đo khung mặt bản ra (sau reframe + zoom) rồi đặt né mặt, phía trên phụ đề
@@ -180,18 +244,46 @@ async function buildEdl({ id, dir, ing, analysis, words, style, state, checks, w
   return edl;
 }
 
-/** Bước 4–9 từ 1 EDL. Ghi edl.json, <outName>… Trả {out, edl, ...}. */
-async function renderEdl({ dir, edl, draft, R, outName = 'out.mp4' }) {
-  const { log, timings, checks, warnings, step } = R;
+/**
+ * Bước 4–9 từ 1 EDL. Ghi edl.json, <outName>… Trả {out, edl, ...}.
+ * repair(overcut): sau render nền, nghe lại thấy mất/lẹm chữ ở vết nối → trả EDL đã sửa (render nền lại 1 lần) hoặc null.
+ */
+async function renderEdl({ dir, edl, draft, R, outName = 'out.mp4', repair = null }) {
+  const { log, checks, warnings, step } = R;
   const edlFile = path.join(dir, 'edl.json');
   fs.writeFileSync(edlFile, JSON.stringify(edl, null, 1));
-
-  await step('xem trước', async () => {
+  const preview = () => step('xem trước', async () => {
     const r = await runLumedit(['stills', edlFile, '--out', path.join(dir, 'preview.jpg'), '--count', '16', '--draft-captions']);
     if (!r.ok) throw new Error('xem trước lỗi: ' + r.error);
   });
+  await preview();
 
   const base = path.join(dir, 'base.mp4');
+  let rb = await renderBase({ edlFile, base, draft, R });
+  const bad = (oc) => (oc?.lost?.length || 0) + (oc?.chopped?.length || 0);
+  // nghe lại thấy lẹm → sửa vết cắt, dựng lại nền (tối đa 2 lần; mỗi lần ~1,5 phút cho clip 45 s)
+  while (repair && bad(rb.overcut)) {
+    const next = await repair(rb.overcut);
+    if (!next) break;
+    edl = next;
+    fs.writeFileSync(edlFile, JSON.stringify(edl, null, 1));
+    (checks.overcutBefore ||= []).push(rb.overcut);
+    log('  dựng lại nền sau khi sửa lẹm chữ');
+    await preview();
+    rb = await renderBase({ edlFile, base, draft, R });
+  }
+  if (bad(rb.overcut)) {
+    const left = [...(rb.overcut.lost || []), ...(rb.overcut.chopped || [])].map((x) => `"${x.word}" ở ${x.at} s`).join(', ');
+    warnings.push(`còn lẹm chữ (cần người xem lại): ${left}`);
+    edl.notes = `${edl.notes ? edl.notes + ' ' : ''}Nghe lại bản cắt còn thấy lẹm chữ (cần người xem lại): ${left}.`;
+    fs.writeFileSync(edlFile, JSON.stringify(edl, null, 1));
+  }
+  return finishRender({ dir, edl, edlFile, base, rb, draft, R, outName });
+}
+
+/** Render nền 1 lượt + nghe lại bản cắt (lumedit render). */
+async function renderBase({ edlFile, base, draft, R }) {
+  const { log, timings, checks, step } = R;
   const rb = await step('render nền', async (pg) => {
     const r = await runLumedit(['render', edlFile, '--out', base, ...(draft ? ['--draft-captions'] : [])], {
       onProgress: (p) => {
@@ -206,6 +298,12 @@ async function renderEdl({ dir, edl, draft, R, outName = 'out.mp4' }) {
   if (rb.seconds.overcut_check !== undefined) timings['kiểm lẹm chữ (nghe lại)'] = rb.seconds.overcut_check;
   checks.overcut = rb.overcut;
   log(`  lẹm chữ: ${rb.overcut?.verdict}`);
+  return rb;
+}
+
+/** Bước 6–9: phụ đề, tiếng, ghép, kiểm. */
+async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName }) {
+  const { log, timings, checks, warnings, step } = R;
 
   let overlay = null;
   await step('phụ đề', async (pg) => {
@@ -308,7 +406,8 @@ export async function reviseEdit(id, instruction, opts = {}) {
     const edl = await buildEdl({ id, dir, ing, analysis, words, style, state: next, checks, warnings, log });
     const outName = `out-r${n}.mp4`;
     next.revisions = [...(state.revisions || []), { n, instruction, notes: rev.notes, at: new Date().toISOString(), previous: state.out || 'out.mp4', out: outName }];
-    const r = await renderEdl({ dir, edl, draft: state.draft, R, outName });
+    const repair = cutRepairer({ id, dir, ing, analysis, words, style, state: next, checks, warnings, log });
+    const r = await renderEdl({ dir, edl, draft: state.draft, R, outName, repair });
     next.out = outName;
     fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(next, null, 1));
     Object.assign(result, r, { ok: true, revision: next.revisions[next.revisions.length - 1] });

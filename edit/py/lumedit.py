@@ -3,6 +3,7 @@
     python -X utf8 lumedit.py analyze <proxy.mp4> --out analysis.json
     python -X utf8 lumedit.py render <edl.json> --out base.mp4 [--draft-captions] [--no-check]
     python -X utf8 lumedit.py stills <edl.json> --out preview.jpg [--count 16] [--draft-captions]
+    python -X utf8 lumedit.py hear <proxy.mp4> --spans a-b,c-d --out heard.json
     python -X utf8 lumedit.py qc <final.mp4> --out qc.json
 
 Talks to Node line by line: `@progress {json}` while it works, and one `@result {json}` at the end
@@ -77,6 +78,10 @@ def cmd_analyze(proxy: Path, out: Path) -> dict:
         "quiet": [[round(a, 3), round(b, 3)] for a, b in quiet],
         "face": {"found_share": round(float(face.found_share), 3) if face.any() else 0.0,
                  "every_half_second": [f for f in faces if f is not None]},
+        # The speech-band loudness in 10 ms steps (whole dB), so the planner can put every cut at a real break in
+        # the voice instead of at the transcriber's word edges, which run up to 0.2 s off on Vietnamese.
+        "env": {"hop": clip.envelope.hop, "floor": round(clip.envelope.floor, 2), "speech": round(clip.envelope.speech, 2),
+                "threshold": round(clip.envelope.threshold, 2), "db": [int(round(float(x))) for x in clip.envelope.db]},
         "hesitations": sorted(wordsmod.HESITATIONS),
         "model": wordsmod.model_key("small.en"), "lang": wordsmod.LANG,
         "seconds": {"words": round(t_words, 1), "face": round(t_face, 1), "total": round(time.time() - t0, 1)},
@@ -536,6 +541,25 @@ def cmd_faces(edl_path: Path, out: Path, step: float) -> dict:
     return {"out": str(out), "samples": len(rows)}
 
 
+# ---- hear stretches again on their own ------------------------------------------------------------------------
+
+def cmd_hear(proxy: Path, spans_arg: str, out: Path) -> dict:
+    """Each span of the proxy heard on its own (the pack's second listen, cached in the words cache): what the
+    planner uses to check a figure before it goes on a graphic. spans_arg: "a-b,c-d" in source seconds."""
+    from fx.core import words as wordsmod
+
+    spans = []
+    for part in spans_arg.split(","):
+        a, b = part.split("-")
+        spans.append((round(float(a), 2), round(float(b), 2)))
+    heard = wordsmod.relisten(proxy, spans, "small.en")
+    data = {k: [{"text": seg["text"], "avg_logprob": round(float(seg["avg_logprob"]), 3),
+                 "words": [{"w": w.text, "s": round(w.start, 3), "e": round(w.end, 3), "p": round(w.prob, 3)} for w in seg["words"]]}
+                for seg in segs] for k, segs in heard.items()}
+    out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"out": str(out), "spans": len(data)}
+
+
 # ---- qc ---------------------------------------------------------------------------------------------------------
 
 def cmd_qc(video_path: Path, out: Path) -> dict:
@@ -559,6 +583,8 @@ def main(argv=None) -> int:
     s.add_argument("--count", type=int, default=16); s.add_argument("--draft-captions", action="store_true")
     f = sub.add_parser("faces"); f.add_argument("edl"); f.add_argument("--out", required=True)
     f.add_argument("--step", type=float, default=0.25)
+    h = sub.add_parser("hear"); h.add_argument("proxy"); h.add_argument("--spans", required=True)
+    h.add_argument("--out", required=True)
     q = sub.add_parser("qc"); q.add_argument("video"); q.add_argument("--out", required=True)
     args = ap.parse_args(argv)
     try:
@@ -568,6 +594,8 @@ def main(argv=None) -> int:
             res = cmd_render(Path(args.edl).resolve(), Path(args.out).resolve(), args.draft_captions, not args.no_check)
         elif args.cmd == "stills":
             res = cmd_stills(Path(args.edl).resolve(), Path(args.out).resolve(), args.count, args.draft_captions)
+        elif args.cmd == "hear":
+            res = cmd_hear(Path(args.proxy).resolve(), args.spans, Path(args.out).resolve())
         elif args.cmd == "faces":
             res = cmd_faces(Path(args.edl).resolve(), Path(args.out).resolve(), args.step)
         else:

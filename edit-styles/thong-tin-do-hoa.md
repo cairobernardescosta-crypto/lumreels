@@ -40,6 +40,8 @@ Cho clip review phần cứng, giá cả, so sánh sản phẩm (người nói v
 - Khi chuyển sang ý lớn (lý do 1, lý do 2…): `title_card` ngắn.
 - Nhận định mạnh, ngắn ("NGÁO GIÁ", "HẾT HÀNG"): `sticker`.
 - Số phải đúng như người nói. Người nói "9 rưỡi" thì ghi 9,5 triệu; người nói khoảng "22–23" thì ghi đúng khoảng đó trong ô chữ. Không tự cộng/trừ/quy đổi.
+- Số nào cũng mang đơn vị người nói dùng (triệu, %, GB, FPS…): "sát 30 triệu", không ghi "sát 30". Người nói bỏ lửng đơn vị mà câu trước/sau đang nói cùng loại số thì vẫn ghi đơn vị đó (code tự điền nếu thiếu).
+- Số máy nghe không chắc (xác suất thấp, nghe lại ra khác, sai đơn vị) thì code không in lên đồ hoạ, chỉ ghi vào ghi chú cho người xem lại.
 - Không dồn: ít nhất 1 giây trống giữa 2 đồ hoạ lớn, không phải câu nào cũng có đồ hoạ.
 
 ## Zoom và tiếng

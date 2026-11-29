@@ -8,6 +8,7 @@ import { MODEL_IDS } from '../generator/config.mjs';
 import { ROOT } from './env.mjs';
 import { EDL_VERSION, OUT, REMOVE_REASONS, toOutput, outputDuration } from './edl.mjs';
 import { compileGraphics, numberHighlights } from './graphics.mjs';
+import { soundOf, cutAfter, cutBefore, TAIL_Q, LEAD_Q } from './sound.mjs';
 
 export const STYLES_DIR = path.join(ROOT, 'edit-styles');
 const LLM_TIMEOUT_MS = 6 * 60 * 1000;
@@ -33,8 +34,9 @@ const key = (w) => w.toLowerCase().normalize('NFC').replace(/^[^\p{L}\p{N}]+|[^\
 
 /** Gộp chữ chắc chắn + chữ "không chắc" (nghe lại lần 2) thành 1 dãy đánh số theo thời gian. */
 export function wordList(analysis) {
-  const all = analysis.words.map((w) => ({ w: w.w, s: w.s, e: w.e, unsure: false }))
-    .concat((analysis.unsure || []).map((w) => ({ w: w.w, s: w.s, e: w.e, unsure: true })));
+  // p: xác suất whisper cho chữ (chữ nghe lần 2 không có p); why: vì sao chữ đó "không chắc"
+  const all = analysis.words.map((w) => ({ w: w.w, s: w.s, e: w.e, unsure: false, p: w.p ?? null }))
+    .concat((analysis.unsure || []).map((w) => ({ w: w.w, s: w.s, e: w.e, unsure: true, p: null, why: w.why || '' })));
   all.sort((a, b) => a.s - b.s || a.e - b.e);
   // whisper tách số "50.000" thành "50" + ".000": gộp lại thành một chữ
   const merged = [];
@@ -42,6 +44,7 @@ export function wordList(analysis) {
     const prev = merged[merged.length - 1];
     if (prev && !prev.unsure && !w.unsure && /^[.,]\d{3}/.test(w.w) && /\d$/.test(prev.w)) {
       prev.w += w.w; prev.e = Math.max(prev.e, w.e);
+      if (w.p != null) prev.p = prev.p == null ? w.p : Math.min(prev.p, w.p);
     } else merged.push({ ...w });
   }
   return merged.map((w, i) => ({ ...w, i }));
@@ -230,19 +233,62 @@ const TAIL = 0.22;      // giữ sau chữ cuối (whisper hay báo hết chữ 
 const MIN_CUT = 0.12;   // cắt ngắn hơn thế thì không đáng một cú nhảy hình
 const EDGE_END = 0.35;  // giữ sau chữ cuối cùng của video
 
-export function compileEdl({ id, ingestRes, analysis, words, proposal, style, music, draft, exclude = [], graphics = null }) {
+/**
+ * Một khoảng bỏ (của LLM hoặc từ đệm) chỉ được bỏ khi ở mỗi mép chạm chữ giữ, giọng có ngắt thật (khoảng lặng hoặc
+ * trũng hẳn). Nói liền một mạch sang chữ giữ thì gần như chắc đó là một phần của cùng một từ/con số mà whisper tách
+ * hoặc nghe 2 lần ("Năm 0" + "5070T" = một lần đọc "5070 Ti"): bỏ nó là cắt vào giữa từ. Trả lý do từ chối hoặc null.
+ */
+export function dropEdgeProblem(snd, words, from, to, isRemoved) {
+  if (!snd.env && !snd.quiet.length) return null;
+  const span = words.slice(from, to + 1);
+  const s0 = Math.min(...span.map((w) => w.s)); const e1 = Math.max(...span.map((w) => w.e));
+  const prev = from > 0 && !isRemoved(from - 1) ? words[from - 1] : null;
+  const next = to + 1 < words.length && !isRemoved(to + 1) ? words[to + 1] : null;
+  if (prev && prev.e > s0 - 0.6 && !snd.hasBreak(Math.min(prev.e, s0) - 0.05, Math.max(prev.e, s0) + 0.08)) return `nói liền với "${prev.w}" trước nó, không có chỗ ngắt`;
+  if (next && next.s < e1 + 0.6 && !snd.hasBreak(Math.min(e1, next.s) - 0.08, Math.max(e1, next.s) + 0.05)) return `nói liền sang "${next.w}" sau nó, không có chỗ ngắt`;
+  return null;
+}
+
+/** Hợp các khoảng [start, end] (sắp theo thời gian, gộp chỗ chạm nhau). */
+function unionSpans(spans) {
+  const s = spans.filter((x) => x.end - x.start > 1e-3).map((x) => ({ start: x.start, end: x.end })).sort((a, b) => a.start - b.start);
+  const out = [];
+  for (const x of s) {
+    const last = out[out.length - 1];
+    if (last && x.start <= last.end + 1e-3) last.end = Math.max(last.end, x.end);
+    else out.push({ ...x });
+  }
+  return out;
+}
+
+/**
+ * restore: [{start, end}] giây nguồn phải giữ lại dù đã bị bỏ (sửa lẹm chữ sau khi nghe lại bản cắt, repairCuts).
+ * Trả EDL (+ _warnings nội bộ: khoảng bỏ bị từ chối vì nói liền, đồ hoạ bỏ…).
+ */
+export function compileEdl({ id, ingestRes, analysis, words, proposal, style, music, draft, exclude = [], graphics = null, restore = [] }) {
   const dur = ingestRes.source.duration;
   const hes = new Set(analysis.hesitations || []);
+  const snd = soundOf(analysis);
+  const cutWarnings = [];
   const reasonOf = new Map();
   for (const i of exclude) reasonOf.set(i, 'trim');
-  for (const d of proposal.drop) for (let i = d.from; i <= d.to; i++) reasonOf.set(i, d.reason);
+  const removedNow = (i) => reasonOf.has(i);
+  for (const d of proposal.drop) {
+    const why = dropEdgeProblem(snd, words, d.from, d.to, removedNow);
+    if (why) { cutWarnings.push(`không bỏ "${words.slice(d.from, d.to + 1).map((w) => w.w).join(' ')}" (${d.reason}): ${why}, có thể là một phần của từ/số`); continue; }
+    for (let i = d.from; i <= d.to; i++) reasonOf.set(i, d.reason);
+  }
   for (const w of words) {
-    if (style.cutFillers && hes.has(key(w.w)) && !reasonOf.has(w.i)) reasonOf.set(w.i, 'filler');
+    if (!style.cutFillers || !hes.has(key(w.w)) || reasonOf.has(w.i)) continue;
+    if (dropEdgeProblem(snd, words, w.i, w.i, removedNow)) continue; // "ờ" nói lướt liền chữ khác: để nguyên
+    reasonOf.set(w.i, 'filler');
   }
   const kept = words.filter((w) => !reasonOf.has(w.i));
   if (!kept.length) throw new Error('không còn chữ nào để giữ');
-  const keep = []; const removed = [];
-  let segStart = Math.max(0, kept[0].s - LEAD);
+  let keep = []; let removed = [];
+  const before0 = words.filter((w) => w.i < kept[0].i);
+  const first = cutBefore(snd, kept[0], before0.length ? Math.max(...before0.map((w) => w.e)) : kept[0].s - 0.6, before0.length ? Math.max(...before0.map((w) => w.s)) : 0);
+  let segStart = Math.max(0, first ?? kept[0].s - LEAD);
   if (segStart > 0.3) removed.push({ start: 0, end: +segStart.toFixed(3), reason: 'edge', words: words.filter((w) => w.e <= segStart).map((w) => w.w).join(' ') });
   for (let k = 0; k + 1 < kept.length; k++) {
     const a = kept[k]; const b = kept[k + 1];
@@ -251,9 +297,19 @@ export function compileEdl({ id, ingestRes, analysis, words, proposal, style, mu
     if (!between.length && gap <= style.pause) continue;
     let cs = a.e + TAIL; let ce = b.s - LEAD;
     if (between.length) {
-      const f = between[0]; const l = between[between.length - 1];
+      // whisper xếp chữ theo lúc bắt đầu; chữ bỏ cuối cùng có khi kết thúc muộn hơn chữ đứng sau nó
+      const f = between[0]; const lEnd = Math.max(...between.map((w) => w.e)); const lS = Math.max(...between.map((w) => w.s));
       cs = Math.max(a.e + 0.04, Math.min(cs, f.s - 0.005));
-      ce = Math.min(b.s - 0.04, Math.max(ce, l.e + 0.005));
+      ce = Math.min(b.s - 0.04, Math.max(ce, lEnd + 0.005));
+      const sa = cutAfter(snd, a, f.s, f.e); const sb = cutBefore(snd, b, lEnd, lS);
+      if (sa != null) cs = Math.max(segStart + 0.04, sa);
+      if (sb != null) ce = Math.min(b.e - 0.02, sb);
+    } else if (snd.env) {
+      // khoảng hở giữa 2 chữ giữ: rút theo khoảng lặng thật; whisper báo hở mà giọng không tắt thì không cắt
+      const q = snd.quietTouching(a.e - 0.06, b.s + 0.06);
+      if (!q) continue;
+      cs = Math.max(a.e - 0.06, Math.min(Math.max(q.q0, a.s + 0.02) + TAIL_Q, q.q1));
+      ce = Math.min(b.s + 0.06, Math.max(Math.min(q.q1, b.e - 0.02) - LEAD_Q, q.q0));
     }
     if (ce - cs < MIN_CUT) continue;
     keep.push({ start: +segStart.toFixed(3), end: +cs.toFixed(3) });
@@ -261,9 +317,27 @@ export function compileEdl({ id, ingestRes, analysis, words, proposal, style, mu
     removed.push({ start: +cs.toFixed(3), end: +ce.toFixed(3), reason: reasons[0] || 'pause', words: between.map((w) => w.w).join(' ') });
     segStart = ce;
   }
-  const endT = Math.min(dur, kept[kept.length - 1].e + EDGE_END);
+  const last = kept[kept.length - 1];
+  const endQ = snd.quietTouching(last.e - 0.06, last.e + 0.6);
+  const endT = Math.min(dur, Math.max(last.e + EDGE_END, endQ ? Math.min(endQ.q0 + EDGE_END, endQ.q1) : 0));
   keep.push({ start: +segStart.toFixed(3), end: +endT.toFixed(3) });
   if (dur - endT > 0.3) removed.push({ start: +endT.toFixed(3), end: +dur.toFixed(3), reason: 'edge', words: '' });
+  // giữ lại các khoảng sửa lẹm chữ: hợp vào keep, trừ khỏi removed; chữ chắc trong đó lên lại phụ đề
+  const restored = unionSpans((restore || []).map((r) => ({ start: Math.max(0, r.start), end: Math.min(dur, r.end) })));
+  if (restored.length) {
+    keep = unionSpans([...keep, ...restored]).map((k) => ({ start: +k.start.toFixed(3), end: +k.end.toFixed(3) }));
+    removed = removed.flatMap((r) => {
+      let parts = [{ ...r }];
+      for (const x of restored) parts = parts.flatMap((p) => (x.end <= p.start || x.start >= p.end ? [p] : [{ ...p, end: x.start }, { ...p, start: x.end }].filter((q) => q.end - q.start >= 0.01)));
+      return parts.map((p) => ({ ...p, start: +p.start.toFixed(3), end: +p.end.toFixed(3) }));
+    });
+    for (const w of words) {
+      const mid = (w.s + w.e) / 2;
+      if (reasonOf.has(w.i) && !w.unsure && restored.some((x) => mid >= x.start && mid <= x.end)) reasonOf.delete(w.i);
+    }
+  }
+  const inKeepT = (t) => keep.some((k) => t >= k.start - 1e-6 && t <= k.end + 1e-6);
+  const keptAll = words.filter((w) => !reasonOf.has(w.i) && inKeepT((w.s + w.e) / 2));
 
   // zoom: theo đề xuất, ép khoảng cách tối thiểu của thẻ kiểu
   const byIdx = new Map(words.map((w) => [w.i, w]));
@@ -286,7 +360,7 @@ export function compileEdl({ id, ingestRes, analysis, words, proposal, style, mu
   for (let k = 0; k + 1 < zooms.length; k++) zooms[k].dur = +Math.max(0.2, Math.min(zooms[k].dur, zooms[k + 1].at - zooms[k].at - 0.05)).toFixed(3);
 
   const fixes = new Map(proposal.fixes.map((f) => [f.word, f.text]));
-  const capWords = kept.filter((w) => !hes.has(key(w.w)) && fixes.get(w.i) !== '')
+  const capWords = keptAll.filter((w) => !hes.has(key(w.w)) && fixes.get(w.i) !== '')
     .map((w) => ({ i: w.i, w: fixes.get(w.i) || w.w, start: +w.s.toFixed(3), end: +Math.max(w.e, w.s + 0.05).toFixed(3) }));
   const capIds = new Set(capWords.map((w) => w.i));
   const numHi = style.captions.numbers ? numberHighlights(capWords) : [];
@@ -314,7 +388,7 @@ export function compileEdl({ id, ingestRes, analysis, words, proposal, style, mu
     music: music ? { file: path.resolve(music), gainDb: style.music.gainDb, duckDb: style.music.duckDb, fadeOut: style.music.fadeOut } : null,
     audio: { crossfadeMs: 20, keepSourceAudio: true },
     notes: proposal.notes || '',
-    ...(gfx.warnings.length ? { _warnings: gfx.warnings } : {}),
+    ...(gfx.warnings.length || cutWarnings.length ? { _warnings: [...cutWarnings, ...gfx.warnings] } : {}),
   };
 }
 
@@ -322,6 +396,62 @@ export function compileEdl({ id, ingestRes, analysis, words, proposal, style, mu
 // Người dùng nói "bỏ đoạn 12s", "zoom ít lại", "bỏ 3 giây đầu"… → LLM trả: đề xuất mới (cùng dạng propose),
 // các khoảng cần cắt theo GIÂY CỦA VIDEO HIỆN TẠI, và vài núm chỉnh kiểu. Code đổi giây bản ra → giây nguồn (theo keep
 // hiện tại), nới mép cắt cho trọn chữ, dựng lại EDL. KHÔNG phân tích lại video.
+
+// ---- sửa lẹm chữ sau khi nghe lại bản cắt -----------------------------------------------------------------------
+const RESTORE_MAX = 2.5; // khoảng bỏ ngắn hơn thế (nói lại, nói dở, lặng) mà làm lẹm chữ thì giữ lại cả khoảng
+const NO_RESTORE = new Set(['trim', 'edge', 'by-hand']);
+const PHRASE = 1.6;      // nới mép đoạn dài: tìm chỗ người nói ngừng trong ngần này giây
+/**
+ * overcut: kết quả "nghe lại bản cắt" của lumedit render ({lost, chopped}: chữ, giây bản ra, vết nối). Mỗi chữ mất/lẹm
+ * ở một vết nối: khoảng bỏ ngắn (nói lại, nói dở, lặng) → giữ lại cả khoảng (whisper đã gán nhầm chỗ chữ); khoảng dài
+ * (ngoài đoạn chọn, cắt tay) → nới mép phía chữ bị lẹm tới chỗ giọng ngắt kế tiếp (≤ 0,5 s).
+ * Trả [{start, end, why}] giây nguồn để compileEdl giữ lại (restore).
+ */
+export function repairCuts(edl, overcut, analysis) {
+  const snd = soundOf(analysis);
+  const keep = edl.keep; const out = [];
+  const ends = []; let acc = 0;
+  for (const k of keep) { acc += k.end - k.start; ends.push(acc); }
+  for (const item of [...(overcut?.lost || []), ...(overcut?.chopped || [])]) {
+    if (typeof item.join !== 'number') continue;
+    let k = -1; let bd = 0.06;
+    ends.forEach((e, j) => { if (Math.abs(e - item.join) < bd) { bd = Math.abs(e - item.join); k = j; } });
+    if (k < 0 || k + 1 >= keep.length) continue;
+    const g0 = keep[k].end; const g1 = keep[k + 1].start;
+    const inGap = (edl.removed || []).filter((r) => r.start < g1 - 1e-3 && r.end > g0 + 1e-3);
+    const why = `"${item.word}" lẹm ở vết nối ${item.join.toFixed(2)} s${item.heard_as ? ` (nghe lại thành "${item.heard_as}")` : ''}`;
+    if (g1 - g0 <= RESTORE_MAX && !inGap.some((r) => NO_RESTORE.has(r.reason))) { out.push({ start: g0, end: g1, why: `${why}: giữ lại ${g0.toFixed(2)}–${g1.toFixed(2)} s nguồn` }); continue; }
+    // Mép đoạn chọn rơi giữa câu nói liền: nới tới chỗ người nói thật sự ngừng (khoảng lặng ≥ 0,15 s, trong 1,6 s) để
+    // trọn cụm; không có chỗ ngừng thì nới tới ngay trước chữ kế tiếp (không kéo chữ đó vào nửa chừng).
+    const heardW = analysis?.words || [];
+    const pauses = snd.quiet.filter(([a, b]) => b - a >= 0.15);
+    if (item.at < item.join - 1e-3) {
+      const p = pauses.find(([a]) => a > g0 + 0.02 && a < g0 + PHRASE && a < g1);
+      if (p) { const to = Math.min(p[0] + TAIL_Q, p[1]); out.push({ start: g0, end: Math.min(to, g1), why: `${why}: nới cuối đoạn tới chỗ ngừng ${g0.toFixed(2)} → ${to.toFixed(2)} s nguồn` }); continue; }
+      // chữ bị lẹm (giây nguồn) → chữ ngay sau nó: nới tới trước chữ đó
+      const src = g0 - (item.join - item.at);
+      const me = heardW.reduce((b, w) => (Math.abs(w.s - src) < Math.abs((b?.s ?? Infinity) - src) ? w : b), null);
+      const nx = heardW.find((w) => w.s > Math.max(g0 + 0.02, (me?.s ?? g0) + 0.02) && w !== me);
+      const lim = Math.min(g0 + 0.5, nx ? nx.s + 0.03 : Infinity);
+      const q = snd.quietTouching(g0, lim);
+      const to = q ? Math.min(Math.max(q.q0, g0) + TAIL_Q, q.q1, lim) : snd.env ? snd.quietest(g0 + 0.06, Math.max(g0 + 0.08, lim), true) : Math.min(g0 + 0.2, lim);
+      if (to > g0 + 0.01) out.push({ start: g0, end: Math.min(to, g1), why: `${why}: nới cuối đoạn ${g0.toFixed(2)} → ${to.toFixed(2)} s nguồn` });
+    } else {
+      const p = [...pauses].reverse().find(([, b]) => b < g1 - 0.02 && b > g1 - PHRASE && b > g0);
+      if (p) { const from = Math.max(p[1] - LEAD_Q, p[0]); out.push({ start: Math.max(from, g0), end: g1, why: `${why}: nới đầu đoạn từ chỗ ngừng ${g1.toFixed(2)} → ${from.toFixed(2)} s nguồn` }); continue; }
+      const src = g1 + (item.at - item.join);
+      const me = heardW.reduce((b, w) => (Math.abs(w.s - src) < Math.abs((b?.s ?? Infinity) - src) ? w : b), null);
+      const pv = [...heardW].reverse().find((w) => w.e < Math.min(g1 - 0.02, (me?.e ?? g1) - 0.02) && w !== me && w.s < (me?.s ?? g1));
+      const lim = Math.max(g1 - 0.5, pv ? pv.e - 0.03 : -Infinity);
+      const q = snd.quietTouching(lim, g1);
+      const from = q ? Math.max(Math.min(q.q1, g1) - LEAD_Q, q.q0, lim) : snd.env ? snd.quietest(Math.min(g1 - 0.08, lim), g1 - 0.06, false) : Math.max(g1 - 0.2, lim);
+      if (from < g1 - 0.01) out.push({ start: Math.max(from, g0), end: g1, why: `${why}: nới đầu đoạn ${g1.toFixed(2)} → ${from.toFixed(2)} s nguồn` });
+    }
+  }
+  const seen = new Set();
+  return out.map((r) => ({ start: +r.start.toFixed(3), end: +r.end.toFixed(3), why: r.why }))
+    .filter((r) => { const k = `${r.start}-${r.end}`; if (seen.has(k)) return false; seen.add(k); return true; });
+}
 
 /** Khoảng giây bản ra [a,b) → các khoảng giây nguồn (trong keep); mép rơi giữa chữ thì nới ra trọn chữ. */
 export function outputCutToSource(keep, a, b, words) {

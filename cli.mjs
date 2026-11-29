@@ -115,6 +115,7 @@ try {
         console.log(`${v.id} · ${v.status}${v.step ? ` · ${v.step} ${v.pct}%` : ''}`);
         console.log(`MP4: ${v.files.out || '-'}`);
         if (v.fixes.length) console.log('Chữ LLM sửa: ' + v.fixes.map((f) => `${f.heard} → ${f.text || '(ẩn)'}`).join(', '));
+        if (v.checks?.figures?.length) console.log('Số không chắc (không in lên đồ hoạ): ' + v.checks.figures.map((f) => `${f.text}: ${f.why}`).join('; '));
         console.log((v.log || []).slice(-8).join('\n'));
       }
       process.exit(0);
@@ -135,7 +136,11 @@ try {
       r = await E.reviseEditJob(pos[0], text, { log });
     }
     if (opt.json) out(E.editView(r.id));
-    else console.log(r.ok ? [`edit: ${r.id}`, `MP4: ${r.out}`, `EDL: ${r.edl}`, `Xem trước: ${path.join(r.dir, 'preview.jpg')}`].join('\n') : 'Lỗi: ' + r.error);
+    else {
+      console.log(r.ok ? [`edit: ${r.id}`, `MP4: ${r.out}`, `EDL: ${r.edl}`, `Xem trước: ${path.join(r.dir, 'preview.jpg')}`].join('\n') : 'Lỗi: ' + r.error);
+      for (const f of r.checks?.figures || []) console.log(`Số không chắc, không in lên đồ hoạ: ${f.text} — ${f.why}`);
+      for (const w of (r.warnings || []).filter((x) => x.startsWith('còn lẹm chữ'))) console.log(w);
+    }
     process.exit(r.ok ? 0 : 1);
   } else if (cmd === 'render') {
     if (!pos[0]) { usage(); process.exit(2); }

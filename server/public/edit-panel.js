@@ -251,11 +251,16 @@
     const fx = v.fixes || [];
     $('#edFixes').hidden = !fx.length;
     $('#edFixList').innerHTML = fx.map((f) => `<li><s>${esc(f.heard)}</s> → <b>${f.text ? esc(f.text) : '(ẩn khỏi phụ đề)'}</b></li>`).join('');
+    // số không chắc (không in lên đồ hoạ)
+    const figs = v.checks?.figures || [];
+    $('#edFigures').hidden = !figs.length;
+    $('#edFigureList').innerHTML = figs.map((f) => `<li title="${esc(f.why)}"><b>${esc(f.text)}</b>${f.at != null ? ` · ${esc(f.at.toFixed(1))} s nguồn` : ''} · <s>${esc(f.said)}</s>${f.heard ? ` → nghe lại: “${esc(f.heard)}”` : ''}</li>`).join('');
     // kiểm
     const c = v.checks || {};
     const bits = [];
     if (c.edl) bits.push(`${c.edl.outSeconds ?? ''} s · bỏ ${c.edl.removedSeconds} s · ${c.edl.zooms} zoom`);
     if (c.overcut) bits.push(c.overcut.lost?.length || c.overcut.chopped?.length ? `<span class="bad">lẹm chữ: ${esc(c.overcut.verdict)}</span>` : '<span class="ok">không lẹm chữ</span>');
+    if (c.cutRepairs?.length) bits.push(`đã sửa ${c.cutRepairs.length} vết cắt lẹm chữ`);
     if (c.loudness) bits.push(`${c.loudness.lufs} LUFS`);
     if (c.qc?.fails?.length) bits.push(`qc: ${esc(c.qc.fails.join('; '))}`);
     $('#edChecks').innerHTML = bits.join(' · ');

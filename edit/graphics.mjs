@@ -5,7 +5,7 @@
 //  2. Code đổi chỉ số chữ → giây nguồn (start/end + mốc hiện từng dòng), giữ ≥ 1,5 s, thêm zoom nhẹ + sfx khi vào,
 //     rồi đặt vị trí né mặt (khung mặt bản ra, sau reframe + zoom, do `lumedit faces` đo).
 //  3. Vẽ trong cảnh HyperFrames của lớp phụ đề: HTML/SVG, render(t) thuần theo t.
-import { extractNumbers, numbersInText, spokenMatch, fmtVi } from './numbers.mjs';
+import { extractNumbers, numbersInText, spokenMatch, fmtVi, unitAfter, unitOf, sameUnit, quantityText } from './numbers.mjs';
 import { toOutputNearest, inKeep, OUT, SAFE } from './edl.mjs';
 
 export const GRAPHIC_TYPES = ['counter', 'bar_chart', 'compare', 'spec_table', 'checklist', 'price_tag', 'sticker', 'line_chart', 'title_card'];
@@ -186,7 +186,7 @@ ${linesWithIndex(words, { exclude })}
 - bar_chart: 2–5 cột so sánh, cột mọc lên lúc người nói nói tới mục đó. {"type":"bar_chart","at":i,"until":j,"title":"<≤ 30>","unit":"triệu","items":[{"label":"<≤ 12>","value":<số>,"word":i}]}
 - line_chart: 3–7 điểm giá lên xuống theo thời gian/mốc. {"type":"line_chart","at":i,"until":j,"title":"<≤ 30>","unit":"triệu","points":[{"label":"<≤ 8>","value":<số>,"word":i}]}
 - compare: bảng A vs B, dòng hiện dần. {"type":"compare","at":i,"until":j,"title":"<≤ 30, tuỳ chọn>","a":"<≤ 12>","b":"<≤ 12>","rows":[{"label":"<≤ 14>","a":"<≤ 12>","b":"<≤ 12>","word":i,"winner":"a|b|null"}]} (1–5 dòng)
-- spec_table: bảng thông số, dòng nổi lên theo chữ. {"type":"spec_table","at":i,"until":j,"title":"<≤ 30>","rows":[{"label":"<≤ 14>","value":"<≤ 14>","word":i}]} (1–6 dòng)
+- spec_table: bảng thông số, dòng nổi lên theo chữ. {"type":"spec_table","at":i,"until":j,"title":"<≤ 30>","unit":"<đơn vị chung của các ô số, tuỳ chọn>","rows":[{"label":"<≤ 14>","value":"<≤ 14>","word":i}]} (1–6 dòng)
 - checklist: các ý tick dần. {"type":"checklist","at":i,"until":j,"title":"<≤ 30, tuỳ chọn>","items":[{"text":"<≤ 30>","word":i,"ok":true|false}]} (2–5 ý)
 - title_card: thẻ chương khi chuyển ý lớn. {"type":"title_card","at":i,"until":j,"kicker":"<≤ 20, tuỳ chọn>","title":"<≤ 28>"}
 Mọi loại nhận thêm "estimate": true nếu có số KHÔNG được nói thẳng mà mày suy ra (đồ hoạ sẽ ghi "ước tính"). Hạn chế dùng.
@@ -196,6 +196,7 @@ Mọi loại nhận thêm "estimate": true nếu có số KHÔNG được nói t
 
 Luật:
 - SỐ: mọi con số trên đồ hoạ (value, số trong nhãn/ô) phải là số người nói THẬT SỰ nói ra trong lời chép. Không bịa, không làm tròn, không tự tính. Người nói "9 rưỡi" (triệu) → value 9.5, suffix "triệu". Khoảng "22-23" → dùng 1 số đã nói hoặc ghi chữ "22–23" trong ô bảng.
+- ĐƠN VỊ: mọi con số phải mang đơn vị người nói dùng (triệu, nghìn, %, GB, FPS, W…): trong suffix/unit, hoặc ngay trong ô ("sát 30 triệu"). Người nói bỏ lửng đơn vị mà câu trước/sau đang nói cùng loại số (vd đang đọc giá bằng triệu) thì vẫn ghi đơn vị đó. Không ghi số trơn.
 - MỐC: "at" = chữ đầu tiên của ý đó (đồ hoạ hiện lúc này), "until" = chữ cuối của ý; mỗi dòng/cột/điểm có "word" = chữ người nói nói tới mục đó (at ≤ word ≤ until). Counter/price_tag: "at" là chữ của chính con số.
 - Đồ hoạ LỚN (bar_chart, line_chart, compare, spec_table, checklist, title_card) KHÔNG được chồng thời gian nhau. Đồ hoạ nhỏ (counter, price_tag, sticker) không chồng nhau, có thể hiện cùng 1 đồ hoạ lớn chỉ khi bổ sung cho nó.
 - Mỗi đồ hoạ hiện ít nhất 1,5 giây (code tự giữ thêm ~0,7 s sau "until"). Mật độ ${g.perMinute[0]}–${g.perMinute[1]} đồ hoạ mỗi phút; không phải câu nào cũng cần.
@@ -261,13 +262,13 @@ export function checkGraphics(plan, words, usable, spoken) {
         break;
       }
       case 'compare': {
-        d.title = textOk(g.title, 'title', 30, { need: false }); d.a = textOk(g.a, 'a', 12); d.b = textOk(g.b, 'b', 12);
+        d.title = textOk(g.title, 'title', 30, { need: false }); d.unit = textOk(g.unit, 'unit', 10, { need: false }); d.a = textOk(g.a, 'a', 12); d.b = textOk(g.b, 'b', 12);
         if (!Array.isArray(g.rows) || g.rows.length < 1 || g.rows.length > 5) { bad('cần 1–5 rows'); break; }
         d.rows = g.rows.map((r, k) => { wordOk(r?.word, `dòng ${k}`); return { label: textOk(r?.label, `label dòng ${k}`, 14), a: textOk(r?.a, `a dòng ${k}`, 12), b: textOk(r?.b, `b dòng ${k}`, 12), word: r?.word, winner: ['a', 'b'].includes(r?.winner) ? r.winner : null }; });
         break;
       }
       case 'spec_table': {
-        d.title = textOk(g.title, 'title', 30, { need: false });
+        d.title = textOk(g.title, 'title', 30, { need: false }); d.unit = textOk(g.unit, 'unit', 10, { need: false });
         if (!Array.isArray(g.rows) || g.rows.length < 1 || g.rows.length > 6) { bad('cần 1–6 rows'); break; }
         d.rows = g.rows.map((r, k) => { wordOk(r?.word, `dòng ${k}`); return { label: textOk(r?.label, `label dòng ${k}`, 14), value: textOk(r?.value, `value dòng ${k}`, 14), word: r?.word }; });
         break;
@@ -300,6 +301,219 @@ export function spokenNumbers(words, names = []) {
   const vals = extractNumbers(words.map((w) => w.w)).map((x) => x.value);
   for (const nm of names) vals.push(...numbersInText(nm));
   return vals;
+}
+
+// ---- 1c. đơn vị và độ tin của số trên đồ hoạ ---------------------------------------------------------------------------
+const UNIT_BACK = 45; const UNIT_FWD = 12; // giây nguồn: tìm đơn vị người nói dùng cho cùng loại số quanh đó
+
+/** Chữ (chỉ số đầu..cuối) mang giá trị v gần chữ ref nhất, trong [lo, hi]; null nếu không có. */
+export function numberWordNear(words, v, ref, lo, hi) {
+  lo = Math.max(0, lo); hi = Math.min(words.length - 1, hi);
+  if (hi < lo) return null;
+  const slice = words.slice(lo, hi + 1);
+  let best = null;
+  for (const x of extractNumbers(slice.map((w) => w.w))) {
+    if (!spokenMatch(v, [x.value])) continue;
+    const from = lo + x.from; const to = lo + x.to;
+    const d = ref < from ? from - ref : ref > to ? ref - to : 0;
+    if (!best || d < best.d || (d === best.d && to - from < best.to - best.from)) best = { from, to, d };
+  }
+  return best && { from: best.from, to: best.to };
+}
+
+/** Đơn vị người nói dùng cho số ở chữ [from..to]: ngay sau số, hoặc từ số cùng cỡ gần đó (≤ 45 s trước, ≤ 12 s sau). */
+export function spokenUnit(words, from, to, v) {
+  const toks = words.map((w) => w.w);
+  const own = unitAfter(toks, to) || (from !== to ? unitAfter(toks, from) : null);
+  if (own) return { unit: own.unit, inferred: false, from, to: own.at };
+  const t0 = words[from].s; let best = null;
+  let lo = from; while (lo > 0 && words[lo - 1].s >= t0 - UNIT_BACK) lo--;
+  let hi = to; while (hi + 1 < words.length && words[hi + 1].s <= words[to].e + UNIT_FWD) hi++;
+  for (let k = lo; k <= hi; k++) {
+    if (k >= from && k <= to) continue;
+    const dg = /\d/.test(words[k].w) ? numbersInText(words[k].w.replace(/^[-–]/, ''))[0] : null;
+    if (dg == null || !(dg > 0)) continue;
+    const ratio = dg / Math.abs(v || 1);
+    if (ratio < 0.2 || ratio > 5) continue; // khác cỡ: không cùng loại số
+    const u = unitAfter(toks, k);
+    if (!u) continue;
+    const dist = k < from ? t0 - words[k].s : 2 * (words[k].s - words[to].e);
+    if (!best || dist < best.dist) best = { unit: u.unit, inferred: true, from: k, to: u.at, dist };
+  }
+  return best;
+}
+const spanText = (words, a, b) => words.slice(a, b + 1).map((w) => w.w).join(' ');
+const sep = (u) => (/^[%°]/.test(u) ? '' : ' ');
+
+/**
+ * Điền đơn vị còn thiếu cho số trên đồ hoạ (kế hoạch theo chỉ số chữ, đã qua checkGraphics): counter/price_tag thiếu
+ * suffix, biểu đồ thiếu unit, ô bảng là lượng mà chưa có đơn vị. Đơn vị lấy từ lời: ngay sau số, hoặc câu xung quanh
+ * đang nói cùng cỡ số. Sửa tại chỗ. Trả [{type, text, unit, from: "lời có đơn vị", at}] để ghi log/notes.
+ */
+export function fillUnits(plan, words) {
+  const notes = [];
+  const near = (g, v, ref) => numberWordNear(words, v, ref ?? g.at, Math.min(ref ?? g.at, g.at) - 4, Math.max(ref ?? g.at, g.until) + 8);
+  const note = (g, text, u) => notes.push({ type: g.type, text, unit: u.unit, from: spanText(words, Math.max(0, u.from - (u.inferred ? 1 : 0)), u.to), at: +words[u.from].s.toFixed(2), inferred: u.inferred });
+  for (const g of plan || []) {
+    const d = g.data;
+    if ((g.type === 'counter' || g.type === 'price_tag') && !d.suffix && Number.isFinite(d.value)) {
+      const n = near(g, d.value);
+      const u = n && spokenUnit(words, n.from, n.to, d.value);
+      if (u) { d.suffix = u.unit; note(g, fmtVi(d.value), u); }
+    }
+    if ((g.type === 'bar_chart' || g.type === 'line_chart') && !d.unit) {
+      const arr = d.items || d.points || [];
+      for (const it of arr) {
+        const n = near(g, it.value, it.word);
+        const u = n && spokenUnit(words, n.from, n.to, it.value);
+        if (u) { d.unit = u.unit; note(g, fmtVi(it.value), u); break; }
+      }
+    }
+    if (g.type === 'spec_table' || g.type === 'compare') {
+      const cells = [];
+      for (const r of d.rows || []) for (const f of g.type === 'spec_table' ? ['value'] : ['a', 'b']) {
+        const q = quantityText(r[f]);
+        if (q.quantity) cells.push({ r, f, q });
+      }
+      const need = cells.filter((c) => !c.q.unit);
+      if (!need.length || d.unit) continue;
+      const found = need.map((c) => {
+        const v = numbersInText(c.r[c.f])[0];
+        const n = v != null ? near(g, v, c.r.word) : null;
+        return { c, u: n ? spokenUnit(words, n.from, n.to, v) : null };
+      });
+      const units = [...new Set(found.filter((x) => x.u).map((x) => x.u.unit))];
+      const explicit = [...new Set(cells.filter((c) => c.q.unit).map((c) => c.q.unit))];
+      if (units.length === 1 && found.every((x) => x.u) && explicit.every((x) => sameUnit(x, units[0]))) {
+        if (!explicit.length) d.unit = units[0];
+        else for (const x of found) x.c.r[x.c.f] = `${x.c.r[x.c.f]}${sep(units[0])}${units[0]}`;
+        note(g, found.map((x) => x.c.r[x.c.f]).join(' / '), found[0].u);
+      } else {
+        for (const x of found) if (x.u) { x.c.r[x.c.f] = `${x.c.r[x.c.f]}${sep(x.u.unit)}${x.u.unit}`; note(g, x.c.r[x.c.f], x.u); }
+      }
+    }
+  }
+  return notes;
+}
+
+export const LOW_PROB = 0.6; // xác suất whisper dưới mức này: số máy nghe không chắc
+const HEAR_BEFORE = 1.6; const HEAR_AFTER = 0.9;
+/** Các giá trị số trong 1 ô chữ, mỗi giá trị 1 lần, không ghép 2 số liền nhau ("35, 37" không thành 3537). */
+function cellNumbers(text) {
+  const toks = String(text).split(/\s+/).filter(Boolean);
+  const seen = new Set(); const out = [];
+  for (const x of extractNumbers(toks)) {
+    if (x.to === x.from + 1 && /^\d+[,.]?$/.test(toks[x.from]) && /^\d+[,.]?$/.test(toks[x.to]) && !/rưỡi|rưởi/.test(toks[x.to])) continue;
+    if (!seen.has(x.value)) { seen.add(x.value); out.push(x.value); }
+  }
+  return out;
+}
+
+/**
+ * Mọi số in trên đồ hoạ (giá trị, cột/điểm, ô bảng, ý checklist): {gi, where, value, unit (đơn vị đồ hoạ ghi), from, to
+ * (chữ người nói), span: [a, b] giây nguồn để nghe lại riêng}. Số không tìm thấy gần mốc: from = null.
+ */
+export function figureList(plan, words) {
+  const out = [];
+  const add = (gi, g, where, value, unit, ref) => {
+    if (!Number.isFinite(value)) return;
+    const n = numberWordNear(words, value, ref, Math.min(ref, g.at) - 6, Math.max(ref, g.until) + 8);
+    const f = { gi, type: g.type, where, value, unit: unit || '', from: n?.from ?? null, to: n?.to ?? null, estimate: !!g.estimate };
+    if (n) f.span = [+Math.max(0, words[n.from].s - HEAR_BEFORE).toFixed(2), +(words[n.to].e + HEAR_AFTER).toFixed(2)];
+    out.push(f);
+  };
+  (plan || []).forEach((g, gi) => {
+    const d = g.data;
+    if (g.type === 'counter' || g.type === 'price_tag') { add(gi, g, 'value', d.value, d.suffix, g.at); if (d.old != null) add(gi, g, 'old', d.old, d.suffix, g.at); }
+    for (const [arr, name] of [[d.items, 'mục'], [d.points, 'điểm']]) {
+      if (!Array.isArray(arr) || g.type === 'checklist') continue;
+      arr.forEach((it, k) => add(gi, g, `${name} ${k}`, it.value, d.unit, it.word));
+    }
+    if (g.type === 'spec_table' || g.type === 'compare') {
+      (d.rows || []).forEach((r, k) => {
+        for (const f of g.type === 'spec_table' ? ['value'] : ['a', 'b']) {
+          const q = quantityText(r[f]);
+          if (!q.quantity) continue;
+          for (const v of cellNumbers(r[f])) add(gi, g, `dòng ${k}${g.type === 'compare' ? ' ' + f : ''}`, v, q.unit || d.unit, r.word);
+        }
+      });
+    }
+    if (g.type === 'checklist') (d.items || []).forEach((it, k) => { for (const v of cellNumbers(it.text)) add(gi, g, `ý ${k}`, v, quantityText(it.text).unit, it.word); });
+  });
+  return out;
+}
+
+/**
+ * Độ tin của từng số (figureList). heard: {"a-b": [{text, words:[{w,s,e,p}]}]} = các khoảng nghe lại riêng (lumedit hear),
+ * có thể rỗng. Số "không chắc" khi: chỉ thấy ở lần nghe lại / xác suất whisper < 0,6; nghe lại riêng không ra số đó;
+ * nghe lại ra đơn vị khác ("80%" mà đồ hoạ ghi "80 GPU"); hoặc đơn vị trên đồ hoạ khác đơn vị người nói đặt sau số.
+ * Trả [{...figure, said, heard, why}] các số không chắc.
+ */
+export function checkFigures(figs, words, heard = {}) {
+  const low = [];
+  const toks = words.map((w) => w.w);
+  for (const f of figs) {
+    const why = [];
+    let said = ''; let heardText = '';
+    if (f.from == null) { if (!f.estimate) why.push('không thấy số này ở chỗ đồ hoạ hiện'); } // số ước tính (đã ghi "ước tính") vốn không được nói thẳng
+    else {
+      said = spanText(words, Math.max(0, f.from - 2), Math.min(words.length - 1, f.to + 2));
+      const ws = words.slice(f.from, f.to + 1);
+      if (ws.some((w) => w.unsure)) why.push('chỉ nghe được ở lần nghe lại, máy không chắc');
+      const p = Math.min(...ws.map((w) => (w.p == null ? 1 : w.p)));
+      if (p < LOW_PROB) why.push(`máy nghe không chắc (xác suất ${p.toFixed(2)})`);
+      const spoken = unitAfter(toks, f.to)?.unit || null;
+      if (f.unit && spoken && !sameUnit(f.unit, spoken) && unitOf(f.unit)) why.push(`đồ hoạ ghi "${f.unit}" nhưng người nói nói "${spoken}"`);
+      const segs = f.span ? heard[`${f.span[0].toFixed(2)}-${f.span[1].toFixed(2)}`] : null;
+      const hw0 = segs ? segs.flatMap((s) => s.words || []) : [];
+      if (hw0.length) { // nghe lại không ra chữ nào (đoạn quá ngắn/nhạc): không kết luận gì
+        const hw = hw0;
+        heardText = segs.map((s) => s.text).join(' ').trim();
+        const nums = extractNumbers(hw.map((w) => w.w));
+        const hit = nums.filter((x) => spokenMatch(f.value, [x.value]));
+        if (!hit.length) why.push(`nghe lại riêng không ra số ${fmtVi(f.value)} (nghe: "${heardText}")`);
+        else {
+          const hu = hit.map((x) => unitAfter(hw.map((w) => w.w), x.to)?.unit).find(Boolean) || null;
+          const shown = f.unit || spoken;
+          if (hu && shown && !sameUnit(hu, shown)) why.push(`nghe lại là "${fmtVi(f.value)}${sep(hu)}${hu}", đồ hoạ ghi "${fmtVi(f.value)}${sep(shown)}${shown}"`);
+          else if (hu && !shown) why.push(`nghe lại có đơn vị "${hu}" mà lần đầu không nghe ra`);
+        }
+      }
+    }
+    if (why.length) low.push({ ...f, said, heard: heardText, why: why.join('; ') });
+  }
+  return low;
+}
+
+/**
+ * Bỏ số không chắc khỏi đồ hoạ (không in số đáng ngờ lên đồ hoạ): counter/price_tag bỏ cả đồ hoạ; biểu đồ bỏ cột/điểm
+ * (còn dưới 2 cột / 3 điểm thì bỏ cả); bảng bỏ dòng (hết dòng thì bỏ); checklist bỏ ý (còn dưới 2 thì bỏ).
+ * Trả {plan: kế hoạch mới, dropped: ["…"]}.
+ */
+export function dropLowFigures(plan, low) {
+  const dropped = [];
+  const byG = new Map();
+  for (const f of low) { if (!byG.has(f.gi)) byG.set(f.gi, []); byG.get(f.gi).push(f); }
+  const out = [];
+  (plan || []).forEach((g, gi) => {
+    const fl = byG.get(gi);
+    if (!fl) { out.push(g); return; }
+    const d = g.data;
+    const idxOf = (where) => Number((/(\d+)/.exec(where) || [])[1]);
+    const drop = (why) => dropped.push(`${g.type} ở chữ ${g.at}: ${why}`);
+    if (g.type === 'counter' || g.type === 'price_tag') {
+      if (fl.some((f) => f.where === 'value')) { drop('bỏ cả đồ hoạ'); return; }
+      delete d.old; out.push(g); drop('bỏ giá cũ'); return;
+    }
+    const rm = new Set(fl.map((f) => idxOf(f.where)));
+    const key = g.type === 'bar_chart' || g.type === 'checklist' ? 'items' : g.type === 'line_chart' ? 'points' : 'rows';
+    const min = { bar_chart: 2, line_chart: 3, checklist: 2 }[g.type] ?? 1;
+    const left = (d[key] || []).filter((_, k) => !rm.has(k));
+    if (left.length < min) { drop('bỏ cả đồ hoạ'); return; }
+    d[key] = left; drop(`bỏ ${rm.size} ${key === 'rows' ? 'dòng' : 'mục'}`);
+    out.push(g);
+  });
+  return { plan: out, dropped };
 }
 
 /** LLM lập kế hoạch đồ hoạ; sai → sửa 1 vòng; vẫn sai → bỏ mục hỏng. */
