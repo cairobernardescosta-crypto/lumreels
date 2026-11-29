@@ -2,6 +2,7 @@
 // node engine/render.mjs <sceneDir> -o out.mp4 [--audio nhac.mp3] [--quality draft|looks|delivery]
 // MP4 H.264 1080x1920 30fps qua HyperFrames. --audio: ghép 1 file âm thanh (giọng đọc/nhạc) sau khi render hình.
 // Có <sceneDir>/audio.json thì tự trộn nhạc + sfx + lời (engine/audio/) và ghép; bản không tiếng giữ ở out.silent.mp4.
+// Khoá như preview.mjs: LUMREELS_JAIL (thoát mã 2 nếu cảnh / file ra / --audio ngoài jail), CSP, Chromium không mạng.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,12 +10,16 @@ import { syncLib, lintScene, runHF, run, parseArgs, probe } from './lib.mjs';
 import { fontCheck } from './fontcheck.mjs';
 import { loadAudioSpec, addAudio } from './audio/mix.mjs';
 import { applyAudioPrefs } from './audio/prefs.mjs';
+import { assertJail, withCsp, offlineEnv, lockEngine, JailError } from './sandbox.mjs';
 
-export async function render(sceneDir, outFile, { audio, audioPrefs, quality = 'looks', log = console.log } = {}) {
+export async function render(sceneDir, outFile, { audio, audioPrefs, quality = 'looks', log = console.log, restricted = !!process.env.LUMREELS_JAIL } = {}) {
   sceneDir = path.resolve(sceneDir);
   outFile = path.resolve(outFile || path.join(sceneDir, 'out.mp4'));
+  assertJail([sceneDir, outFile, audio && path.resolve(audio)]);
+  if (!fs.existsSync(path.join(sceneDir, 'index.html'))) return { ok: false, errors: [`Không thấy ${path.join(sceneDir, 'index.html')}`] };
   syncLib(sceneDir);
-  const lint = lintScene(sceneDir);
+  const lint = lintScene(sceneDir, { restricted });
+  const lock = lockEngine(restricted);
   for (const w of lint.warnings) log('CẢNH BÁO: ' + w);
   if (lint.errors.length) {
     for (const e of lint.errors) log('LỖI: ' + e);
@@ -33,8 +38,9 @@ export async function render(sceneDir, outFile, { audio, audioPrefs, quality = '
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   let lastPct = -1;
   const fcP = process.env.VIDEOAI_FONTCHECK !== '0' ? fontCheck(sceneDir, { log }) : Promise.resolve(null);
-  const r = await runHF(['render', sceneDir, '-o', silent, '-f', '30', '-q', quality], {
+  const r = await withCsp(sceneDir, () => runHF(['render', sceneDir, '-o', silent, '-f', '30', '-q', quality], {
     cwd: sceneDir,
+    env: offlineEnv(lock),
     onLine: (l) => {
       const m = l.match(/^@hf-progress (.*)$/);
       if (m) {
@@ -45,7 +51,7 @@ export async function render(sceneDir, outFile, { audio, audioPrefs, quality = '
         } catch {}
       } else if (/error|lỗi|fail/i.test(l) && !l.includes('[INFO]')) log(l);
     },
-  });
+  }), lock);
   const fc = await fcP;
   if (r.code !== 0 || !fs.existsSync(silent)) {
     log(r.out.slice(-3000));
@@ -73,7 +79,11 @@ if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   const { pos, opt } = parseArgs(process.argv.slice(2));
   if (!pos[0]) { console.error('Dùng: node engine/render.mjs <sceneDir> -o out.mp4 [--audio file] [--quality draft|looks|delivery]'); process.exit(2); }
   const t0 = Date.now();
-  const res = await render(pos[0], opt.o || opt.out, { audio: opt.audio, quality: opt.quality || 'looks' });
+  let res;
+  try { res = await render(pos[0], opt.o || opt.out, { audio: opt.audio, quality: opt.quality || 'looks' }); } catch (e) {
+    if (e instanceof JailError) { console.error('LỖI: ' + e.message); process.exit(2); }
+    throw e;
+  }
   console.log(`${res.ok ? 'OK' : 'FAIL'} sau ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   process.exit(res.ok ? 0 : 1);
 }

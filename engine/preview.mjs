@@ -4,20 +4,26 @@
 // node engine/preview.mjs <sceneDir> --frame 3.5 [-o khung.jpg]       → 1 khung cỡ đầy đủ 1080x1920 để soát chữ
 // Luôn chạy kèm kiểm font (fontcheck.mjs): dòng FONT_FALLBACK / FONT_OUTSIDE / FONT_WEIGHT / FONT_DIGITS là cảnh báo.
 // Tắt kiểm font: VIDEOAI_FONTCHECK=0
+// Khoá (engine/sandbox.mjs): có LUMREELS_JAIL thì thư mục cảnh + file ra phải nằm trong jail (sai → thoát mã 2);
+// HyperFrames chạy với CSP chèn vào cảnh + Chromium không mạng (tắt bằng LUMREELS_RESTRICT=off).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syncLib, lintScene, runHF, run, parseArgs } from './lib.mjs';
 import { fontCheck } from './fontcheck.mjs';
+import { assertJail, withCsp, offlineEnv, lockEngine, JailError } from './sandbox.mjs';
 
 const fontCheckOn = () => process.env.VIDEOAI_FONTCHECK !== '0';
 
-export async function preview(sceneDir, outFile, log = console.log, { frame } = {}) {
+export async function preview(sceneDir, outFile, log = console.log, { frame, restricted = !!process.env.LUMREELS_JAIL } = {}) {
   sceneDir = path.resolve(sceneDir);
   const single = frame !== undefined && frame !== null && frame !== true;
   outFile = path.resolve(outFile || path.join(sceneDir, single ? `frame-${frame}s.jpg` : 'preview.jpg'));
+  assertJail([sceneDir, outFile]);
+  if (!fs.existsSync(path.join(sceneDir, 'index.html'))) return { ok: false, errors: [`Không thấy ${path.join(sceneDir, 'index.html')}`] };
   syncLib(sceneDir);
-  const lint = lintScene(sceneDir);
+  const lint = lintScene(sceneDir, { restricted });
+  const lock = lockEngine(restricted);
   for (const w of lint.warnings) log('CẢNH BÁO: ' + w);
   if (lint.errors.length) {
     for (const e of lint.errors) log('LỖI: ' + e);
@@ -29,10 +35,10 @@ export async function preview(sceneDir, outFile, log = console.log, { frame } = 
     : Array.from({ length: 16 }, (_, i) => +((D / 16) * i).toFixed(3));
   const shotDir = path.join(sceneDir, '.hyperframes', single ? 'frame' : 'preview-frames');
   fs.rmSync(shotDir, { recursive: true, force: true });
-  const [r, fc] = await Promise.all([
-    runHF(['snapshot', sceneDir, '--at', times.join(','), '--no-end', '-o', shotDir, '--json'], { cwd: sceneDir }),
+  const [r, fc] = await withCsp(sceneDir, () => Promise.all([
+    runHF(['snapshot', sceneDir, '--at', times.join(','), '--no-end', '-o', shotDir, '--json'], { cwd: sceneDir, env: offlineEnv(lock) }),
     fontCheckOn() && !single ? fontCheck(sceneDir, { log }) : Promise.resolve(null),
-  ]);
+  ]), lock);
   const pngs = fs.existsSync(shotDir) ? fs.readdirSync(shotDir).filter((f) => /^frame-\d+.*\.png$/.test(f)).sort() : [];
   if (pngs.length < times.length) {
     log(r.out.slice(-3000));
@@ -59,7 +65,11 @@ if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   const { pos, opt } = parseArgs(process.argv.slice(2));
   if (!pos[0]) { console.error('Dùng: node engine/preview.mjs <sceneDir> [-o preview.jpg] [--frame <giây>]'); process.exit(2); }
   const t0 = Date.now();
-  const res = await preview(pos[0], opt.o || opt.out, console.log, { frame: opt.frame });
+  let res;
+  try { res = await preview(pos[0], opt.o || opt.out, console.log, { frame: opt.frame }); } catch (e) {
+    if (e instanceof JailError) { console.error('LỖI: ' + e.message); process.exit(2); }
+    throw e;
+  }
   console.log(`${res.ok ? 'OK' : 'FAIL'} sau ${((Date.now() - t0) / 1000).toFixed(1)}s${res.fonts?.length ? ` — ${res.fonts.length} cảnh báo font` : ''}`);
   process.exit(res.ok ? 0 : 1);
 }

@@ -71,7 +71,7 @@ export async function runApi(job, dir, prompt, log, saveUsage = () => {}) {
     fs.mkdirSync(sceneDir, { recursive: true });
     fs.writeFileSync(path.join(sceneDir, 'index.html'), html);
     syncLib(sceneDir);
-    return lintScene(sceneDir);
+    return lintScene(sceneDir, { restricted: !!job.restricted });
   };
 
   try {
@@ -97,7 +97,7 @@ export async function runApi(job, dir, prompt, log, saveUsage = () => {}) {
     const reviewModel = config.reviewModel();
     const rounds = config.maxReviewRounds();
     for (let round = 1; round <= rounds; round++) {
-      const pv = await preview(sceneDir, path.join(dir, 'preview.jpg'), log);
+      const pv = await preview(sceneDir, path.join(dir, 'preview.jpg'), log, { restricted: !!job.restricted });
       if (!pv.ok) {
         log(`api: preview lỗi vòng ${round}: ${pv.errors.join('; ')}`);
       }

@@ -1,9 +1,12 @@
 // Chế độ "claude": chạy Claude Code headless (claude -p) trong thư mục job với quyền hẹp.
-// KHÔNG dùng cờ bỏ qua quyền. Tool được phép: Read, Write, Edit, và đúng 2 lệnh node preview/render.
+// KHÔNG dùng cờ bỏ qua quyền. Chạy khoá (mặc định, xem engine/sandbox.mjs restrictMode): Read/Write/Edit chỉ trong
+// thư mục job (./**) và đúng 1 lệnh preview; env không mang khoá/token; LUMREELS_JAIL = thư mục job cho preview.mjs.
+// LUMREELS_RESTRICT=off (hoặc community với mẫu gốc): bộ tool cũ (Read/Write/Edit trần + preview/render).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { stripSecrets } from '../engine/sandbox.mjs';
 
 export function findClaude() {
   if (process.env.CLAUDE_BIN && fs.existsSync(process.env.CLAUDE_BIN)) return process.env.CLAUDE_BIN;
@@ -53,7 +56,15 @@ export function spawnClaude(args, opts) {
   return spawn(c.cmd, [...c.pre, ...args], opts);
 }
 
+/** Bộ tool chạy khoá (L1): đọc/ghi/sửa chỉ trong cwd = thư mục job, Bash chỉ đúng lệnh preview. */
 export const ALLOWED_TOOLS = [
+  'Read(./**)',
+  'Write(./**)',
+  'Edit(./**)',
+  'Bash(node ../../engine/preview.mjs:*)',
+];
+/** Bộ tool cũ (LUMREELS_RESTRICT=off, hoặc mẫu gốc khi cờ = community). */
+export const LEGACY_TOOLS = [
   'Read',
   'Write',
   'Edit',
@@ -61,13 +72,20 @@ export const ALLOWED_TOOLS = [
   'Bash(node ../../engine/render.mjs:*)',
 ];
 
-export function claudeArgs({ maxTurns = 40, model } = {}) {
+/** Env cho tiến trình Claude có tool: bỏ mọi biến tên chứa KEY/TOKEN/SECRET/PASSWORD (L2), giữ token đăng nhập của chính Claude Code. */
+export function claudeEnv(extra = {}) {
+  return { ...stripSecrets(process.env, { keep: ['CLAUDE_CODE_OAUTH_TOKEN'] }), ...extra };
+}
+
+export function claudeArgs({ maxTurns = 40, model, restricted = true } = {}) {
   return [
     ...(model ? ['--model', model] : []),
     '-p',
     '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'default',
-    '--allowedTools', ...ALLOWED_TOOLS,
+    // chạy khoá: chỉ nạp 4 tool lõi (không thấy cả Artifact/WebFetch/… để khỏi thử rồi bị từ chối — job đối chứng 018 từng gọi Artifact)
+    ...(restricted ? ['--tools', 'Read,Write,Edit,Bash'] : []),
+    '--allowedTools', ...(restricted ? ALLOWED_TOOLS : LEGACY_TOOLS),
     '--disallowedTools', 'WebFetch', 'WebSearch', 'Agent', 'NotebookEdit',
     '--setting-sources', 'project',
     '--strict-mcp-config',
@@ -77,12 +95,13 @@ export function claudeArgs({ maxTurns = 40, model } = {}) {
 }
 
 /** Chạy claude headless, prompt qua stdin. Trả {ok, error?, result?}. */
-export function runClaude(cwd, prompt, log = console.log, { timeoutMs = 25 * 60 * 1000, model } = {}) {
+export function runClaude(cwd, prompt, log = console.log, { timeoutMs = 25 * 60 * 1000, model, restricted = true } = {}) {
   const bin = findClaude();
   if (!bin) return Promise.resolve({ ok: false, error: 'Không tìm thấy lệnh claude (đặt CLAUDE_BIN hoặc thêm vào PATH)' });
   return new Promise((resolve) => {
-    log(`claude: ${bin}${model ? ' · model ' + model : ''} (cwd ${cwd})`);
-    const p = spawnClaude(claudeArgs({ model }), { cwd, windowsHide: true, env: (({ ANTHROPIC_API_KEY, ...e }) => e)(process.env) });
+    log(`claude: ${bin}${model ? ' · model ' + model : ''}${restricted ? ' · chạy khoá' : ''} (cwd ${cwd})`);
+    const env = restricted ? claudeEnv({ LUMREELS_JAIL: path.resolve(cwd) }) : (({ ANTHROPIC_API_KEY, LUMREELS_JAIL, ...e }) => e)(process.env);
+    const p = spawnClaude(claudeArgs({ model, restricted }), { cwd, windowsHide: true, env });
     const raw = fs.createWriteStream(path.join(cwd, 'claude.stream.jsonl'));
     let buf = '';
     let result = null;
@@ -111,6 +130,7 @@ export function runClaude(cwd, prompt, log = console.log, { timeoutMs = 25 * 60 
       clearTimeout(timer);
       raw.end();
       if (errText.trim()) log('claude stderr: ' + errText.trim().slice(-1500));
+      for (const d of result?.permission_denials || []) log(`claude: bị từ chối ${d.tool_name} ${JSON.stringify(d.tool_input || {}).slice(0, 200)}`);
       const sceneOk = fs.existsSync(path.join(cwd, 'scene', 'index.html'));
       if (code !== 0 || result?.is_error) {
         return resolve({ ok: false, error: `claude thoát mã ${code}: ${(result?.result || errText || '').toString().trim().slice(-800)}` });

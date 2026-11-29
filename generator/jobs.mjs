@@ -12,6 +12,7 @@ import { preview } from '../engine/preview.mjs';
 import { render } from '../engine/render.mjs';
 import { lintScene, syncLib } from '../engine/lib.mjs';
 import { normalizeAudioPrefs, styleFromGuidance } from '../engine/audio/prefs.mjs';
+import { isRestrictedSource } from '../engine/sandbox.mjs';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const JOBS = path.join(ROOT, 'jobs');
@@ -199,6 +200,11 @@ export function createJobs(input) {
   return ids.map((templateId) => createJob({ ...common, templateId }));
 }
 
+/** Job có chạy khoá không (L1–L4): mẫu không phải gốc luôn khoá; mẫu gốc theo cờ LUMREELS_RESTRICT (tính lúc chạy). */
+export function jobRestricted(job) {
+  return isRestrictedSource(job?.templateSource || 'builtin');
+}
+
 /** auto → api (có ANTHROPIC_API_KEY) → claude (có lệnh claude) → manual. */
 export function resolveMode(mode) {
   if (mode !== 'auto') return mode;
@@ -249,12 +255,13 @@ export async function runJob(id, { force = false } = {}) {
   }
   if (!claim(id)) return readJob(id);
   try {
-    job = setStatus(job, 'generating', { engine });
+    const restricted = jobRestricted(job);
+    job = setStatus(job, 'generating', { engine, restricted });
     const log = logTo(job);
     const prompt = fs.readFileSync(path.join(jobDir(id), 'PROMPT.md'), 'utf8');
     const r = engine === 'api'
       ? await runApi(job, jobDir(id), prompt, log, (usage) => update(id, { usage }))
-      : await runClaude(jobDir(id), prompt, log, { timeoutMs: claudeTimeoutMs(job.durationS), model: job.model?.alias || job.model?.id }); // Claude Code nhận alias (opus/sonnet/haiku = bản mới nhất)
+      : await runClaude(jobDir(id), prompt, log, { timeoutMs: claudeTimeoutMs(job.durationS), model: job.model?.alias || job.model?.id, restricted }); // Claude Code nhận alias (opus/sonnet/haiku = bản mới nhất)
     if (!r.ok) return setStatus(job, 'error', { error: r.error });
     return await renderJob(id, { claimed: true });
   } finally {
@@ -292,7 +299,7 @@ export function submitScene(id, html, brief) {
   const prev = fs.existsSync(file) ? fs.readFileSync(file) : null;
   fs.writeFileSync(file, html);
   syncLib(sceneDir);
-  const lint = lintScene(sceneDir);
+  const lint = lintScene(sceneDir, { restricted: jobRestricted(job) });
   if (lint.errors.length) {
     if (prev) fs.writeFileSync(file, prev); else fs.rmSync(file);
     return { ok: false, errors: lint.errors, warnings: lint.warnings };
@@ -311,7 +318,7 @@ export async function previewJob(id) {
   if (!job) throw new Error('Không thấy job ' + id);
   const dir = jobDir(id);
   if (!fs.existsSync(path.join(dir, 'scene', 'index.html'))) return { ok: false, errors: ['chưa có scene/index.html'] };
-  return preview(path.join(dir, 'scene'), path.join(dir, 'preview.jpg'), logTo(job));
+  return preview(path.join(dir, 'scene'), path.join(dir, 'preview.jpg'), logTo(job), { restricted: jobRestricted(job) });
 }
 
 /** Preview + render một job đã có scene/index.html. */
@@ -323,14 +330,15 @@ export async function renderJob(id, { quality = 'looks', audio, claimed = false 
     const dir = jobDir(id);
     const log = logTo(job);
     if (!fs.existsSync(path.join(dir, 'scene', 'index.html'))) return setStatus(job, 'error', { error: 'chưa có scene/index.html' });
+    const restricted = jobRestricted(job);
     job = setStatus(job, 'previewing');
-    const pv = await preview(path.join(dir, 'scene'), path.join(dir, 'preview.jpg'), log);
+    const pv = await preview(path.join(dir, 'scene'), path.join(dir, 'preview.jpg'), log, { restricted });
     if (!pv.ok) return setStatus(job, 'error', { error: pv.errors.join('; ') });
     job = setStatus(job, 'rendering');
     // job.audio: chuỗi = file âm thanh ghép thẳng (cũ); object = tuỳ chọn {music, voice, sfx} áp lên scene/audio.json
     const audioFile = audio || (typeof job.audio === 'string' ? path.join(dir, job.audio) : undefined);
     const audioPrefs = job.audio && typeof job.audio === 'object' ? { ...job.audio, fallbackStyle: styleFromGuidance(fs.readFileSync(guidancePath(job.templateId), 'utf8')) } : undefined;
-    const rr = await render(path.join(dir, 'scene'), path.join(dir, 'out.mp4'), { quality, audio: audioFile, audioPrefs, log });
+    const rr = await render(path.join(dir, 'scene'), path.join(dir, 'out.mp4'), { quality, audio: audioFile, audioPrefs, log, restricted });
     if (!rr.ok) return setStatus(job, 'error', { error: rr.errors.join('; ') });
     const v = rr.probe?.streams?.find((s) => s.width) || {};
     const output = { mp4: 'out.mp4', preview: 'preview.jpg', width: v.width, height: v.height, fps: v.r_frame_rate, duration: Number(rr.probe?.format?.duration) };

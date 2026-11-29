@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { availableFonts, syncLib, parseArgs } from './lib.mjs';
+import { CSP } from './sandbox.mjs';
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
   '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
@@ -27,7 +28,8 @@ function serve(dir) {
       const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'index.html';
       const file = path.resolve(dir, rel);
       if (!file.startsWith(path.resolve(dir) + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); return res.end(); }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' });
+      // CSP qua header (chặn cả WebSocket, thứ request interception của puppeteer không bắt được)
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff' });
       fs.createReadStream(file).pipe(res);
     });
     srv.listen(0, '127.0.0.1', () => resolve(srv));
@@ -49,7 +51,10 @@ export async function fontCheck(sceneDir, { log = () => {}, times, readOnly = fa
   syncLib(sceneDir);
   const kinds = Object.fromEntries(availableFonts().map((f) => [f.family, f.kind]));
   const srv = await serve(sceneDir);
-  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-first-run', '--no-default-browser-check', '--disable-extensions'] });
+  const port = srv.address().port;
+  // Chromium không mạng: mọi thứ (kể cả 127.0.0.1 cổng khác) đi qua proxy chết, trừ đúng máy chủ cảnh ở trên.
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    '--proxy-server=http://127.0.0.1:9', `--proxy-bypass-list=<-loopback>;127.0.0.1:${port}`, '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] });
   const issues = [];
   const errors = [];
   try {
@@ -64,10 +69,11 @@ export async function fontCheck(sceneDir, { log = () => {}, times, readOnly = fa
         errors.push('SHADER_ERROR (shader không biên dịch, hiệu ứng sẽ mất): ' + txt.replace(/\s+/g, ' ').slice(0, 300));
       }
     });
-    // Chặn mọi request ra ngoài 127.0.0.1 (cảnh không được gọi mạng).
+    // Chỉ cho request tới đúng máy chủ cảnh (không phải 127.0.0.1 bất kỳ: server LumReels cũng nằm ở đó).
+    const own = `http://127.0.0.1:${port}/`;
     await page.setRequestInterception(true);
-    page.on('request', (r) => (/^https?:\/\/127\.0\.0\.1[:/]/.test(r.url()) || r.url().startsWith('data:') ? r.continue() : r.abort()));
-    await page.goto(`http://127.0.0.1:${srv.address().port}/index.html`, { waitUntil: 'load', timeout: 30000 });
+    page.on('request', (r) => (r.url().startsWith(own) || /^(data|blob):/.test(r.url()) ? r.continue() : r.abort()));
+    await page.goto(`${own}index.html`, { waitUntil: 'load', timeout: 30000 });
     await page.waitForFunction('window.__scene && window.__fontReport', { timeout: 20000 });
     await page.evaluate('window.__scene.ready');
     const D = await page.evaluate('window.__scene.duration');

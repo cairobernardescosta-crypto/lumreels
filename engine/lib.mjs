@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { stripSecrets } from './sandbox.mjs';
 
 export const ENGINE = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.dirname(ENGINE);
@@ -14,8 +15,7 @@ const HF_BIN = path.join(ROOT, 'node_modules', 'hyperframes', 'bin', 'hyperframe
 // (2026-11-27: 14 tiến trình snapshot chờ mãi, thư mục khoá trống) → tắt nó, thay bằng hàng chờ riêng (acquireSlot) giới hạn
 // số HyperFrames chạy song song (LUMREELS_HF_SLOTS, mặc định 3).
 export function hfEnv() {
-  const env = { ...process.env };
-  delete env.ANTHROPIC_API_KEY; // HyperFrames không cần khoá Claude
+  const env = stripSecrets(process.env); // HyperFrames không cần khoá nào (L2)
   return {
     ...env,
     HYPERFRAMES_NO_TELEMETRY: '1',
@@ -61,8 +61,30 @@ export function syncLib(sceneDir) {
   return lib;
 }
 
-/** Kiểm nhanh index.html theo AUTHORING.md. Trả {errors, warnings, meta}. */
-export function lintScene(sceneDir) {
+// L4: cảnh của mẫu chạy khoá thêm các lỗi này (lớp phụ; lớp chính là CSP + Chromium không mạng, engine/sandbox.mjs).
+const RESTRICTED_PATTERNS = [
+  [/WebSocket/, 'WebSocket'], [/EventSource/, 'EventSource'], [/sendBeacon/, 'navigator.sendBeacon'],
+  [/XMLHttpRequest/, 'XMLHttpRequest'], [/RTCPeerConnection/, 'RTCPeerConnection'],
+  [/location\s*(?:\.\s*href\s*)?=(?!=)|location\s*\.\s*(?:assign|replace)\s*\(/, 'đổi location'],
+  [/window\s*\.\s*open\s*\(|open\s*\(\s*["'`]/, 'window.open'],
+  [/<iframe/i, '<iframe'], [/<object/i, '<object'], [/<embed/i, '<embed'], [/<form/i, '<form'],
+  [/file:/i, 'file:'], [/importScripts/, 'importScripts'], [/eval\s*\(/, 'eval('], [/new\s+Function/, 'new Function'],
+  [/atob\s*\(/, 'atob('], [/import\s*\(/, 'import() động'], [/new\s+(?:Shared)?Worker/, 'Worker'],
+  [/<meta[^>]+http-equiv\s*=\s*["']?refresh/i, '<meta refresh'], [/<base/i, '<base'],
+  [/iframe|frames\s*\[|(?:window|self|top|parent|globalThis)\s*\[\s*\d/i, 'iframe / frames[…]'], [/String\s*\.\s*fromCharCode/, 'String.fromCharCode'],
+  [/(?:top|parent|opener)\s*\.\s*location/, 'top/parent.location'],
+];
+/** fetch( với đối số không phải chuỗi './lib/…' → lỗi (cảnh khoá chỉ được đọc tài nguyên engine). */
+function badFetches(html) {
+  const out = [];
+  for (const m of html.matchAll(/fetch\s*\(\s*([^)]{0,80})/g)) {
+    if (!/^["'`]\.\/lib\/[\w./-]+["'`]/.test(m[1].trim())) out.push(m[0].slice(0, 60));
+  }
+  return out;
+}
+
+/** Kiểm nhanh index.html theo AUTHORING.md. Trả {errors, warnings, meta}. restricted: thêm luật L4 của mẫu chạy khoá. */
+export function lintScene(sceneDir, { restricted = false } = {}) {
   const errors = [];
   const warnings = [];
   const file = path.join(sceneDir, 'index.html');
@@ -87,6 +109,10 @@ export function lintScene(sceneDir) {
     if (!(meta.duration > 0)) errors.push('#root thiếu data-duration (giây).');
     if (!meta.width || !meta.height) errors.push('#root thiếu data-width / data-height.');
     if (!rootTag[0].includes('data-composition-id')) errors.push('#root thiếu data-composition-id="main".');
+  }
+  if (restricted) {
+    for (const [re, name] of RESTRICTED_PATTERNS) if (re.test(html)) errors.push(`Cảnh chạy khoá không được dùng ${name} (chỉ dùng ./lib, không gọi mạng, không mở trang khác).`);
+    for (const f of badFetches(html)) errors.push(`Cảnh chạy khoá chỉ được fetch('./lib/…'): ${f}`);
   }
   const fonts = lintFonts(html);
   errors.push(...fonts.errors);
@@ -151,11 +177,11 @@ function sceneDuration(sceneDir) {
 }
 
 /** Chạy CLI HyperFrames: chờ chỗ trống (acquireSlot), có giới hạn thời gian (theo thời lượng cảnh, hfTimeoutMs) để không treo vô hạn. */
-export async function runHF(args, { cwd, onLine, timeoutMs = hfTimeoutMs(sceneDuration(args[1] || cwd || '.')) } = {}) {
+export async function runHF(args, { cwd, onLine, env, timeoutMs = hfTimeoutMs(sceneDuration(args[1] || cwd || '.')) } = {}) {
   const release = await acquireSlot({ onWait: () => onLine?.('chờ chỗ chạy HyperFrames (đang có nhiều render cùng lúc)…') });
   try {
     return await new Promise((resolve) => {
-      const p = spawn(process.execPath, [HF_BIN, ...args], { cwd, env: hfEnv(), windowsHide: true });
+      const p = spawn(process.execPath, [HF_BIN, ...args], { cwd, env: { ...hfEnv(), ...(env || {}) }, windowsHide: true });
       let out = '';
       const timer = setTimeout(() => { out += `\n[lumreels] HyperFrames quá ${Math.round(timeoutMs / 1000)}s, dừng\n`; p.kill(); }, timeoutMs);
       const feed = (d) => {

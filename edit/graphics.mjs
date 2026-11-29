@@ -814,7 +814,14 @@ export function stepTimes(edl) {
     .map((g) => +toOutputNearest(keep, g.start).toFixed(3)).sort((a, b) => a - b);
 }
 
-export function graphicsScene(edl, { accent = '#FCE802', stepTracker = false, dur = null } = {}) {
+export const DEFAULT_ACCENT = '#FCE802';
+/** V7: accent đi thẳng vào CSS → chỉ nhận đúng dạng #RRGGBB, sai thì dùng màu mặc định. */
+export function safeAccent(v) {
+  return typeof v === 'string' && /^#[0-9A-Fa-f]{6}$/.test(v) ? v : DEFAULT_ACCENT;
+}
+
+export function graphicsScene(edl, { accent: accentIn = DEFAULT_ACCENT, stepTracker = false, dur = null } = {}) {
+  const accent = safeAccent(accentIn);
   const gs = edl.graphics || [];
   const keep = timelineOf(edl);
   const st = stepTracker ? stepTimes(edl) : [];

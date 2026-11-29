@@ -133,7 +133,7 @@ ${full ? '' : `
 - Font: chỉ dùng font trong AUTHORING §4, theo bảng ánh xạ ở đó.
 - **Âm thanh (bắt buộc)**: ghi kèm \`scene/audio.json\` theo AUTHORING §9 — thiếu file này video ra không tiếng. Chọn \`music.style\` hợp §9 "Âm thanh" của guidance; 6–15 sfx cho 8 giây (video dài hơn thì tăng theo tỉ lệ) đặt \`t\` đúng các mốc chuyển động mày vừa viết trong \`render(t)\`; \`voice\` chỉ khi frontmatter guidance có \`narration: true\`, mỗi câu ngắn, đọc xong trước mốc câu sau. Hệ thống tự trộn và ghép lúc render.
 ${audioRule(job.audio, job.content)}
-Chỉ được: đọc file, ghi/sửa file trong thư mục job này, chạy đúng 2 lệnh preview/render ở trên. Không cài gì, không gọi mạng.${longNote}
+Chỉ được: đọc/ghi/sửa file TRONG thư mục job này (đường dẫn tương đối \`./…\`), chạy đúng lệnh preview ở bước 4 (đối số chỉ trỏ vào \`scene\` và file trong thư mục job). Không đọc file ngoài thư mục job, không cài gì, không gọi mạng.${longNote}
 
 ---
 # GUIDANCE mẫu ${job.templateId}
