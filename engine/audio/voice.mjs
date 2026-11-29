@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { run } from '../lib.mjs';
 import { readWav, writeWav, normalizeRms, SR } from './dsp.mjs';
+import { isCloneVoice, cloneRef } from './voice-store.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_VOICE = 'Hải Đăng';
@@ -141,7 +142,8 @@ function trimNormalize(file) {
 
 /**
  * lines: [{t, text, say?}] → [{t, text, file, dur}]. workDir chứa cache voice-<hash>.wav.
- * engine: 'vieneu' | 'kokoro' | 'edge'. Lỗi VieNeu/Kokoro thì tự chuyển edge-tts (cùng ngôn ngữ, cùng giới).
+ * engine: 'vieneu' | 'kokoro' | 'edge'. Lỗi VieNeu/Kokoro thì tự chuyển edge-tts (cùng ngôn ngữ, cùng giới),
+ * trừ khi fallback = false (khi đó throw). voice "vc-…" = giọng nhân bản (VieNeu đọc theo ref.wav / ref.npz).
  */
 // Mỗi lúc chỉ 1 lượt TTS (VieNeu/Kokoro nạp mô hình nặng): xếp hàng trong tiến trình.
 let ttsChain = Promise.resolve();
@@ -150,23 +152,27 @@ export function synthVoice(...args) {
   ttsChain = p.catch(() => {});
   return p;
 }
-async function synthVoiceNow(lines, workDir, { engine = 'vieneu', voice = DEFAULT_VOICE, log = console.log } = {}) {
+async function synthVoiceNow(lines, workDir, { engine = 'vieneu', voice = DEFAULT_VOICE, log = console.log, fallback = true } = {}) {
   fs.mkdirSync(workDir, { recursive: true });
   if (engine === 'vieneu' && isKokoroVoice(voice)) engine = 'kokoro';
+  // giọng nhân bản: lỗi rõ ràng nếu đã xoá; cache theo cả đoạn mẫu (refHash)
+  const clone = engine === 'vieneu' && isCloneVoice(voice) ? cloneRef(voice) : null;
+  if (isCloneVoice(voice) && engine === 'edge') log(`CẢNH BÁO: máy không có VieNeu, giọng nhân bản "${voice}" đọc tạm bằng edge-tts (không giống giọng gốc)`);
   const lang = voiceLang(voice);
   const items = lines.map((l) => {
     const spoken = toSpeech(l.say || l.text, lang);
-    const h = crypto.createHash('sha1').update(`${engine}|${voice}|${spoken}`).digest('hex').slice(0, 12);
+    const h = crypto.createHash('sha1').update(`${engine}|${voice}${clone ? '|' + clone.stamp : ''}|${spoken}`).digest('hex').slice(0, 12);
     return { ...l, spoken, file: path.join(workDir, `voice-${h}.wav`) };
   });
   const todo = items.filter((it) => !fs.existsSync(it.file));
   const LOCAL = { vieneu: ['VieNeu', 'tts_vieneu.py'], kokoro: ['Kokoro', 'tts_kokoro.py'] }[engine];
   if (todo.length && LOCAL) {
     const [label, script] = LOCAL;
-    const raw = todo.map((it) => ({ text: it.spoken, voice, out: it.file.replace(/\.wav$/, '.raw.wav') }));
+    const raw = todo.map((it) => ({ text: it.spoken, voice: clone ? null : voice, out: it.file.replace(/\.wav$/, '.raw.wav'),
+      ...(clone ? { clone: { wav: clone.wav, npz: clone.npz, text: clone.text } } : {}) }));
     const jf = path.join(workDir, 'tts-jobs.json');
     fs.writeFileSync(jf, JSON.stringify(raw, null, 1));
-    log(`giọng: ${label} "${voice}" đọc ${todo.length} câu (nạp mô hình lần đầu hơi lâu)…`);
+    log(`giọng: ${label} "${clone ? clone.name + ' (nhân bản ' + voice + ')' : voice}" đọc ${todo.length} câu (nạp mô hình lần đầu hơi lâu)…`);
     const r = await run(PY, [path.join(HERE, script), jf], { env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
     let miss = 0;
     for (let i = 0; i < todo.length; i++) {
@@ -174,10 +180,12 @@ async function synthVoiceNow(lines, workDir, { engine = 'vieneu', voice = DEFAUL
     }
     if (r.code !== 0 || miss) {
       const errs = r.out.split(/\r?\n/).filter((l) => l.includes('"ok": false')).slice(-1).map((l) => l.slice(0, 300)).join(' ');
+      if (!fallback) throw new Error(`${label} lỗi${miss ? ` (${miss}/${todo.length} câu)` : ''}: ` + (errs || r.out.trim().split(/\r?\n/).slice(-3).join(' ').slice(0, 400)));
       log(`CẢNH BÁO: ${label} lỗi${miss ? ` (${miss}/${todo.length} câu)` : ''}, chuyển edge-tts. ` + (errs || r.out.trim().split(/\r?\n/).pop().slice(0, 300)));
     }
   }
   for (const it of items.filter((x) => !fs.existsSync(x.file))) {
+    if (!fallback) throw new Error(`Không tạo được giọng đọc ${engine} cho "${it.spoken}"`);
     const ev = edgeVoiceFor(voice), mp3 = it.file.replace(/\.wav$/, '.mp3');
     log(`giọng: edge-tts ${ev}: "${it.spoken}"`);
     const r = await run(PY, ['-m', 'edge_tts', '--voice', ev, '--text', it.spoken, '--write-media', mp3], { env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });

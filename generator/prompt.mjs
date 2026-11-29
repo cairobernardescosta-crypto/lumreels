@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectLang, voiceLang, DEFAULT_VOICE_EN } from '../engine/audio/voice.mjs';
+import { isCloneVoice } from '../engine/audio/voice-store.mjs';
 
 const fmt = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -18,7 +19,8 @@ function audioRule(a, content = '') {
   if (a.sfx === false) r.push('KHÔNG tiếng động: `"sfx": []`');
   if (a.voice === 'none') r.push('KHÔNG lời đọc: `"voice": null` (kể cả mẫu có narration)');
   else if (a.voice && a.voice !== 'auto') r.push(`CÓ lời đọc (kể cả mẫu không có narration), \`"speaker": "${a.voice}"\`: 1–3 câu ngắn bám nội dung trên màn hình, câu cuối nói tên thương hiệu/CTA nếu có`);
-  if (a.voice !== 'none' && lang === 'en') r.push(`lời đọc (nếu có) viết bằng TIẾNG ANH, ~2,7 từ/giây${a.voice === 'auto' || !a.voice ? `, \`"speaker": "${DEFAULT_VOICE_EN}"\`` : ''}`);
+  if (isCloneVoice(a.voice)) r.push('lời đọc viết bằng TIẾNG VIỆT (giọng nhân bản của người dùng chỉ đọc tiếng Việt), kể cả khi nội dung là tiếng Anh');
+  else if (a.voice !== 'none' && lang === 'en') r.push(`lời đọc (nếu có) viết bằng TIẾNG ANH, ~2,7 từ/giây${a.voice === 'auto' || !a.voice ? `, \`"speaker": "${DEFAULT_VOICE_EN}"\`` : ''}`);
   return r.length ? `  - Người dùng đã chọn âm thanh: ${r.join('; ')}.
 ` : '';
 }

@@ -42,9 +42,9 @@ function synthMusicFile(id, styleName) {
  * Đọc multipart/form-data theo luồng (file ghi thẳng ra đĩa, không giữ trong RAM).
  * Bộ đệm luôn nhỏ: trước dấu phân cách đầu ≤ 64 KB, đầu mỗi phần ≤ 16 KB, trường chữ ≤ 64 KB, sau dấu kết thúc ≤ 64 KB;
  * trong thân file chỉ giữ lại đuôi đủ dài để bắt dấu phân cách bị cắt ngang 2 chunk (không nối dồn → chi phí tuyến tính).
- * fileTarget(field, filename) → đường dẫn | null (bỏ qua) | throw (từ chối). Tổng ≤ maxBytes.
+ * fileTarget(field, filename) → đường dẫn | null (bỏ qua) | throw (từ chối). Tổng ≤ maxBytes (vượt → 413 tooBig).
  */
-export function parseMultipart(req, { maxBytes, fileTarget }) {
+export function parseMultipart(req, { maxBytes, fileTarget, tooBig = `file quá lớn (tối đa ${Math.round(MAX_UPLOAD / 1024 ** 3)} GB)` }) {
   return new Promise((resolve, reject) => {
     const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(req.headers['content-type'] || '');
     if (!m) return reject(httpErr(400, 'thiếu boundary multipart'));
@@ -94,7 +94,7 @@ export function parseMultipart(req, { maxBytes, fileTarget }) {
           cur = { name, filename, text: null, stream: null, size: 0 };
           if (filename !== undefined) {
             if (files[name]) throw httpErr(400, `trường ${name} gửi 2 lần`);
-            const target = filename ? fileTarget(name, filename) : null;
+            const target = filename ? fileTarget(name, filename, fields) : null; // fields: các trường chữ đã gửi trước file
             if (target) { cur.path = target; cur.stream = fs.createWriteStream(target); opened.push(cur.stream); cur.stream.on('error', fail); }
           } else cur.text = '';
           state = 'body';
@@ -105,7 +105,7 @@ export function parseMultipart(req, { maxBytes, fileTarget }) {
       if (failed) return;
       total += chunk.length;
       try {
-        if (total > maxBytes) throw httpErr(413, `file quá lớn (tối đa ${Math.round(MAX_UPLOAD / 1024 ** 3)} GB)`);
+        if (total > maxBytes) throw httpErr(413, tooBig);
         if (state === 'end') { epilogue += chunk.length; if (epilogue > SMALL) throw httpErr(400, 'dữ liệu thừa sau multipart'); return; }
         buf = buf.length ? Buffer.concat([buf, chunk]) : chunk; // buf ≤ 64 KB + chunk ở mọi trạng thái
         pump();
@@ -122,14 +122,14 @@ export function parseMultipart(req, { maxBytes, fileTarget }) {
   });
 }
 
-const originOk = (req, allowedHosts) => {
+export const originOk = (req, allowedHosts) => {
   const o = req.headers.origin;
   if (!o) return true; // curl/agent cục bộ không gửi Origin
   try { return allowedHosts.has(new URL(o).host.toLowerCase()); } catch { return false; }
 };
 
 /** Trả lỗi rồi đóng kết nối (không đọc nốt phần thân còn lại của upload hỏng). */
-function sendAndClose(res, req, send, code, body) {
+export function sendAndClose(res, req, send, code, body) {
   res.setHeader('Connection', 'close');
   res.on('finish', () => req.destroy());
   send(res, code, body);

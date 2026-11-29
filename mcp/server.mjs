@@ -18,11 +18,12 @@ import { rewriteScript } from '../generator/rewrite.mjs';
 import { reAudio, listVersions, saveAudioSpec } from '../generator/audio-job.mjs';
 import { MUSIC_STYLES } from '../engine/audio/music.mjs';
 import { audioOptions } from '../engine/audio/prefs.mjs';
+import { listClones, cloneView, cloneDir } from '../engine/audio/voice-store.mjs';
 import { createEdit, editView, editStyles, editReady, readEditJob, ID_RE as EDIT_ID_RE } from '../edit/jobs.mjs';
 
 const audioSchema = z.object({
   music: z.string().optional().describe(`auto | none | ${MUSIC_STYLES.join(' | ')}`),
-  voice: z.string().optional().describe('auto | none | tên giọng (xem set_audio / audio-options), vd "Hải Đăng", "Trúc Ly", "edge:vi-VN-HoaiMyNeural"; tiếng Anh: "af_heart", "am_michael", "bf_emma", "edge:en-US-AvaMultilingualNeural". auto = đoán ngôn ngữ từ nội dung'),
+  voice: z.string().optional().describe('auto | none | tên giọng (xem set_audio / audio-options), vd "Hải Đăng", "Trúc Ly", "edge:vi-VN-HoaiMyNeural"; tiếng Anh: "af_heart", "am_michael", "bf_emma", "edge:en-US-AvaMultilingualNeural"; giọng nhân bản của người dùng: "vc-xxxxxxxx" (xem list_voices, chỉ đọc tiếng Việt). auto = đoán ngôn ngữ từ nội dung'),
   sfx: z.boolean().optional(),
 });
 
@@ -260,6 +261,23 @@ server.registerTool('list_jobs', {
   description: 'Các job gần nhất (mới trước).',
   inputSchema: { limit: z.number().int().min(1).max(100).default(20) },
 }, async ({ limit }) => ({ content: [json(listJobs().slice(0, limit).map(jobSummary))] }));
+
+server.registerTool('list_voices', {
+  title: 'Danh sách giọng đọc',
+  description: [
+    'Giọng đọc dùng được cho audio.voice: "mine" = giọng nhân bản người dùng đã tạo trong app (id vc-xxxxxxxx, VieNeu đọc, chỉ tiếng Việt;',
+    'chọn cho nội dung tiếng Anh thì lời đọc được viết bằng tiếng Việt), "preset" = giọng có sẵn (VieNeu tiếng Việt, Kokoro tiếng Anh, edge-tts).',
+    'Chỉ giọng status "ready" mới dùng được. Tạo giọng nhân bản: trong app (mục Giọng của tôi) hoặc node cli.mjs voice-add.',
+  ].join(' '),
+  inputSchema: {},
+}, async () => {
+  const o = audioOptions();
+  return { content: [json({
+    mine: listClones().map((c) => ({ ...cloneView(c), sample: c.status === 'ready' ? path.join(cloneDir(c.id), 'sample.wav') : null, refAudio: undefined })),
+    preset: o.voices.filter((v) => v.engine && !v.mine).map((v) => ({ id: v.id, name: v.name, engine: v.engine, lang: v.lang })),
+    hint: o.hint,
+  })] };
+});
 
 // ---- Edit video của bạn (edit/) -----------------------------------------------------------------------------------
 const editSummary = (id) => {

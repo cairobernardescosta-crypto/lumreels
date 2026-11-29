@@ -10,6 +10,7 @@
 //   node cli.mjs templates [--json]
 //   node cli.mjs edit <video> --style <id> [--music file] [--content "dặn thêm"] [--names "Lumfin, …"] [--target 45] [--draft] [--llm off] [--json]
 //   node cli.mjs edit-revise <editId> "<lời sửa>" [--file f]   ·   edit-show <editId>   ·   edit-run <editId>   ·   edit-rm <editId>
+//   node cli.mjs voices [--json]   ·   voice-add <file> --name "Tên" --consent [--text "lời đoạn mẫu"]   ·   voice-rename <id> "Tên"   ·   voice-rm <id>
 import fs from 'node:fs';
 import path from 'node:path';
 import { createJob, createJobs, parseTemplateIds, MAX_BATCH, runJob, renderJob, runDue, listJobs, readJob, readLog, jobPaths, loadCatalog, hasGuidance, exportOutput } from './generator/jobs.mjs';
@@ -27,7 +28,8 @@ function usage() {
   make --template <id>[,<id>…] --content <file|chuỗi> [--duration 8] [--mode manual|claude|api|auto] [--model auto|opus|sonnet|haiku] [--at <giờ>] [--json]
        --template 009,045,062 : nhiều mẫu (tối đa ${MAX_BATCH}) → 1 job mỗi mẫu, cùng nội dung + tuỳ chọn, chạy lần lượt.
                                 Kiểm hết trước: 1 id sai / chưa có guidance thì không tạo job nào.
-       --music <style|auto|none> --voice <tên giọng|auto|none> --no-sfx : âm thanh (mặc định auto, auto, có sfx)
+       --music <style|auto|none> --voice <tên giọng|vc-…|auto|none> --no-sfx : âm thanh (mặc định auto, auto, có sfx)
+                                vc-xxxxxxxx = giọng nhân bản của bạn (xem: node cli.mjs voices), chỉ đọc tiếng Việt
        --duration: 3 giây → 10 phút, số giây (90) hoặc phút:giây (1:30, 10:00). Mặc định 8.
        manual (mặc định): ghi jobs/<id>/PROMPT.md, job ở trạng thái waiting_agent. Agent viết
                           jobs/<id>/brief.json + scene/index.html rồi gọi: node cli.mjs render <id>
@@ -58,7 +60,13 @@ function usage() {
   edit-show <editId> [--json]     trạng thái, tiến độ, chữ LLM đã sửa, log
   edit-run <editId>               chạy 1 edit đã tạo (MCP/REST dùng)
   edit-rm <editId>                xoá hẳn 1 edit (thư mục edits/<id>)
-  edit-styles [--json]            các kiểu edit (edit-styles/<id>.md): id, tên, độ dài mặc định, có ảnh minh hoạ chưa`);
+  edit-styles [--json]            các kiểu edit (edit-styles/<id>.md): id, tên, độ dài mặc định, có ảnh minh hoạ chưa
+  voices [--json]                 liệt kê giọng có sẵn + "Giọng của tôi" (giọng nhân bản, id vc-…)
+  voice-add <file> --name "Tên" --consent [--text "lời đoạn mẫu"] [--json]
+                                  nhân bản giọng từ 1 file (wav/mp3/m4a/ogg/webm, 10 giây – 3 phút, ≤ 30 MB).
+                                  --consent: xác nhận đây là giọng của bạn, hoặc bạn được người đó cho phép dùng.
+                                  Lưu ở ~/.lumreels/voices/<id>/ (đổi bằng LUMREELS_VOICES_DIR). Dùng: make … --voice <id>
+  voice-rename <id> "Tên"  ·  voice-rm <id>`);
 }
 
 const readContent = (c) => (fs.existsSync(c) && fs.statSync(c).isFile() ? fs.readFileSync(c, 'utf8') : c);
@@ -171,6 +179,42 @@ ${res.warnings.length} cảnh báo âm thanh (xem trên)` : ''}`);
       console.log('Giọng: ' + o.voices.map((v) => v.id).join(', '));
       if (o.hint) console.log(o.hint);
     }
+  } else if (['voices', 'voice-add', 'voice-rm', 'voice-rename'].includes(cmd)) {
+    const S = await import('./engine/audio/voice-store.mjs');
+    if (cmd === 'voices') {
+      const { audioOptions } = await import('./engine/audio/prefs.mjs');
+      const mine = S.listClones().map(S.cloneView);
+      const preset = audioOptions().voices.filter((v) => v.engine && !v.mine);
+      if (opt.json) out({ mine, preset: preset.map((v) => ({ id: v.id, name: v.name, engine: v.engine, lang: v.lang })) });
+      else {
+        console.log(`Giọng của tôi (${mine.length}) — lưu ở ${S.VOICES_DIR}`);
+        for (const c of mine) console.log(`  ${c.id}  ${c.status.padEnd(10)} ${c.name}${c.refText ? `  · mẫu: "${c.refText.slice(0, 60)}"` : ''}${c.error ? '  · lỗi: ' + c.error : ''}`);
+        if (!mine.length) console.log('  (chưa có) — node cli.mjs voice-add <file> --name "Tên" --consent');
+        console.log('Giọng có sẵn: ' + preset.map((v) => v.id).join(', '));
+      }
+    } else if (cmd === 'voice-add') {
+      if (!pos[0] || typeof opt.name !== 'string') { usage(); process.exit(2); }
+      if (!opt.consent) { console.error('Lỗi: thêm --consent để xác nhận đây là giọng của bạn, hoặc bạn được người đó cho phép dùng'); process.exit(2); }
+      const C = await import('./engine/audio/voice-clone.mjs');
+      if (!C.cloneSupport().vieneu) { console.error('Lỗi: máy chưa có VieNeu-TTS (pip install vieneu)'); process.exit(1); }
+      const log = opt.json ? () => {} : console.log;
+      const meta = await C.prepareClone({ src: pos[0], filename: pos[0], name: opt.name, consent: true, refText: typeof opt.text === 'string' ? opt.text : undefined });
+      log(`giọng ${meta.id}: đoạn mẫu ${meta.ref.durS}s từ giây ${meta.ref.startS} (file ${meta.source.durS}s). Đang chép lời + mã hoá + đọc câu nghe thử…`);
+      const done = await C.finishClone(meta.id, { log });
+      const v = S.cloneView(done);
+      if (opt.json) out({ ...v, dir: S.cloneDir(meta.id) });
+      else console.log(done?.status === 'ready' ? `Xong: ${v.id} "${v.name}"\nNghe thử: ${path.join(S.cloneDir(v.id), 'sample.wav')}\nDùng: node cli.mjs make --template <id> --content … --voice ${v.id}` : 'Lỗi: ' + (done?.error || 'không rõ'));
+      process.exit(done?.status === 'ready' ? 0 : 1);
+    } else if (cmd === 'voice-rename') {
+      if (!pos[0] || !pos[1]) { usage(); process.exit(2); }
+      const m = S.renameClone(pos[0], pos.slice(1).join(' '));
+      console.log(`đã đổi tên ${m.id} → ${m.name}`);
+    } else {
+      if (!pos[0]) { usage(); process.exit(2); }
+      S.deleteClone(pos[0]);
+      console.log('đã xoá giọng ' + pos[0]);
+    }
+    process.exit(0);
   } else if (cmd === 'run') {
     // Chạy trọn 1 job (sinh cảnh theo chế độ + render). MCP dùng lệnh này ở tiến trình tách riêng.
     if (!pos[0]) { usage(); process.exit(2); }
