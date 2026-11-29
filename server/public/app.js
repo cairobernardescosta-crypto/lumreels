@@ -1,45 +1,47 @@
-// UI 1 trang: lưới mẫu, ô nội dung, danh sách job. Không framework.
+// UI 1 trang: lưới mẫu, ô nội dung, danh sách job. Không framework. Chữ giao diện lấy từ i18n.js (window.I18N).
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const STATUS = {
-    scheduled: 'Đã hẹn', queued: 'Đang chờ', generating: 'AI đang viết cảnh', waiting_agent: 'Chờ agent viết cảnh',
-    previewing: 'Đang dựng preview', rendering: 'Đang render', done: 'Xong', error: 'Lỗi',
-  };
+  const I = window.I18N;
+  const t = (k, v) => I.t(k, v);
+  const status = (s) => (['scheduled', 'queued', 'generating', 'waiting_agent', 'previewing', 'rendering', 'done', 'error'].includes(s) ? t('st.' + s) : s);
   const RUNNING = ['queued', 'generating', 'previewing', 'rendering'];
-  const CAT = { faceless: 'Faceless', ads: 'Quảng cáo', 'multi-style': 'Đa phong cách', 'viet-nam': 'Việt Nam hoá' };
-  const MODE_LABEL = { auto: 'tự động', api: 'Claude API', claude: 'Claude Code', manual: 'agent ngoài' };
-  const fmtTime = (iso) => new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const CATS = ['faceless', 'ads', 'multi-style', 'viet-nam'];
+  const catName = (c) => (CATS.includes(c) ? t('cat.' + c) : c);
+  const modeLabel = (m) => ({ auto: t('modeLabel.auto'), api: 'Claude API', claude: 'Claude Code', manual: t('modeLabel.manual') }[m]);
+  const fmtTime = (iso) => new Date(iso).toLocaleString(I.locale, { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
   // datetime-local trả giờ máy không múi giờ → đổi sang ISO có múi giờ để server hiểu đúng.
   const runAtValue = () => { const v = $('#runAt').value; return v ? new Date(v).toISOString() : undefined; };
 
   // Thời lượng: số giây (90, 90s) hoặc phút:giây (1:30). Cùng luật với generator/jobs.mjs parseDuration.
   const DUR_MIN = 3, DUR_MAX = 600;
   function parseDur(v) {
-    const t = String(v ?? '').trim().toLowerCase().replace(/\s+/g, '');
-    if (!t) return { error: 'Nhập thời lượng, vd 8 hoặc 1:30' };
+    const s0 = String(v ?? '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!s0) return { error: t('dur.errEmpty') };
     let m, s;
-    if ((m = /^(\d{1,4})(?:s|giây|giay)?$/.exec(t))) s = Number(m[1]);
-    else if ((m = /^(\d{1,2}):([0-5]\d)$/.exec(t))) s = Number(m[1]) * 60 + Number(m[2]);
-    else if ((m = /^(\d{1,2})(?:m|p|phút|phut)$/.exec(t))) s = Number(m[1]) * 60;
-    else return { error: 'Gõ số giây (90) hoặc phút:giây (1:30)' };
-    if (s < DUR_MIN) return { error: 'Ngắn nhất 3 giây' };
-    if (s > DUR_MAX) return { error: 'Dài nhất 10 phút (10:00)' };
+    if ((m = /^(\d{1,4})(?:s|giây|giay)?$/.exec(s0))) s = Number(m[1]);
+    else if ((m = /^(\d{1,2}):([0-5]\d)$/.exec(s0))) s = Number(m[1]) * 60 + Number(m[2]);
+    else if ((m = /^(\d{1,2})(?:m|p|phút|phut)$/.exec(s0))) s = Number(m[1]) * 60;
+    else return { error: t('dur.errFmt') };
+    if (s < DUR_MIN) return { error: t('dur.errMin') };
+    if (s > DUR_MAX) return { error: t('dur.errMax') };
     return { s };
   }
   const fmtDur = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
   // Khoảng thời gian ước tính: "40–120 giây", "4–11 phút", "2–5 giờ"… (đơn vị theo đầu trên)
-  const fmtRange = (a, b) => (b < 120 ? `${Math.round(a)}–${Math.round(b)} giây`
-    : b < 7200 ? `${Math.max(1, Math.round(a / 60))}–${Math.round(b / 60)} phút` : `${(a / 3600).toFixed(1).replace('.', ',')}–${(b / 3600).toFixed(1).replace('.', ',')} giờ`);
+  const dec = (x) => x.toFixed(1).replace('.', t('num.dec'));
+  const fmtRange = (a, b) => (b < 120 ? `${Math.round(a)}–${Math.round(b)} ${t('unit.sec')}`
+    : b < 7200 ? `${Math.max(1, Math.round(a / 60))}–${Math.round(b / 60)} ${t('unit.min')}` : `${dec(a / 3600)}–${dec(b / 3600)} ${t('unit.hour')}`);
   const durS = () => parseDur($('#duration').value).s;
 
   let templates = [];
+  let templatesState = 'loading'; // loading | ok | error
   // Mẫu đang chọn (theo thứ tự bấm). Chế độ thường: tối đa 1. "Chọn nhiều mẫu": tối đa MAX_PICK, mỗi mẫu 1 job.
   const MAX_PICK = 12;
   let picks = [];
   let multi = false;
   const one = () => (picks.length === 1 ? picks[0] : null);
-  const pickIndex = (id) => picks.findIndex((t) => t.id === id);
+  const pickIndex = (id) => picks.findIndex((x) => x.id === id);
   let cat = '';
   let pollTimer = null;
   const JOB_PAGE = 6;
@@ -47,6 +49,18 @@
   let allJobsCount = 0;
 
   // ---------- bản mới ----------
+  let update = null;
+  function renderUpdate() {
+    const box = $('#update-banner');
+    const u = update;
+    if (!box || !u) return;
+    const tx = box.querySelector('.ub-text');
+    tx.textContent = '';
+    // u.changes[0] là tiêu đề commit (dữ liệu git), giữ nguyên
+    tx.append(t('update.text', { n: u.behind, first: u.changes && u.changes[0] ? u.changes[0] : '' }));
+    const c = document.createElement('code'); c.textContent = 'npm start';
+    tx.append(c, t('update.after'));
+  }
   async function checkVersion(retry = 3) {
     let d;
     try { d = await (await fetch('/api/version')).json(); } catch { return; }
@@ -56,11 +70,8 @@
     if (!box || !u.ok || !u.behind) return;
     const key = 'lumreels-hide-update-' + (u.upstream || '') + '-' + u.behind;
     try { if (localStorage.getItem(key)) return; } catch { /* bỏ qua */ }
-    const t = box.querySelector('.ub-text');
-    t.textContent = '';
-    t.append(`Có ${u.behind} cập nhật mới cho LumReels${u.changes && u.changes[0] ? ' (' + u.changes[0] + (u.behind > 1 ? ', …' : '') + ')' : ''}. Tắt app rồi chạy lại `);
-    const c = document.createElement('code'); c.textContent = 'npm start';
-    t.append(c, ' để cập nhật.');
+    update = u;
+    renderUpdate();
     box.hidden = false;
     box.querySelector('.ub-close').onclick = () => { box.hidden = true; try { localStorage.setItem(key, '1'); } catch { /* bỏ qua */ } };
   }
@@ -68,38 +79,43 @@
 
   // ---------- mẫu ----------
   async function loadTemplates() {
-    $('#grid').innerHTML = '<div class="empty-grid">Đang tải mẫu…</div>';
+    templatesState = 'loading'; renderGrid();
     try {
       templates = await (await fetch('/api/templates')).json();
-      renderGrid();
+      templatesState = 'ok';
     } catch {
-      $('#grid').innerHTML = '<div class="empty-grid">Không tải được danh sách mẫu. Kiểm tra server rồi tải lại trang.</div>';
+      templatesState = 'error';
     }
+    renderGrid();
   }
 
   function renderGrid() {
+    if (templatesState !== 'ok') {
+      $('#grid').innerHTML = `<div class="empty-grid">${esc(t(templatesState === 'error' ? 'grid.loadErr' : 'grid.loading'))}</div>`;
+      return;
+    }
     const q = $('#q').value.trim().toLowerCase();
     const readyOnly = $('#readyOnly').checked;
-    const list = templates.filter((t) => (!cat || t.category === cat) && (!readyOnly || t.hasGuidance) &&
-      (!q || `${t.name} ${t.genre} ${t.blurb}`.toLowerCase().includes(q) || t.id.includes(q)));
-    const ready = templates.filter((t) => t.hasGuidance).length;
-    $('#tplCount').textContent = `${ready}/${templates.length} mẫu dùng được`;
+    const list = templates.filter((x) => (!cat || x.category === cat) && (!readyOnly || x.hasGuidance) &&
+      (!q || `${x.name} ${x.genre} ${x.blurb}`.toLowerCase().includes(q) || x.id.includes(q)));
+    const ready = templates.filter((x) => x.hasGuidance).length;
+    $('#tplCount').textContent = t('pick.count', { ready, total: templates.length });
     if (!list.length) {
-      $('#grid').innerHTML = '<div class="empty-grid">Không có mẫu khớp. Thử bỏ lọc hoặc đổi từ khoá.</div>';
+      $('#grid').innerHTML = `<div class="empty-grid">${esc(t('grid.empty'))}</div>`;
       return;
     }
     const focusId = document.activeElement?.closest?.('#grid .tpl')?.dataset.id;
     $('#grid').classList.toggle('multi', multi);
-    $('#grid').innerHTML = list.map((t) => { const k = pickIndex(t.id); return `
-      <div class="tpl ${t.hasGuidance ? '' : 'off'} ${k >= 0 ? 'sel' : ''}" data-id="${t.id}"
-           role="button" tabindex="0" aria-disabled="${!t.hasGuidance}" aria-pressed="${k >= 0}"
-           aria-label="Mẫu ${t.id}: ${esc(t.name)}${t.hasGuidance ? '' : ' (chưa có guidance, chưa dùng được)'}${multi && k >= 0 ? `, đã chọn thứ ${k + 1}` : ''}">
+    $('#grid').innerHTML = list.map((x) => { const k = pickIndex(x.id); return `
+      <div class="tpl ${x.hasGuidance ? '' : 'off'} ${k >= 0 ? 'sel' : ''}" data-id="${x.id}"
+           role="button" tabindex="0" aria-disabled="${!x.hasGuidance}" aria-pressed="${k >= 0}"
+           aria-label="${esc(t('tpl.aria', { id: x.id, name: x.name, ready: x.hasGuidance, order: multi && k >= 0 ? k + 1 : 0 }))}">
         ${multi && k >= 0 ? `<span class="order" aria-hidden="true">${k + 1}</span>` : ''}
-        ${t.thumb ? `<img class="thumb" src="${t.thumb}" alt="" loading="lazy" decoding="async" width="540" height="960">`
-                  : '<div class="thumb ph">chưa có ảnh</div>'}
-        <span class="badge ${t.hasGuidance ? 'ready' : ''}">${t.hasGuidance ? 'Sẵn sàng' : 'Chưa có guidance'}</span>
-        ${t.video ? `<button class="play" data-play="${t.id}" aria-label="${t.videoKind === 'demo' ? 'Xem video demo' : 'Xem video tham chiếu'} mẫu ${t.id}"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>` : ''}
-        <div class="meta"><div class="id">${t.id} · ${esc(CAT[t.category] || t.category)}</div><div class="t">${esc(t.name)}</div></div>
+        ${x.thumb ? `<img class="thumb" src="${x.thumb}" alt="" loading="lazy" decoding="async" width="540" height="960">`
+                  : `<div class="thumb ph">${esc(t('tpl.noThumb'))}</div>`}
+        <span class="badge ${x.hasGuidance ? 'ready' : ''}">${esc(t(x.hasGuidance ? 'tpl.ready' : 'tpl.noGuide'))}</span>
+        ${x.video ? `<button class="play" data-play="${x.id}" aria-label="${esc(t(x.videoKind === 'demo' ? 'tpl.playDemo' : 'tpl.playRef', { id: x.id }))}"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>` : ''}
+        <div class="meta"><div class="id">${x.id} · ${esc(catName(x.category))}</div><div class="t">${esc(x.name)}</div></div>
       </div>`; }).join('');
     if (focusId) document.querySelector(`#grid .tpl[data-id="${focusId}"]`)?.focus({ preventScroll: true });
   }
@@ -114,14 +130,14 @@
   }
 
   function pick(id) {
-    const t = templates.find((x) => x.id === id);
-    if (!t || !t.hasGuidance) return;
-    if (!multi) picks = [t];
+    const x = templates.find((y) => y.id === id);
+    if (!x || !x.hasGuidance) return;
+    if (!multi) picks = [x];
     else {
       const k = pickIndex(id);
       if (k >= 0) picks.splice(k, 1);
-      else if (picks.length >= MAX_PICK) { note(`Tối đa ${MAX_PICK} mẫu mỗi lần dựng. Bỏ bớt 1 mẫu rồi chọn tiếp.`); return; }
-      else picks.push(t);
+      else if (picks.length >= MAX_PICK) { note(t('pick.max', { max: MAX_PICK })); return; }
+      else picks.push(x);
     }
     note('');
     picksChanged();
@@ -147,37 +163,42 @@
     const box = $('#picked');
     if (!picks.length) {
       box.className = 'picked empty';
-      box.textContent = multi ? `Đang chọn nhiều: bấm các mẫu sáng màu bên trái (tối đa ${MAX_PICK}), mỗi mẫu ra 1 video.` : 'Chưa chọn mẫu. Bấm 1 mẫu sáng màu bên trái.';
+      box.textContent = multi ? t('picked.noneMulti', { max: MAX_PICK }) : t('picked.none');
       return;
     }
     if (!multi) {
-      const t = picks[0];
+      const x = picks[0];
       box.className = 'picked';
-      box.innerHTML = `${t.thumb ? `<img src="${t.thumb}" alt="">` : ''}<div><div class="t">${t.id} · ${esc(t.name)}</div><div class="d">${esc(t.blurb || t.genre || '')}</div></div>`;
+      box.innerHTML = `${x.thumb ? `<img src="${x.thumb}" alt="">` : ''}<div><div class="t">${x.id} · ${esc(x.name)}</div><div class="d">${esc(x.blurb || x.genre || '')}</div></div>`;
       return;
     }
     box.className = 'picked multi';
-    box.innerHTML = `<div class="pm-head"><span class="t">Đã chọn ${picks.length} mẫu</span>
-        <button type="button" class="mini" data-clear>Bỏ chọn hết</button></div>
-      <ul class="strip" aria-label="Các mẫu đã chọn">${picks.map((t, i) => `
-        <li class="pk" title="${t.id} · ${esc(t.name)}">
-          ${t.thumb ? `<img src="${t.thumb}" alt="">` : '<span class="ph"></span>'}
+    box.innerHTML = `<div class="pm-head"><span class="t">${esc(t('picked.count', { n: picks.length }))}</span>
+        <button type="button" class="mini" data-clear>${esc(t('picked.clear'))}</button></div>
+      <ul class="strip" aria-label="${esc(t('picked.strip'))}">${picks.map((x, i) => `
+        <li class="pk" title="${x.id} · ${esc(x.name)}">
+          ${x.thumb ? `<img src="${x.thumb}" alt="">` : '<span class="ph"></span>'}
           <span class="n" aria-hidden="true">${i + 1}</span>
-          <button type="button" class="rm" data-unpick="${t.id}" aria-label="Bỏ mẫu ${t.id}: ${esc(t.name)}">×</button>
+          <button type="button" class="rm" data-unpick="${x.id}" aria-label="${esc(t('picked.remove', { id: x.id, name: x.name }))}">×</button>
         </li>`).join('')}</ul>`;
   }
 
+  let viewing = null;
+  function viewerDesc(x) {
+    return (x.videoKind === 'demo' ? t('viewer.demo') : x.videoKind === 'ref' ? t('viewer.ref') : '') + (x.blurb || '');
+  }
   function openViewer(id) {
-    const t = templates.find((x) => x.id === id);
-    if (!t) return;
-    $('#vTitle').textContent = `${t.id} · ${t.name}`;
-    $('#vDesc').textContent = (t.videoKind === 'demo' ? 'Video demo dựng bằng LumReels. ' : t.videoKind === 'ref' ? 'Video tham chiếu trên máy mày (không có trong repo). ' : '') + (t.blurb || '');
+    const x = templates.find((y) => y.id === id);
+    if (!x) return;
+    viewing = x;
+    $('#vTitle').textContent = `${x.id} · ${x.name}`;
+    $('#vDesc').textContent = viewerDesc(x);
     const v = $('#vVideo');
-    v.hidden = !t.video;
-    if (t.video) { v.src = t.video; v.play().catch(() => {}); }
+    v.hidden = !x.video;
+    if (x.video) { v.src = x.video; v.play().catch(() => {}); }
     $('#viewer').showModal();
   }
-  function closeViewer() { const v = $('#vVideo'); v.pause(); v.removeAttribute('src'); v.load(); $('#viewer').close(); }
+  function closeViewer() { const v = $('#vVideo'); v.pause(); v.removeAttribute('src'); v.load(); $('#viewer').close(); viewing = null; }
 
   // ---------- form ----------
   function updateGo() {
@@ -187,16 +208,15 @@
     const dur = !!durS();
     const ok = picks.length > 0 && enough && dur;
     $('#go').disabled = !ok;
-    $('#go').title = !picks.length ? 'Chọn mẫu trước' : !enough ? 'Nội dung tối thiểu 10 ký tự' : !dur ? 'Thời lượng chưa đúng' : '';
+    $('#go').title = !picks.length ? t('go.needTpl') : !enough ? t('go.needText') : !dur ? t('go.badDur') : '';
     const rw = $('#rewrite');
     const many = picks.length > 1;
     rw.disabled = !ok || many || rwBusy;
-    rw.title = rwBusy ? 'Đang viết lại…' : !picks.length ? 'Chọn 1 mẫu trước' : many ? 'Chỉ viết lại được khi chọn 1 mẫu' : !enough ? 'Gõ nội dung trước (tối thiểu 10 ký tự)' : !dur ? 'Thời lượng chưa đúng' : '';
+    rw.title = rwBusy ? t('rw.busy') : !picks.length ? t('rw.needOne') : many ? t('rw.onlyOne') : !enough ? t('rw.needText') : !dur ? t('go.badDur') : '';
+    rw.querySelector('span').textContent = t(rwBusy ? 'rw.btnBusy' : 'rw.btn');
     const hint = $('#rwHint');
     hint.classList.toggle('bad', many);
-    hint.textContent = many
-      ? `Viết lại kịch bản tắt vì đang chọn ${picks.length} mẫu: mỗi mẫu có ô nội dung khác nhau. Muốn AI viết lại thì chọn 1 mẫu; còn không, cả ${picks.length} video dùng chung nội dung đang gõ.`
-      : 'Viết lại kịch bản: AI xếp nội dung vào đúng ô của mẫu đang chọn và thời lượng bên dưới, giữ nguyên số liệu, tên kênh, CTA.';
+    hint.textContent = many ? t('rw.hintMany', { n: picks.length }) : t('rw.hint');
   }
 
   // ---------- thời lượng ----------
@@ -206,12 +226,11 @@
     document.querySelectorAll('.pre').forEach((b) => b.classList.toggle('on', Number(b.dataset.dur) === r.s));
     const hint = $('#durHint');
     hint.classList.toggle('bad', !!r.error);
-    hint.textContent = r.error ? r.error + '.' : r.s >= 60 ? `= ${r.s} giây (${fmtDur(r.s)}).` : `= ${r.s} giây. Gõ số giây (90) hoặc phút:giây (1:30).`;
+    hint.textContent = r.error ? r.error + '.' : r.s >= 60 ? t('dur.eqLong', { s: r.s, f: fmtDur(r.s) }) : t('dur.eq', { s: r.s });
     const warn = $('#durWarn');
     if (r.s > 60) {
       warn.hidden = false;
-      warn.textContent = `Video dài ${fmtDur(r.s)}: render ước tính ${fmtRange(r.s / 8 * 20, r.s / 8 * 60)} (đo thực tế: video 8 giây mất 20–60 giây render), chưa tính lúc AI viết cảnh. `
-        + `AI phải viết khoảng ${Math.round(r.s / 8)} cảnh nối nhau nên tốn token và chi phí hơn hẳn video 8 giây.`;
+      warn.textContent = t('dur.warn', { f: fmtDur(r.s), range: fmtRange(r.s / 8 * 20, r.s / 8 * 60), scenes: Math.round(r.s / 8) });
     } else warn.hidden = true;
     updateGo();
   }
@@ -220,16 +239,18 @@
   let rwBusy = false;
   let rwResult = null; // bản AI vừa viết, chưa dùng
   let rwUndo = null;   // nội dung trước khi bấm "Dùng bản này"
+  let rwView = null;   // hàm vẽ lại ô kết quả (đổi ngôn ngữ thì gọi lại)
   function rwShow(cls, html) { const b = $('#rwBox'); b.className = 'rw ' + cls; b.innerHTML = html; b.hidden = !html; }
+  function rwSet(fn) { rwView = fn; if (fn) fn(); else rwShow('', ''); }
   async function rewrite() {
     const selected = one();
     if (rwBusy || !selected) return;
     const dur = durS();
     rwBusy = true; rwResult = null;
     const btn = $('#rewrite');
-    btn.classList.add('busy'); btn.querySelector('span').textContent = 'Đang viết lại';
+    btn.classList.add('busy');
     updateGo();
-    rwShow('load', `Đang viết lại cho mẫu ${esc(selected.id)} · ${fmtDur(dur)}… (thường 20–60 giây)`);
+    rwSet(() => rwShow('load', esc(t('rw.loading', { id: selected.id, d: fmtDur(dur) }))));
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 100_000);
     try {
@@ -238,21 +259,22 @@
         body: JSON.stringify({ templateId: selected.id, content: $('#content').value, durationS: dur }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+      if (!r.ok) throw new Error(j.error || t('err.status', { s: r.status }));
       rwResult = j;
       const eng = j.engine === 'api' ? 'Claude API' : 'Claude Code';
       const cost = j.usage?.costUSD != null ? ` · ≈ $${Number(j.usage.costUSD).toFixed(3)}` : '';
-      rwShow('', `<div class="rw-h"><span>Bản viết lại · mẫu ${esc(j.templateId)} · ${fmtDur(j.durationS)}</span><span class="eng">${eng}${cost}</span></div>
+      rwSet(() => rwShow('', `<div class="rw-h"><span>${esc(t('rw.title', { id: j.templateId, d: fmtDur(j.durationS) }))}</span><span class="eng">${eng}${cost}</span></div>
         <pre id="rwScript">${esc(j.script)}</pre>
         ${j.notes ? `<div class="rw-n">${esc(j.notes)}</div>` : ''}
-        ${j.fallbackFrom ? `<div class="rw-n">Đã chuyển sang Claude Code vì ${esc(j.fallbackFrom)}.</div>` : ''}
-        <div class="rw-a"><button type="button" class="use" data-rw="use">Dùng bản này</button><button type="button" data-rw="drop">Bỏ</button></div>`);
+        ${j.fallbackFrom ? `<div class="rw-n">${esc(t('rw.fallback', { why: j.fallbackFrom }))}</div>` : ''}
+        <div class="rw-a"><button type="button" class="use" data-rw="use">${esc(t('rw.use'))}</button><button type="button" data-rw="drop">${esc(t('rw.drop'))}</button></div>`));
     } catch (e) {
-      rwShow('err-box', esc(e.name === 'AbortError' ? 'Quá 100 giây chưa xong, đã dừng chờ. Bấm lại thử.' : e.message));
+      const msg = e.name === 'AbortError' ? null : e.message;
+      rwSet(() => rwShow('err-box', esc(msg ?? t('rw.timeout'))));
     } finally {
       clearTimeout(timer);
       rwBusy = false;
-      btn.classList.remove('busy'); btn.querySelector('span').textContent = 'Viết lại kịch bản';
+      btn.classList.remove('busy');
       updateGo();
     }
   }
@@ -263,11 +285,11 @@
       rwUndo = $('#content').value;
       $('#content').value = rwResult.script.slice(0, 4000);
       rwResult = null;
-      rwShow('', '<div class="rw-h"><span>Đã thay nội dung bằng bản viết lại.</span></div><div class="rw-a"><button type="button" data-rw="undo">Hoàn tác</button><button type="button" data-rw="close">Đóng</button></div>');
+      rwSet(() => rwShow('', `<div class="rw-h"><span>${esc(t('rw.replaced'))}</span></div><div class="rw-a"><button type="button" data-rw="undo">${esc(t('rw.undo'))}</button><button type="button" data-rw="close">${esc(t('rw.close'))}</button></div>`));
     } else if (a === 'undo' && rwUndo !== null) {
       $('#content').value = rwUndo; rwUndo = null;
-      rwShow('', '');
-    } else { rwResult = null; rwShow('', ''); }
+      rwSet(null);
+    } else { rwResult = null; rwSet(null); }
     updateGo();
   });
 
@@ -275,22 +297,22 @@
     $('#formErr').textContent = '';
     const btn = $('#go');
     if (!picks.length) return;
-    btn.disabled = true; btn.classList.add('busy'); btn.querySelector('span').textContent = 'Đang gửi';
+    btn.disabled = true; btn.classList.add('busy'); btn.querySelector('span').textContent = t('go.sending');
     const batch = picks.length > 1;
     const common = { content: $('#content').value, durationS: durS(), mode: $('#mode').value, model: $('#model').value, runAt: runAtValue(), audio: window.LumAudio?.value() };
     try {
       const r = await fetch(batch ? '/api/jobs/batch' : '/api/jobs', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(batch ? { templateIds: picks.map((t) => t.id), ...common } : { templateId: picks[0].id, ...common }),
+        body: JSON.stringify(batch ? { templateIds: picks.map((x) => x.id), ...common } : { templateId: picks[0].id, ...common }),
       });
       const j = await r.json();
-      if (!r.ok) throw new Error(j.error || 'Tạo job lỗi');
+      if (!r.ok) throw new Error(j.error || t('form.jobErr'));
       const created = batch ? j.jobs : [j];
       if (created.length > JOB_PAGE) showAll = true; // cả lô đều hiện trong danh sách
       await loadJobs();
       document.getElementById('job-' + created[0].id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (e) {
-      $('#formErr').textContent = e.message + '. Sửa rồi bấm lại.';
+      $('#formErr').textContent = e.message + t('form.retry');
     } finally {
       btn.classList.remove('busy'); updateWhen(); updateGo();
     }
@@ -314,13 +336,13 @@
   function renderJobs(jobs) {
     const box = $('#jobs');
     if (!jobs.length) {
-      box.innerHTML = '<div class="no-jobs">Chưa có video nào. Chọn mẫu, dán nội dung rồi bấm <b>Dựng video</b>.</div>';
+      box.innerHTML = `<div class="no-jobs">${t('jobs.empty')}</div>`;
       return;
     }
-    // giữ video đang phát, không vẽ lại job không đổi
+    // giữ video đang phát, không vẽ lại job không đổi (chữ ký có ngôn ngữ: đổi VI/EN thì vẽ lại chữ)
     const prev = new Map([...box.querySelectorAll('.job')].map((el) => [el.id, el.dataset.sig]));
     const html = jobs.map((j) => {
-      const sig = `${j.status}|${j.updatedAt}`;
+      const sig = `${j.status}|${j.updatedAt}|${I.lang}`;
       if (prev.get('job-' + j.id) === sig && j.status === 'done') return null;
       return { id: j.id, sig, html: jobHtml(j) };
     });
@@ -333,11 +355,11 @@
     if (allJobsCount > frag.length) {
       const more = document.createElement('button');
       more.className = 'more'; more.type = 'button'; more.dataset.sig = 'more';
-      more.textContent = showAll ? 'Thu gọn' : `Xem thêm (${allJobsCount - frag.length} video cũ hơn)`;
+      more.textContent = showAll ? t('jobs.less') : t('jobs.more', { n: allJobsCount - frag.length });
       more.addEventListener('click', () => { showAll = !showAll; loadJobs(); });
       frag.push(more);
     } else if (showAll && allJobsCount > JOB_PAGE) {
-      const less = document.createElement('button'); less.className = 'more'; less.type = 'button'; less.textContent = 'Thu gọn';
+      const less = document.createElement('button'); less.className = 'more'; less.type = 'button'; less.textContent = t('jobs.less');
       less.addEventListener('click', () => { showAll = false; loadJobs(); }); frag.push(less);
     }
     box.replaceChildren(...frag);
@@ -346,32 +368,32 @@
   function jobHtml(j) {
     const running = RUNNING.includes(j.status);
     const media = j.links?.mp4
-      ? `<video src="${j.links.mp4}" controls playsinline preload="metadata" ${j.links.preview ? '' : ''}></video>`
-      : j.links?.preview ? `<img src="${j.links.preview}?v=${encodeURIComponent(j.updatedAt)}" alt="Preview 16 khung">`
-      : `<span>${running ? 'Đang dựng…' : j.status === 'waiting_agent' ? 'Chờ cảnh' : 'Chưa có hình'}</span>`;
+      ? `<video src="${j.links.mp4}" controls playsinline preload="metadata"></video>`
+      : j.links?.preview ? `<img src="${j.links.preview}?v=${encodeURIComponent(j.updatedAt)}" alt="${esc(t('job.previewAlt'))}">`
+      : `<span>${esc(t(running ? 'job.building' : j.status === 'waiting_agent' ? 'job.waitScene' : 'job.noImage'))}</span>`;
     const last = (j.log || []).slice(-1)[0] || '';
     const out = j.output ? `${j.output.width}×${j.output.height} · ${j.output.fps} · ${Number(j.output.duration).toFixed(1)}s` : '';
     return `<article class="job" id="job-${j.id}">
       <div class="media">${media}</div>
       <div>
-        <div class="head"><span class="st ${j.status} ${running ? 'run' : ''}">${STATUS[j.status] || j.status}</span>
-          <span class="tt">Mẫu ${j.templateId} · ${esc(j.templateTitle || '')}</span></div>
-        <div class="jid">${j.id} · ${fmtDur(j.durationS)} · ${MODE_LABEL[j.engine || j.mode] || j.mode}${j.model && j.model.alias && (j.engine || j.mode) !== 'manual' ? ' · ' + esc(j.model.alias) : ''} ${out ? '· ' + out : ''}</div>
-        ${j.status === 'scheduled' ? `<div class="cost">Hẹn dựng lúc ${fmtTime(j.runAt)}</div>` : ''}
-        ${j.usage ? `<div class="cost">API: ${(j.usage.inputTokens / 1000).toFixed(1)}k vào · ${(j.usage.outputTokens / 1000).toFixed(1)}k ra · ≈ $${j.usage.costUSD.toFixed(3)}</div>` : ''}
-        ${j.output?.exported ? `<div class="cost">Đã chép ra: ${esc(j.output.exported)}</div>` : ''}
+        <div class="head"><span class="st ${j.status} ${running ? 'run' : ''}">${esc(status(j.status))}</span>
+          <span class="tt">${esc(t('job.tpl', { id: j.templateId, name: j.templateTitle || '' }))}</span></div>
+        <div class="jid">${j.id} · ${fmtDur(j.durationS)} · ${esc(modeLabel(j.engine || j.mode) || j.mode)}${j.model && j.model.alias && (j.engine || j.mode) !== 'manual' ? ' · ' + esc(j.model.alias) : ''} ${out ? '· ' + out : ''}</div>
+        ${j.status === 'scheduled' ? `<div class="cost">${esc(t('job.at', { t: fmtTime(j.runAt) }))}</div>` : ''}
+        ${j.usage ? `<div class="cost">${esc(t('job.api', { i: (j.usage.inputTokens / 1000).toFixed(1), o: (j.usage.outputTokens / 1000).toFixed(1), c: j.usage.costUSD.toFixed(3) }))}</div>` : ''}
+        ${j.output?.exported ? `<div class="cost">${esc(t('job.exported', { p: j.output.exported }))}</div>` : ''}
         <div class="content">${esc(j.content)}</div>
         ${running && last ? `<div class="jid">${esc(last)}</div>` : ''}
-        ${j.status === 'error' ? `<div class="errmsg">${esc(j.error || 'Lỗi không rõ')}. Xem log, sửa cảnh rồi bấm Render lại.</div>` : ''}
-        ${j.status === 'waiting_agent' ? `<div class="cmd">Agent đọc: ${esc(j.paths?.prompt)}\nViết: ${esc(j.paths?.scene)}\nRồi chạy: node cli.mjs render ${j.id}</div>` : ''}
+        ${j.status === 'error' ? `<div class="errmsg">${esc(j.error || t('job.errUnknown'))}${esc(t('job.errTail'))}</div>` : ''}
+        ${j.status === 'waiting_agent' ? `<div class="cmd">${esc(t('job.agent', { prompt: j.paths?.prompt, scene: j.paths?.scene, id: j.id }))}</div>` : ''}
         <div class="links">
-          ${j.links?.mp4 ? `<a href="${j.links.mp4}" download>Tải MP4</a>` : ''}
-          ${j.links?.preview ? `<a href="${j.links.preview}" target="_blank" rel="noopener">Preview 16 khung</a>` : ''}
+          ${j.links?.mp4 ? `<a href="${j.links.mp4}" download>${esc(t('job.mp4'))}</a>` : ''}
+          ${j.links?.preview ? `<a href="${j.links.preview}" target="_blank" rel="noopener">${esc(t('job.preview'))}</a>` : ''}
           <a href="${j.links?.prompt}" target="_blank" rel="noopener">Prompt</a>
           ${j.links?.brief ? `<a href="${j.links.brief}" target="_blank" rel="noopener">Brief</a>` : ''}
-          ${['waiting_agent', 'error', 'done'].includes(j.status) ? `<button data-render="${j.id}">${j.status === 'done' ? 'Render lại' : 'Render'}</button>` : ''}
+          ${['waiting_agent', 'error', 'done'].includes(j.status) ? `<button data-render="${j.id}">${esc(t(j.status === 'done' ? 'job.rerender' : 'job.render'))}</button>` : ''}
         </div>
-        ${j.log?.length ? `<details class="log"><summary>Log (${j.log.length} dòng)</summary><pre>${esc(j.log.join('\n'))}</pre></details>` : ''}
+        ${j.log?.length ? `<details class="log"><summary>${esc(t('job.log', { n: j.log.length }))}</summary><pre>${esc(j.log.join('\n'))}</pre></details>` : ''}
       </div>
     </article>`;
   }
@@ -416,8 +438,7 @@
   function updateWhen() {
     const v = $('#runAt').value;
     const btn = $('#go').querySelector('span');
-    const n = picks.length > 1 ? `${picks.length} video` : 'video';
-    if (!btn.closest('.busy')) btn.textContent = v ? `Hẹn dựng ${n}` : `Dựng ${n}`;
+    if (!btn.closest('.busy')) btn.textContent = t(v ? 'go.schedule' : 'go.build', { n: picks.length });
     $('#clearAt').hidden = !v;
   }
   $('#runAt').addEventListener('input', updateWhen);
@@ -428,38 +449,38 @@
   const modeHint = () => {
     const m = $('#mode').value;
     $('#modeHint').textContent = {
-      auto: `Tự động: đang dùng ${MODE_LABEL[cfg.autoResolves] || '…'}.`,
-      api: 'Gọi Claude API bằng khoá trong .env (tốn tiền theo token, ghi chi phí vào job).',
-      claude: 'Chạy Claude Code trên máy này (dùng gói Claude của mày).',
-      manual: 'Chỉ tạo đề bài; agent bên ngoài (MCP/CLI) viết cảnh rồi gọi render.',
-    }[m] + (cfg.outputDir ? ' Xong sẽ chép MP4 ra thư mục xuất.' : '');
+      auto: t('mode.hintAuto', { m: modeLabel(cfg.autoResolves) || '…' }),
+      api: t('mode.hintApi'),
+      claude: t('mode.hintClaude'),
+      manual: t('mode.hintManual'),
+    }[m] + (cfg.outputDir ? t('mode.hintExport') : '');
   };
   $('#mode').addEventListener('change', modeHint);
   // Model: tự chọn = Opus cho mẫu 3D/shader, Sonnet cho mẫu 2D (rẻ hơn, đủ tốt cho DOM/SVG/Canvas)
   const MODEL_NAME = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
-  const heavy = (t) => (t?.technique || []).some((x) => /three|webgl|shader/i.test(x));
+  const heavy = (x) => (x?.technique || []).some((y) => /three|webgl|shader/i.test(y));
   function modelHint() {
     if (picks.length > 1) return modelHintMany();
     const selected = one();
     const m = $('#model').value;
     const rec = selected ? (heavy(selected) ? 'opus' : 'sonnet') : null;
-    const recTxt = rec ? `Mẫu này ${heavy(selected) ? 'dựng 3D/shader' : 'là 2D'} → đề xuất ${MODEL_NAME[rec]}.` : 'Chọn mẫu để xem đề xuất.';
+    const recTxt = rec ? t('model.rec', { heavy: heavy(selected), m: MODEL_NAME[rec] }) : t('model.pickFirst');
     const opt = $('#model').querySelector('[value=auto]');
-    opt.textContent = rec ? `Tự chọn theo mẫu (${MODEL_NAME[rec]})` : 'Tự chọn theo mẫu';
-    const warn = m === 'haiku' && rec === 'opus' ? ' Haiku hay làm phẳng cảnh 3D, nên dùng Opus.' : m !== 'auto' && rec && m !== rec ? ` (đang chọn ${MODEL_NAME[m]} thay vì đề xuất)` : '';
-    $('#modelHint').textContent = recTxt + warn + ' Agent ngoài thì model do agent đó quyết.';
+    opt.textContent = rec ? t('model.autoRec', { m: MODEL_NAME[rec] }) : t('model.auto');
+    const warn = m === 'haiku' && rec === 'opus' ? t('model.haikuWarn') : m !== 'auto' && rec && m !== rec ? t('model.override', { m: MODEL_NAME[m] }) : '';
+    $('#modelHint').textContent = recTxt + warn + t('model.agentNote');
   }
   // Nhiều mẫu: "3 mẫu 2D → Sonnet, 1 mẫu 3D/shader → Opus" (mỗi job tự chọn theo mẫu của nó).
   function modelHintMany() {
     const m = $('#model').value;
     const nHeavy = picks.filter(heavy).length, nLight = picks.length - nHeavy;
-    $('#model').querySelector('[value=auto]').textContent = 'Tự chọn theo từng mẫu';
+    $('#model').querySelector('[value=auto]').textContent = t('model.autoMany');
     const parts = [];
-    if (nLight) parts.push(`${nLight} mẫu 2D → ${MODEL_NAME.sonnet}`);
-    if (nHeavy) parts.push(`${nHeavy} mẫu 3D/shader → ${MODEL_NAME.opus}`);
-    const txt = m === 'auto' ? `Mỗi video tự chọn theo mẫu: ${parts.join(', ')}.`
-      : `Cả ${picks.length} video dùng ${MODEL_NAME[m]} (đề xuất: ${parts.join(', ')}).${m === 'haiku' && nHeavy ? ' Haiku hay làm phẳng cảnh 3D, nên dùng Opus cho mẫu 3D.' : ''}`;
-    $('#modelHint').textContent = txt + ' Agent ngoài thì model do agent đó quyết.';
+    if (nLight) parts.push(t('model.manyLight', { n: nLight, m: MODEL_NAME.sonnet }));
+    if (nHeavy) parts.push(t('model.manyHeavy', { n: nHeavy, m: MODEL_NAME.opus }));
+    const txt = m === 'auto' ? t('model.manyAuto', { parts: parts.join(', ') })
+      : t('model.manyFixed', { n: picks.length, m: MODEL_NAME[m], parts: parts.join(', ') }) + (m === 'haiku' && nHeavy ? t('model.haikuWarnMany') : '');
+    $('#modelHint').textContent = txt + t('model.agentNote');
   }
   $('#model').addEventListener('change', modelHint);
   window.addEventListener('lumreels:picked', modelHint);
@@ -471,6 +492,22 @@
     if (!c.apiAvailable) $('#mode').querySelector('[value=api]').disabled = true;
     modeHint();
   }).catch(() => {});
+
+  // Đổi VI/EN: vẽ lại mọi chữ do JS sinh (chữ tĩnh trong HTML đã được i18n.js đổi).
+  window.addEventListener('lumreels:lang', () => {
+    renderGrid();
+    renderPicked();
+    updateDur(); // gọi luôn updateGo
+    updateWhen();
+    modeHint();
+    modelHint();
+    renderUpdate();
+    if (rwView) rwView();
+    if (viewing) $('#vDesc').textContent = viewerDesc(viewing);
+    note(''); // báo nhẹ tự ẩn: bỏ luôn cho khỏi lẫn ngôn ngữ
+    loadJobs();
+  });
+
   updateDur();
   loadTemplates();
   loadJobs();
