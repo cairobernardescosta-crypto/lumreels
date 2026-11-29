@@ -4,6 +4,9 @@
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const I = window.I18N;
+  const t = (k, v) => I.t(k, v);
+  const srv = (s) => I.srv(s);
   const css = document.createElement('link');
   css.rel = 'stylesheet'; css.href = '/audio-panel.css';
   document.head.appendChild(css);
@@ -20,17 +23,17 @@
     if (!btn) return;
     btn.dataset.state = state;
     btn.innerHTML = state === 'play' ? ICON_STOP : state === 'load' ? '<span class="ap-spin" aria-hidden="true"></span>' : ICON_PLAY;
-    btn.setAttribute('aria-label', state === 'play' ? 'Dừng nghe thử' : state === 'load' ? 'Đang tạo bản nghe thử' : btn.dataset.label);
+    btn.setAttribute('aria-label', state === 'play' ? t('ap.stop') : state === 'load' ? t('ap.making') : t(btn.dataset.label));
   }
   player.addEventListener('ended', () => { setBtn(playingBtn, 'idle'); playingBtn = null; });
   async function preview(btn, url, note) {
     if (playingBtn === btn) { player.pause(); setBtn(btn, 'idle'); playingBtn = null; return; }
     if (playingBtn) { player.pause(); setBtn(playingBtn, 'idle'); }
     playingBtn = btn; setBtn(btn, 'load');
-    if (note) note.textContent = url.includes('voice=') ? 'Đang tạo giọng mẫu… (lần đầu nạp mô hình có thể mất vài phút)' : '';
+    if (note) note.textContent = url.includes('voice=') ? t('ap.voiceLoading') : '';
     try {
       const r = await fetch(url);
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'không tạo được bản nghe thử');
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || t('ap.prevFail'));
       const blob = await r.blob();
       if (playingBtn !== btn) return;
       player.src = URL.createObjectURL(blob);
@@ -39,7 +42,7 @@
       if (note) note.textContent = '';
     } catch (e) {
       setBtn(btn, 'idle'); playingBtn = null;
-      if (note) note.textContent = 'Nghe thử lỗi: ' + e.message;
+      if (note) note.textContent = t('ap.prevErr') + e.message;
     }
   }
 
@@ -47,28 +50,28 @@
   let uid = 0;
   function controlsHtml(cur = {}, { keepLabel = false } = {}) {
     const id = 'ap' + (++uid);
-    const keep = keepLabel ? '<option value="">Giữ như hiện tại</option>' : '';
+    const keep = keepLabel ? `<option value="">${esc(t('ap.keep'))}</option>` : '';
     const music = (opts?.music || [{ id: 'auto', name: 'Tự chọn theo mẫu' }]).map((m) =>
-      `<option value="${esc(m.id)}" ${cur.music === m.id ? 'selected' : ''}>${esc(m.id === 'auto' || m.id === 'none' ? m.name : m.id + ' — ' + (m.desc || ''))}</option>`).join('');
+      `<option value="${esc(m.id)}" ${cur.music === m.id ? 'selected' : ''}>${esc(m.id === 'auto' || m.id === 'none' ? srv(m.name) : m.id + ' — ' + srv(m.desc || ''))}</option>`).join('');
     // giọng nhóm theo ngôn ngữ (<optgroup> Tiếng Việt / English); auto/none đứng đầu, không nhóm.
     // Giọng Anh đã có vùng + giới trong tên ("Heart (US, nữ)") nên chỉ thêm kiểu giọng.
-    const vOpt = (v) => `<option value="${esc(v.id)}" ${cur.voice === v.id ? 'selected' : ''}>${esc(!v.engine ? v.name
-      : v.lang === 'en' ? `${v.name} · ${v.style}` : `${v.name} · ${v.gender}, ${v.region} · ${v.style}`)}</option>`;
-    const allV = opts?.voices || [{ id: 'auto', name: 'Theo mẫu' }];
+    const vOpt = (v) => `<option value="${esc(v.id)}" ${cur.voice === v.id ? 'selected' : ''}>${esc(!v.engine ? srv(v.name)
+      : v.lang === 'en' ? `${srv(v.name)} · ${srv(v.style)}` : `${v.name} · ${srv(v.gender)}, ${srv(v.region)} · ${srv(v.style)}`)}</option>`;
+    const allV = opts?.voices || [{ id: 'auto', name: 'Theo mẫu (chỉ đọc khi mẫu có lời)' }];
     const langs = opts?.langs || [{ id: 'vi', name: 'Tiếng Việt' }, { id: 'en', name: 'English' }];
     const voices = allV.filter((v) => !v.engine).map(vOpt).join('') + langs.map((l) => {
       const vs = allV.filter((v) => v.engine && (v.lang || 'vi') === l.id);
-      return vs.length ? `<optgroup label="${esc(l.name)}">${vs.map(vOpt).join('')}</optgroup>` : '';
+      return vs.length ? `<optgroup label="${esc(srv(l.name))}">${vs.map(vOpt).join('')}</optgroup>` : '';
     }).join('');
     return `
-      <label class="field" for="${id}m">Nhạc nền</label>
+      <label class="field" for="${id}m">${esc(t('ap.music'))}</label>
       <div class="ap-row"><select id="${id}m" data-ap="music">${keep}${music}</select>
-        <button type="button" class="ap-play" data-prev="music" data-label="Nghe thử nhạc nền" aria-label="Nghe thử nhạc nền">${ICON_PLAY}</button></div>
-      <label class="field" for="${id}v">Giọng đọc</label>
+        <button type="button" class="ap-play" data-prev="music" data-label="ap.musicPrev" aria-label="${esc(t('ap.musicPrev'))}">${ICON_PLAY}</button></div>
+      <label class="field" for="${id}v">${esc(t('ap.voice'))}</label>
       <div class="ap-row"><select id="${id}v" data-ap="voice">${keep}${voices}</select>
-        <button type="button" class="ap-play" data-prev="voice" data-label="Nghe thử giọng đọc" aria-label="Nghe thử giọng đọc">${ICON_PLAY}</button></div>
-      <label class="ap-switch"><input type="checkbox" data-ap="sfx" ${cur.sfx === false ? '' : 'checked'} /><span class="ap-knob" aria-hidden="true"></span> Tiếng động gắn theo chuyển động</label>
-      ${(opts?.hints || (opts?.hint ? [opts.hint] : [])).map((h) => `<div class="hint ap-hint">${esc(h)}</div>`).join('')}
+        <button type="button" class="ap-play" data-prev="voice" data-label="ap.voicePrev" aria-label="${esc(t('ap.voicePrev'))}">${ICON_PLAY}</button></div>
+      <label class="ap-switch"><input type="checkbox" data-ap="sfx" ${cur.sfx === false ? '' : 'checked'} /><span class="ap-knob" aria-hidden="true"></span> ${esc(t('ap.sfx'))}</label>
+      ${(opts?.hints || (opts?.hint ? [opts.hint] : [])).map((h) => `<div class="hint ap-hint">${esc(srv(h))}</div>`).join('')}
       <div class="hint ap-note" aria-live="polite"></div>`;
   }
   function readControls(box) {
@@ -81,11 +84,11 @@
       const note = $('.ap-note', box);
       if (b.dataset.prev === 'music') {
         const s = $('[data-ap="music"]', box).value;
-        if (!s || s === 'auto' || s === 'none') { note.textContent = 'Chọn 1 kiểu nhạc cụ thể để nghe thử.'; return; }
+        if (!s || s === 'auto' || s === 'none') { note.textContent = t('ap.pickMusic'); return; }
         preview(b, '/api/audio/preview?style=' + encodeURIComponent(s), note);
       } else {
         const v = $('[data-ap="voice"]', box).value;
-        if (!v || v === 'auto' || v === 'none') { note.textContent = 'Chọn 1 giọng cụ thể để nghe thử.'; return; }
+        if (!v || v === 'auto' || v === 'none') { note.textContent = t('ap.pickVoice'); return; }
         preview(b, '/api/audio/preview?voice=' + encodeURIComponent(v), note);
       }
     });
@@ -95,8 +98,8 @@
   const mount = document.getElementById('audioPanel');
   if (mount) {
     mount.classList.add('ap');
-    mount.innerHTML = '<div class="ap-title">Âm thanh</div><div class="hint">Đang tải lựa chọn…</div>';
-    optsP.then(() => { mount.innerHTML = '<div class="ap-title">Âm thanh</div>' + controlsHtml({ music: 'auto', voice: 'auto', sfx: true }); });
+    mount.innerHTML = `<div class="ap-title">${esc(t('ap.title'))}</div><div class="hint">${esc(t('ap.loadingOpts'))}</div>`;
+    optsP.then(() => { mount.innerHTML = `<div class="ap-title">${esc(t('ap.title'))}</div>` + controlsHtml({ music: 'auto', voice: 'auto', sfx: true }); });
     wirePreview(mount);
   }
   window.LumAudio = {
@@ -105,37 +108,38 @@
   };
 
   // ---------- (2) mỗi video đã dựng ----------
-  const VOICE_NAME = (id) => (id === 'auto' ? 'giọng theo mẫu' : id === 'none' ? 'không lời' : (opts?.voices || []).find((v) => v.id === id)?.name || id);
+  const VOICE_NAME = (id) => (id === 'auto' ? t('ap.vAuto') : id === 'none' ? t('ap.vNone') : srv((opts?.voices || []).find((v) => v.id === id)?.name || id));
   function versionsHtml(j) {
     const vs = j.versions || [];
     if (vs.length < 2) return '';
-    return `<div class="ap-vers"><div class="ap-sub">Các bản (${vs.length})</div>${vs.map((v) => `
-      <div class="ap-ver ${v.current ? 'cur' : ''}"><span>Bản ${v.n}${v.current ? ' · mới nhất' : ''}${v.audio ? ` · ${esc(v.audio.music)} · ${esc(VOICE_NAME(v.audio.voice))}${v.audio.sfx === false ? ' · không sfx' : ''}` : ''}</span>
-        <button type="button" class="mini" data-ver="${esc(v.url)}">Xem</button><a class="mini" href="${esc(v.url)}" download>Tải</a></div>`).join('')}</div>`;
+    return `<div class="ap-vers"><div class="ap-sub">${esc(t('ap.versions', { n: vs.length }))}</div>${vs.map((v) => `
+      <div class="ap-ver ${v.current ? 'cur' : ''}"><span>${esc(t('ap.ver', { n: v.n }))}${v.current ? esc(t('ap.latest')) : ''}${v.audio ? ` · ${esc(v.audio.music)} · ${esc(VOICE_NAME(v.audio.voice))}${v.audio.sfx === false ? esc(t('ap.noSfx')) : ''}` : ''}</span>
+        <button type="button" class="mini" data-ver="${esc(v.url)}">${esc(t('ap.view'))}</button><a class="mini" href="${esc(v.url)}" download>${esc(t('ap.dl'))}</a></div>`).join('')}</div>`;
   }
-  async function fillJob(details, id) {
+  // cur: giữ lựa chọn đang có trên form (khi đổi ngôn ngữ), không thì lấy theo job.
+  async function fillJob(details, id, cur) {
     await optsP;
     const j = await (await fetch('/api/jobs/' + id)).json();
     const body = $('.ap-body', details);
-    body.innerHTML = controlsHtml(j.audio && typeof j.audio === 'object' ? j.audio : {}, { keepLabel: false })
-      + `<button type="button" class="ap-go" data-mix>Trộn tiếng mới</button>
-         <div class="hint">Không dựng lại hình. Bản cũ được giữ lại; chọn giọng mà video chưa có lời thì AI viết lời ngắn.</div>`
-      + (j.audioStatus === 'error' && j.audioError ? `<div class="errmsg">Lần trộn trước lỗi: ${esc(j.audioError)}</div>` : '')
+    body.innerHTML = controlsHtml(cur || (j.audio && typeof j.audio === 'object' ? j.audio : {}), { keepLabel: false })
+      + `<button type="button" class="ap-go" data-mix>${esc(t('ap.mix'))}</button>
+         <div class="hint">${esc(t('ap.mixNote'))}</div>`
+      + (j.audioStatus === 'error' && j.audioError ? `<div class="errmsg">${esc(t('ap.lastErr'))}${esc(j.audioError)}</div>` : '')
       + `<div class="ap-verbox">${versionsHtml(j)}</div>`;
     body.dataset.ready = '1';
     if (j.audioBusy || j.audioStatus === 'mixing') watch(details, id);
   }
   function watch(details, id) {
     const btn = $('[data-mix]', details), note = $('.ap-note', details);
-    if (btn) { btn.disabled = true; btn.textContent = 'Đang trộn tiếng…'; }
-    if (note) note.textContent = 'Đang trộn (giọng VieNeu có thể mất vài phút)…';
+    if (btn) { btn.disabled = true; btn.textContent = t('ap.mixing'); }
+    if (note) note.textContent = t('ap.mixingNote');
     const tick = async () => {
       const j = await (await fetch('/api/jobs/' + id)).json().catch(() => null);
       if (j && (j.audioBusy || j.audioStatus === 'mixing')) return setTimeout(tick, 3000);
-      if (btn) { btn.disabled = false; btn.textContent = 'Trộn tiếng mới'; }
+      if (btn) { btn.disabled = false; btn.textContent = t('ap.mix'); }
       if (!j) return;
-      if (j.audioStatus === 'error') { if (note) note.textContent = 'Lỗi: ' + (j.audioError || 'không rõ'); return; }
-      if (note) note.textContent = 'Xong — đang phát bản mới nhất.';
+      if (j.audioStatus === 'error') { if (note) note.textContent = t('ap.err') + (j.audioError || t('ap.unknown')); return; }
+      if (note) note.textContent = t('ap.done');
       const card = document.getElementById('job-' + id), vid = card && $('.media video', card);
       if (vid) { vid.src = `/jobs/${id}/out.mp4?v=${Date.now()}`; vid.load(); }
       const vb = $('.ap-verbox', details); if (vb) vb.innerHTML = versionsHtml(j);
@@ -149,7 +153,7 @@
     if (!hasVideo) return;
     const d = document.createElement('details');
     d.className = 'ap-job';
-    d.innerHTML = '<summary>Âm thanh · đổi nhạc, giọng đọc</summary><div class="ap-body"><div class="hint">Đang tải…</div></div>';
+    d.innerHTML = `<summary>${esc(t('ap.summary'))}</summary><div class="ap-body"><div class="hint">${esc(t('ap.loading'))}</div></div>`;
     d.addEventListener('toggle', () => { if (d.open && !$('.ap-body', d).dataset.ready) fillJob(d, id); });
     wirePreview(d);
     d.addEventListener('click', async (e) => {
@@ -160,9 +164,9 @@
       try {
         const r = await fetch(`/api/jobs/${id}/audio`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(readControls(d)) });
         const j = await r.json();
-        if (!r.ok) throw new Error(j.error || 'lỗi');
+        if (!r.ok) throw new Error(j.error || t('ap.errShort'));
         watch(d, id);
-      } catch (err) { note.textContent = 'Không trộn được: ' + err.message; }
+      } catch (err) { note.textContent = t('ap.mixFail') + err.message; }
     });
     const host = card.querySelector('.links') || card.lastElementChild;
     host.insertAdjacentElement('afterend', d);
@@ -173,4 +177,19 @@
     new MutationObserver(scan).observe(jobs, { childList: true });
     scan();
   }
+
+  // Đổi VI/EN: vẽ lại khối âm thanh, giữ lựa chọn đang chọn.
+  window.addEventListener('lumreels:lang', () => {
+    if (mount) {
+      const title = `<div class="ap-title">${esc(t('ap.title'))}</div>`;
+      mount.innerHTML = $('[data-ap="music"]', mount) ? title + controlsHtml(readControls(mount)) : title + `<div class="hint">${esc(t('ap.loadingOpts'))}</div>`;
+    }
+    document.querySelectorAll('details.ap-job').forEach((d) => {
+      const sum = $('summary', d); if (sum) sum.textContent = t('ap.summary');
+      const body = $('.ap-body', d);
+      const card = d.closest('article.job');
+      if (body?.dataset.ready && card && $('[data-ap="music"]', d)) fillJob(d, card.id.replace(/^job-/, ''), readControls(d));
+      else if (body && !body.dataset.ready) body.innerHTML = `<div class="hint">${esc(t('ap.loading'))}</div>`;
+    });
+  });
 })();

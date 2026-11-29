@@ -4,9 +4,11 @@
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtMB = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB');
-  const ST_LABEL = { queued: 'Đang chờ', running: 'Đang dựng', done: 'Xong', error: 'Lỗi' };
+  const I = window.I18N;
+  const t = (k, v) => I.t(k, v);
+  const stLabel = (s) => (['queued', 'running', 'done', 'error'].includes(s) ? t('ed.st.' + s) : s);
 
-  const state = { opts: null, style: null, video: null, music: null, current: null, timer: null, uploading: false };
+  const state = { opts: null, style: null, video: null, music: null, current: null, timer: null, uploading: false, view: null, list: null, noServer: false };
 
   // ---- tab ------------------------------------------------------------------------------------------------------
   const tabs = document.querySelectorAll('.tab');
@@ -28,16 +30,22 @@
   async function init() {
     try {
       state.opts = await fetch('/api/edit-options').then((r) => r.json());
-    } catch { $('#edSetup').hidden = false; $('#edSetupText').textContent = 'Không gọi được server.'; return; }
+    } catch { state.noServer = true; $('#edSetup').hidden = false; $('#edSetupText').textContent = t('ed.noServer'); return; }
     const o = state.opts;
     if (!o.ready) { $('#edSetup').hidden = false; $('#edSetupText').innerHTML = `${esc(o.note)}`; $('#edSetupCmd').textContent = o.setup; }
     state.style = o.styles[0]?.id || null;
     $('#edStyles').innerHTML = o.styles.map((s, i) => `<button type="button" class="sty" role="radio" aria-checked="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-id="${esc(s.id)}"><span class="n">${esc(s.name)}</span><span class="d">${esc(s.summary)}</span></button>`).join('');
-    $('#edMusic').innerHTML = '<option value="none">Không nhạc</option>'
-      + o.music.map((m) => `<option value="${esc(m.id)}">Nhạc tổng hợp: ${esc(m.id)} — ${esc(m.desc)}</option>`).join('')
-      + '<option value="file">Tải file nhạc của tôi…</option>';
+    renderMusic();
     refreshGo();
     loadList();
+  }
+  // danh sách nhạc (vẽ lại khi đổi ngôn ngữ, giữ lựa chọn)
+  function renderMusic() {
+    const sel = $('#edMusic'), keep = sel.value;
+    sel.innerHTML = `<option value="none">${esc(t('ed.noMusic'))}</option>`
+      + (state.opts?.music || []).map((m) => `<option value="${esc(m.id)}">${esc(t('ed.musicSynth', { id: m.id, desc: I.srv(m.desc) }))}</option>`).join('')
+      + `<option value="file">${esc(t('ed.musicFile'))}</option>`;
+    if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
   }
   // radiogroup: bấm hoặc mũi tên chọn kiểu; chỉ nút đang chọn nằm trong thứ tự Tab (roving tabindex)
   function pickStyle(b, focus) {
@@ -76,14 +84,19 @@
   const drop = $('#edDrop');
   const pickVideo = (f) => {
     if (!f) return;
-    if (!/^video\//.test(f.type) && !/\.(mp4|mov|m4v|mkv|webm|avi|3gp)$/i.test(f.name)) { setErr('File này không phải video (mp4, mov, mkv, webm…).'); return; }
-    if (state.opts && f.size > state.opts.maxUploadBytes) { setErr(`Video ${fmtMB(f.size)} quá lớn (tối đa 2 GB).`); return; }
+    if (!/^video\//.test(f.type) && !/\.(mp4|mov|m4v|mkv|webm|avi|3gp)$/i.test(f.name)) { setErr(t('ed.notVideo')); return; }
+    if (state.opts && f.size > state.opts.maxUploadBytes) { setErr(t('ed.tooBig', { size: fmtMB(f.size) })); return; }
     state.video = f; setErr('');
-    drop.classList.add('has');
-    $('.big', drop).textContent = f.name;
-    $('.small', drop).textContent = `${fmtMB(f.size)} · bấm để đổi file`;
+    renderDrop();
     refreshGo();
   };
+  // ô thả video: chưa chọn → chữ hướng dẫn; đã chọn → tên file (giữ nguyên) + cỡ
+  function renderDrop() {
+    const f = state.video;
+    drop.classList.toggle('has', !!f);
+    $('.big', drop).textContent = f ? f.name : t('ed.dropBig');
+    $('.small', drop).textContent = f ? t('ed.changeFile', { size: fmtMB(f.size) }) : t('ed.dropSmall');
+  }
   drop.addEventListener('click', () => $('#edVideo').click());
   drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#edVideo').click(); } });
   $('#edVideo').addEventListener('change', (e) => pickVideo(e.target.files[0]));
@@ -95,7 +108,7 @@
   function refreshGo() { $('#edGo').disabled = !(state.opts?.ready && state.video && state.style) || state.uploading; }
 
   $('#edGo').addEventListener('click', () => {
-    if ($('#edMusic').value === 'file' && !state.music) { setErr('Chọn file nhạc, hoặc đổi sang "Không nhạc".'); return; }
+    if ($('#edMusic').value === 'file' && !state.music) { setErr(t('ed.needMusic')); return; }
     const fd = new FormData();
     fd.append('style', state.style);
     fd.append('content', $('#edNotes').value.trim());
@@ -109,14 +122,14 @@
     const goLabel = $('#edGo span');
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/edits');
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) goLabel.textContent = `Đang tải lên ${Math.round((e.loaded / e.total) * 100)}%`; };
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) goLabel.textContent = t('ed.uploading', { p: Math.round((e.loaded / e.total) * 100) }); };
     xhr.onload = () => {
-      state.uploading = false; goLabel.textContent = 'Dựng'; refreshGo();
+      state.uploading = false; goLabel.textContent = t('ed.go'); refreshGo();
       let j = {}; try { j = JSON.parse(xhr.responseText); } catch { /* bỏ qua */ }
-      if (xhr.status !== 202) { setErr(j.error || `Lỗi ${xhr.status}`); return; }
+      if (xhr.status !== 202) { setErr(j.error || t('err.status', { s: xhr.status })); return; }
       select(j.id, j); loadList();
     };
-    xhr.onerror = () => { state.uploading = false; goLabel.textContent = 'Dựng'; refreshGo(); setErr('Tải lên bị ngắt. Kiểm tra server rồi thử lại.'); };
+    xhr.onerror = () => { state.uploading = false; goLabel.textContent = t('ed.go'); refreshGo(); setErr(t('ed.uploadCut')); };
     xhr.send(fd);
   });
 
@@ -124,11 +137,16 @@
   async function loadList() {
     let list = [];
     try { list = await fetch('/api/edits').then((r) => r.json()); } catch { return; }
+    state.list = list;
+    renderList();
+    if (!state.current && list[0]) select(list[0].id, list[0]);
+  }
+  function renderList() {
+    const list = state.list || [];
     $('#edList').innerHTML = list.length ? list.map((v) => `<button type="button" class="ed-item${v.id === state.current ? ' sel' : ''}" data-id="${esc(v.id)}">
       <span><span class="t">${esc(v.sourceName || v.id)}</span><br><span class="s">${esc(v.styleName || v.style)} · ${esc(v.id)}</span></span>
-      <span class="st ${v.status === 'done' ? 'done' : v.status === 'error' ? 'error' : 'run'}">${esc(ST_LABEL[v.status] || v.status)}</span></button>`).join('')
-      : '<div class="hint">Chưa có bản nào.</div>';
-    if (!state.current && list[0]) select(list[0].id, list[0]);
+      <span class="st ${v.status === 'done' ? 'done' : v.status === 'error' ? 'error' : 'run'}">${esc(stLabel(v.status))}</span></button>`).join('')
+      : `<div class="hint">${esc(t('ed.listEmpty'))}</div>`;
   }
   $('#edList').addEventListener('click', (e) => { const b = e.target.closest('.ed-item'); if (b) select(b.dataset.id); });
 
@@ -151,13 +169,14 @@
 
   let lastOut = null;
   function render(v) {
+    state.view = v;
     $('#edEmpty').hidden = true; $('#edView').hidden = false;
     const busy = ['queued', 'running'].includes(v.status);
     $('#edTitle').textContent = v.sourceName || v.id;
     $('#edId').textContent = `${v.styleName || v.style} · ${v.id}`;
     const st = $('#edStatus');
     st.className = 'st ' + (v.status === 'done' ? 'done' : v.status === 'error' ? 'error' : 'run');
-    st.textContent = busy ? (v.status === 'queued' ? 'Đang chờ lượt' : v.action === 'revise' ? 'Đang sửa' : 'Đang dựng') : (ST_LABEL[v.status] || v.status);
+    st.textContent = busy ? t(v.status === 'queued' ? 'ed.waitTurn' : v.action === 'revise' ? 'ed.revising' : 'ed.st.running') : stLabel(v.status);
     // bước
     const steps = v.steps || [];
     const from = v.action === 'revise' ? 2 : 0;
@@ -167,14 +186,14 @@
       else if (v.status === 'done') cls = 'done';
       else if (busy && i < v.stepIndex) cls = 'done';
       else if (busy && i === v.stepIndex) cls = 'now';
-      return `<li class="${cls}"><span>${esc(s)}</span><span class="pc">${cls === 'now' ? `${v.pct || 0}%` : ''}</span></li>`;
+      return `<li class="${cls}"><span>${esc(I.srv(s))}</span><span class="pc">${cls === 'now' ? `${v.pct || 0}%` : ''}</span></li>`;
     }).join('');
     const doneSteps = v.status === 'done' ? steps.length : Math.max(0, v.stepIndex) + (v.pct || 0) / 100;
     $('#edBar').style.width = `${Math.min(100, (doneSteps / Math.max(1, steps.length)) * 100)}%`;
     $('#edBarWrap').hidden = !busy;
     $('#edNote').textContent = busy ? (v.note || '') : '';
     // lỗi
-    $('#edViewErr').textContent = v.status === 'error' ? (v.error || 'Lỗi') : v.reviseError ? `Sửa chưa được: ${v.reviseError}` : '';
+    $('#edViewErr').textContent = v.status === 'error' ? (v.error || t('ed.err')) : v.reviseError ? t('ed.reviseErr', { e: v.reviseError }) : '';
     // video
     const media = $('#edMedia');
     if (v.links?.out && v.links.out !== lastOut) {
@@ -182,22 +201,22 @@
       media.innerHTML = `<video controls playsinline preload="metadata" src="${esc(v.links.out)}"></video>`;
     } else if (!v.links?.out) {
       lastOut = null;
-      media.innerHTML = v.links?.preview ? `<img src="${esc(v.links.preview)}" alt="Lưới khung xem trước">` : '<span>Video sẽ hiện ở đây khi dựng xong</span>';
+      media.innerHTML = v.links?.preview ? `<img src="${esc(v.links.preview)}" alt="${esc(t('ed.previewAlt'))}">` : `<span>${esc(t('ed.mediaEmpty'))}</span>`;
     }
     $('#edLinks').innerHTML = [
-      v.links?.out ? `<a href="${esc(v.links.out)}" download>Tải MP4</a>` : '',
-      v.links?.previewFinal ? `<a href="${esc(v.links.previewFinal)}" target="_blank" rel="noopener">Lưới khung bản ra</a>` : '',
+      v.links?.out ? `<a href="${esc(v.links.out)}" download>${esc(t('ed.mp4'))}</a>` : '',
+      v.links?.previewFinal ? `<a href="${esc(v.links.previewFinal)}" target="_blank" rel="noopener">${esc(t('ed.gridOut'))}</a>` : '',
       v.links?.edl ? `<a href="${esc(v.links.edl)}" target="_blank" rel="noopener">EDL</a>` : '',
     ].join('');
     // chữ LLM sửa
     const fx = v.fixes || [];
     $('#edFixes').hidden = !fx.length;
-    $('#edFixList').innerHTML = fx.map((f) => `<li><s>${esc(f.heard)}</s> → <b>${f.text ? esc(f.text) : '(ẩn khỏi phụ đề)'}</b></li>`).join('');
+    $('#edFixList').innerHTML = fx.map((f) => `<li><s>${esc(f.heard)}</s> → <b>${f.text ? esc(f.text) : esc(t('ed.hidden'))}</b></li>`).join('');
     // kiểm
     const c = v.checks || {};
     const bits = [];
-    if (c.edl) bits.push(`${c.edl.outSeconds ?? ''} s · bỏ ${c.edl.removedSeconds} s · ${c.edl.zooms} zoom`);
-    if (c.overcut) bits.push(c.overcut.lost?.length || c.overcut.chopped?.length ? `<span class="bad">lẹm chữ: ${esc(c.overcut.verdict)}</span>` : '<span class="ok">không lẹm chữ</span>');
+    if (c.edl) bits.push(esc(t('ed.checksEdl', { out: c.edl.outSeconds ?? '', rm: c.edl.removedSeconds, z: c.edl.zooms })));
+    if (c.overcut) bits.push(c.overcut.lost?.length || c.overcut.chopped?.length ? `<span class="bad">${esc(t('ed.overcut', { v: c.overcut.verdict }))}</span>` : `<span class="ok">${esc(t('ed.noOvercut'))}</span>`);
     if (c.loudness) bits.push(`${c.loudness.lufs} LUFS`);
     if (c.qc?.fails?.length) bits.push(`qc: ${esc(c.qc.fails.join('; '))}`);
     $('#edChecks').innerHTML = bits.join(' · ');
@@ -217,24 +236,36 @@
     try {
       const r = await fetch(`/api/edits/${encodeURIComponent(state.current)}/revise`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: text }) });
       const j = await r.json();
-      if (!r.ok) { $('#edViewErr').textContent = j.error || `Lỗi ${r.status}`; $('#edReviseBtn').disabled = false; return; }
+      if (!r.ok) { $('#edViewErr').textContent = j.error || t('err.status', { s: r.status }); $('#edReviseBtn').disabled = false; return; }
       $('#edReviseText').value = '';
       render(j); poll();
-    } catch { $('#edViewErr').textContent = 'Không gửi được lời sửa.'; $('#edReviseBtn').disabled = false; }
+    } catch { $('#edViewErr').textContent = t('ed.sendFail'); $('#edReviseBtn').disabled = false; }
   }
   $('#edDelete').addEventListener('click', async () => {
     const id = state.current; if (!id) return;
-    if (!confirm('Xoá hẳn bản dựng này (video ra, EDL, file đã tải lên)? Không lấy lại được.')) return;
+    if (!confirm(t('ed.confirmDel'))) return;
     const r = await fetch(`/api/edits/${encodeURIComponent(id)}`, { method: 'DELETE' });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { $('#edViewErr').textContent = j.error || `Lỗi ${r.status}`; return; }
+    if (!r.ok) { $('#edViewErr').textContent = j.error || t('err.status', { s: r.status }); return; }
     clearTimeout(state.timer);
-    state.current = null; lastOut = null;
+    state.current = null; lastOut = null; state.view = null;
     $('#edView').hidden = true; $('#edEmpty').hidden = false;
     loadList();
   });
   $('#edReviseForm').addEventListener('submit', (e) => { e.preventDefault(); revise($('#edReviseText').value.trim()); });
   $('#edPresets').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) $('#edReviseText').value = b.textContent; $('#edReviseText').focus(); });
+
+  // Đổi VI/EN: vẽ lại phần JS sinh (chữ tĩnh do i18n.js đổi). Tên kiểu edit, lỗi/ghi chú server giữ nguyên.
+  window.addEventListener('lumreels:lang', () => {
+    if (state.noServer) $('#edSetupText').textContent = t('ed.noServer');
+    if (state.opts) renderMusic();
+    renderDrop();
+    if (!state.uploading) $('#edGo span').textContent = t('ed.go');
+    if (state.list) renderList();
+    document.querySelectorAll('.ed-item').forEach((b) => b.classList.toggle('sel', b.dataset.id === state.current));
+    if (state.view) render(state.view);
+  });
+  renderDrop();
 
   // mở lại tab đã chọn lần trước
   let saved = 'tpl';

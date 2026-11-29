@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>LumReels — dựng video dọc từ mẫu</title>
+<title data-i18n="meta.title">LumReels — dựng video dọc từ mẫu</title>
 <link rel="stylesheet" href="/fonts/fonts.css" />
 <link rel="stylesheet" href="/style.css" />
 <link rel="stylesheet" href="/edit-panel.css" />
@@ -11,40 +11,44 @@
 <body>
 <header class="top">
   <div class="brand"><span class="mark" aria-hidden="true"></span>LumReels</div>
-  <p class="tag">Chọn mẫu, dán nội dung, AI dựng cảnh, ra MP4 dọc 1080×1920.</p>
+  <p class="tag" data-i18n="top.tag">Chọn mẫu, dán nội dung, AI dựng cảnh, ra MP4 dọc 1080×1920.</p>
+  <div class="lang-sw" role="group" aria-label="Ngôn ngữ giao diện" data-i18n-aria="lang.group">
+    <button type="button" data-lang="vi" aria-pressed="true" aria-label="Tiếng Việt" data-i18n-aria="lang.vi">VI</button>
+    <button type="button" data-lang="en" aria-pressed="false" aria-label="Tiếng Anh" data-i18n-aria="lang.en">EN</button>
+  </div>
 </header>
 <div id="update-banner" class="update-banner" role="status" hidden>
   <span class="ub-text"></span>
-  <button type="button" class="ub-close" aria-label="Ẩn thông báo">×</button>
+  <button type="button" class="ub-close" aria-label="Ẩn thông báo" data-i18n-aria="update.hide">×</button>
 </div>
 
-<nav class="tabs" role="tablist" aria-label="Chế độ">
-  <button type="button" class="tab" role="tab" data-tab="tpl" aria-selected="true" aria-controls="tplTab">Dựng từ mẫu</button>
-  <button type="button" class="tab" role="tab" data-tab="edit" aria-selected="false" aria-controls="editTab">Edit video của bạn<span class="new">MỚI</span></button>
+<nav class="tabs" role="tablist" aria-label="Chế độ" data-i18n-aria="tabs.aria">
+  <button type="button" class="tab" role="tab" data-tab="tpl" aria-selected="true" aria-controls="tplTab"><span data-i18n="tabs.tpl">Dựng từ mẫu</span></button>
+  <button type="button" class="tab" role="tab" data-tab="edit" aria-selected="false" aria-controls="editTab"><span data-i18n="tabs.edit">Edit video của bạn</span><span class="new" data-i18n="tabs.new">MỚI</span></button>
 </nav>
 
 <main class="layout" id="tplTab" role="tabpanel">
   <section class="pick" aria-labelledby="h-pick">
     <div class="sec-head">
-      <h2 id="h-pick"><span class="step">1</span>Chọn mẫu</h2>
+      <h2 id="h-pick"><span class="step">1</span><span data-i18n="pick.h">Chọn mẫu</span></h2>
       <span class="count" id="tplCount"></span>
     </div>
     <div class="filters">
       <label class="search">
-        <span class="sr">Tìm mẫu theo tên</span>
+        <span class="sr" data-i18n="pick.searchLabel">Tìm mẫu theo tên</span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="q" type="search" placeholder="Tìm theo tên, thể loại…" autocomplete="off" />
+        <input id="q" type="search" placeholder="Tìm theo tên, thể loại…" data-i18n-placeholder="pick.searchPh" autocomplete="off" />
       </label>
-      <div class="chips" role="radiogroup" aria-label="Lọc theo nhóm">
-        <button class="chip on" data-cat="" role="radio" aria-checked="true">Tất cả</button>
-        <button class="chip" data-cat="faceless" role="radio" aria-checked="false">Faceless</button>
-        <button class="chip" data-cat="ads" role="radio" aria-checked="false">Quảng cáo</button>
-        <button class="chip" data-cat="multi-style" role="radio" aria-checked="false">Đa phong cách</button>
-        <button class="chip" data-cat="viet-nam" role="radio" aria-checked="false">Việt Nam hoá</button>
+      <div class="chips" role="radiogroup" aria-label="Lọc theo nhóm" data-i18n-aria="pick.chipsAria">
+        <button class="chip on" data-cat="" role="radio" aria-checked="true" data-i18n="cat.all">Tất cả</button>
+        <button class="chip" data-cat="faceless" role="radio" aria-checked="false" data-i18n="cat.faceless">Faceless</button>
+        <button class="chip" data-cat="ads" role="radio" aria-checked="false" data-i18n="cat.ads">Quảng cáo</button>
+        <button class="chip" data-cat="multi-style" role="radio" aria-checked="false" data-i18n="cat.multi-style">Đa phong cách</button>
+        <button class="chip" data-cat="viet-nam" role="radio" aria-checked="false" data-i18n="cat.viet-nam">Việt Nam hoá</button>
       </div>
-      <label class="toggle"><input type="checkbox" id="readyOnly" /> Chỉ mẫu dùng được</label>
-      <label class="toggle switch"><input type="checkbox" id="multiPick" role="switch" aria-describedby="multiHint" /> Chọn nhiều mẫu</label>
-      <span class="sr" id="multiHint">Bật lên thì bấm mẫu để chọn hoặc bỏ, tối đa 12 mẫu, mỗi mẫu ra 1 video cùng nội dung.</span>
+      <label class="toggle"><input type="checkbox" id="readyOnly" /> <span data-i18n="pick.readyOnly">Chỉ mẫu dùng được</span></label>
+      <label class="toggle switch"><input type="checkbox" id="multiPick" role="switch" aria-describedby="multiHint" /> <span data-i18n="pick.multi">Chọn nhiều mẫu</span></label>
+      <span class="sr" id="multiHint" data-i18n="pick.multiHint">Bật lên thì bấm mẫu để chọn hoặc bỏ, tối đa 12 mẫu, mỗi mẫu ra 1 video cùng nội dung.</span>
     </div>
     <p class="pick-note" id="pickNote" role="status" aria-live="polite"></p>
     <div id="grid" class="grid" aria-live="polite"></div>
@@ -52,25 +56,25 @@
 
   <aside class="compose" aria-labelledby="h-compose">
     <div class="sticky">
-      <h2 id="h-compose"><span class="step">2</span>Nội dung</h2>
+      <h2 id="h-compose"><span class="step">2</span><span data-i18n="compose.h">Nội dung</span></h2>
       <div id="picked" class="picked empty">Chưa chọn mẫu. Bấm 1 mẫu sáng màu bên trái.</div>
       <div class="field-head">
-        <label class="field" for="content">Nội dung video</label>
+        <label class="field" for="content" data-i18n="compose.label">Nội dung video</label>
         <button type="button" id="rewrite" class="ghost" disabled aria-describedby="rwHint">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
-          <span>Viết lại kịch bản</span>
+          <span data-i18n="rw.btn">Viết lại kịch bản</span>
         </button>
       </div>
-      <textarea id="content" rows="7" maxlength="4000" placeholder="Ví dụ: Mỗi tháng bỏ 3 triệu vào quỹ chỉ số, lãi giả định 10%/năm, sau 20 năm có bao nhiêu? Kênh: Lumfin. CTA: Theo dõi để biết thêm mẹo tiền"></textarea>
-      <div class="hint"><span id="chars">0</span>/4000 ký tự · ghi luôn tên kênh và CTA nếu có</div>
+      <textarea id="content" rows="7" maxlength="4000" data-i18n-placeholder="compose.ph" placeholder="Ví dụ: Mỗi tháng bỏ 3 triệu vào quỹ chỉ số, lãi giả định 10%/năm, sau 20 năm có bao nhiêu? Kênh: Lumfin. CTA: Theo dõi để biết thêm mẹo tiền"></textarea>
+      <div class="hint"><span id="chars">0</span><span data-i18n="compose.charsTail">/4000 ký tự · ghi luôn tên kênh và CTA nếu có</span></div>
       <div class="hint" id="rwHint">Viết lại kịch bản: AI xếp nội dung vào đúng ô của mẫu đang chọn và thời lượng bên dưới, giữ nguyên số liệu, tên kênh, CTA.</div>
       <div id="rwBox" class="rw" hidden aria-live="polite"></div>
 
-      <label class="field" for="duration">Thời lượng <span class="opt">(3 giây – 10 phút)</span></label>
+      <label class="field" for="duration"><span data-i18n="dur.label">Thời lượng</span> <span class="opt" data-i18n="dur.range">(3 giây – 10 phút)</span></label>
       <div class="dur">
         <input id="duration" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="8"
                placeholder="8" aria-describedby="durHint" />
-        <div class="presets" role="group" aria-label="Chọn nhanh thời lượng">
+        <div class="presets" role="group" aria-label="Chọn nhanh thời lượng" data-i18n-aria="dur.presets">
           <button type="button" class="pre on" data-dur="8">8s</button>
           <button type="button" class="pre" data-dur="15">15s</button>
           <button type="button" class="pre" data-dur="30">30s</button>
@@ -79,32 +83,32 @@
       </div>
       <div class="hint" id="durHint">Gõ số giây (90) hoặc phút:giây (1:30).</div>
       <div class="warn" id="durWarn" hidden></div>
-      <div id="audioPanel" aria-label="Âm thanh"></div>
+      <div id="audioPanel" aria-label="Âm thanh" data-i18n-aria="audio.aria"></div>
       <div class="row">
         <div class="span2">
-          <label class="field" for="mode">Ai dựng cảnh</label>
+          <label class="field" for="mode" data-i18n="mode.label">Ai dựng cảnh</label>
           <select id="mode">
-            <option value="auto">Tự động</option>
+            <option value="auto" data-i18n="mode.auto">Tự động</option>
             <option value="api">Claude API</option>
             <option value="claude">Claude Code</option>
-            <option value="manual">Agent ngoài</option>
+            <option value="manual" data-i18n="mode.manual">Agent ngoài</option>
           </select>
         </div>
         <div class="span2">
-          <label class="field" for="model">Model viết cảnh</label>
+          <label class="field" for="model" data-i18n="model.label">Model viết cảnh</label>
           <select id="model">
             <option value="auto">Tự chọn theo mẫu</option>
-            <option value="opus">Opus (đẹp nhất, tốn nhất)</option>
-            <option value="sonnet">Sonnet (cân bằng)</option>
-            <option value="haiku">Haiku (rẻ nhất)</option>
+            <option value="opus" data-i18n="model.opus">Opus (đẹp nhất, tốn nhất)</option>
+            <option value="sonnet" data-i18n="model.sonnet">Sonnet (cân bằng)</option>
+            <option value="haiku" data-i18n="model.haiku">Haiku (rẻ nhất)</option>
           </select>
         </div>
       </div>
       <div class="hint" id="modelHint"></div>
-      <label class="field" for="runAt">Hẹn giờ dựng <span class="opt">(bỏ trống = dựng ngay)</span></label>
+      <label class="field" for="runAt"><span data-i18n="runAt.label">Hẹn giờ dựng</span> <span class="opt" data-i18n="runAt.opt">(bỏ trống = dựng ngay)</span></label>
       <div class="when">
         <input id="runAt" type="datetime-local" step="60" />
-        <button type="button" id="clearAt" class="mini" aria-label="Bỏ hẹn giờ">Bỏ hẹn</button>
+        <button type="button" id="clearAt" class="mini" aria-label="Bỏ hẹn giờ" data-i18n-aria="runAt.clearAria" data-i18n="runAt.clear">Bỏ hẹn</button>
       </div>
       <div class="hint" id="modeHint"></div>
       <p class="err" id="formErr" role="alert"></p>
@@ -116,44 +120,44 @@
   </aside>
 
   <section class="jobs" aria-labelledby="h-jobs">
-    <div class="sec-head"><h2 id="h-jobs">Video đã dựng</h2></div>
+    <div class="sec-head"><h2 id="h-jobs" data-i18n="jobs.h">Video đã dựng</h2></div>
     <div id="jobs" class="job-list"></div>
   </section>
 </main>
 
-<section class="edit-wrap" id="editTab" role="tabpanel" aria-label="Edit video của bạn" hidden>
+<section class="edit-wrap" id="editTab" role="tabpanel" aria-label="Edit video của bạn" data-i18n-aria="ed.aria" hidden>
   <div class="ed-card ed-setup" id="edSetup" hidden>
-    <h3>Chưa cài phần Edit video</h3>
+    <h3 data-i18n="ed.setupH">Chưa cài phần Edit video</h3>
     <p id="edSetupText"></p>
     <div class="cmd" id="edSetupCmd">node edit/setup.mjs</div>
   </div>
   <div class="ed-card">
-    <h2><span class="step">1</span>Video của bạn</h2>
-    <div class="drop" id="edDrop" role="button" tabindex="0" aria-label="Chọn hoặc kéo thả video">
+    <h2><span class="step">1</span><span data-i18n="ed.h">Video của bạn</span></h2>
+    <div class="drop" id="edDrop" role="button" tabindex="0" aria-label="Chọn hoặc kéo thả video" data-i18n-aria="ed.dropAria">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
       <span class="big">Kéo thả video vào đây</span>
       <span class="small">hoặc bấm để chọn · mp4, mov, mkv… tối đa 2 GB · nói trước máy, tiếng Việt</span>
     </div>
-    <label class="sr" for="edVideo">File video</label><input type="file" id="edVideo" accept="video/*,.mkv,.mov" hidden />
-    <span class="field" id="edStyleLbl">Kiểu edit</span>
+    <label class="sr" for="edVideo" data-i18n="ed.fileLabel">File video</label><input type="file" id="edVideo" accept="video/*,.mkv,.mov" hidden />
+    <span class="field" id="edStyleLbl" data-i18n="ed.style">Kiểu edit</span>
     <div class="styles" id="edStyles" role="radiogroup" aria-labelledby="edStyleLbl"></div>
-    <label class="field" for="edMusic">Nhạc nền <span class="opt">(tự hạ khi bạn nói)</span></label>
-    <select id="edMusic"><option value="none">Không nhạc</option></select>
-    <label class="sr" for="edMusicFile">File nhạc</label><input type="file" id="edMusicFile" accept="audio/*" hidden />
+    <label class="field" for="edMusic"><span data-i18n="ed.music">Nhạc nền</span> <span class="opt" data-i18n="ed.musicOpt">(tự hạ khi bạn nói)</span></label>
+    <select id="edMusic"><option value="none" data-i18n="ed.noMusic">Không nhạc</option></select>
+    <label class="sr" for="edMusicFile" data-i18n="ed.musicFileLabel">File nhạc</label><input type="file" id="edMusicFile" accept="audio/*" hidden />
     <div class="ed-file" id="edMusicName"></div>
-    <label class="field" for="edNames">Tên riêng, thuật ngữ <span class="opt">(để AI viết phụ đề đúng)</span></label>
-    <input class="ed-in" id="edNames" type="text" maxlength="400" placeholder="Ví dụ: Lumfin, Hà Nội, ETF" autocomplete="off" />
-    <label class="field" for="edNotes">Dặn thêm <span class="opt">(không bắt buộc)</span></label>
-    <textarea id="edNotes" rows="3" maxlength="2000" placeholder="Ví dụ: bỏ câu chào đầu, giữ đoạn cuối kêu gọi theo dõi"></textarea>
-    <label class="ed-check" for="edDraft"><input type="checkbox" id="edDraft" /> Bản nháp nhanh (phụ đề đơn giản, nhanh hơn ~1 phút)</label>
+    <label class="field" for="edNames"><span data-i18n="ed.names">Tên riêng, thuật ngữ</span> <span class="opt" data-i18n="ed.namesOpt">(để AI viết phụ đề đúng)</span></label>
+    <input class="ed-in" id="edNames" type="text" maxlength="400" placeholder="Ví dụ: Lumfin, Hà Nội, ETF" data-i18n-placeholder="ed.namesPh" autocomplete="off" />
+    <label class="field" for="edNotes"><span data-i18n="ed.notes">Dặn thêm</span> <span class="opt" data-i18n="ed.notesOpt">(không bắt buộc)</span></label>
+    <textarea id="edNotes" rows="3" maxlength="2000" placeholder="Ví dụ: bỏ câu chào đầu, giữ đoạn cuối kêu gọi theo dõi" data-i18n-placeholder="ed.notesPh"></textarea>
+    <label class="ed-check" for="edDraft"><input type="checkbox" id="edDraft" /> <span data-i18n="ed.draft">Bản nháp nhanh (phụ đề đơn giản, nhanh hơn ~1 phút)</span></label>
     <p class="err" id="edErr" role="alert"></p>
     <button id="edGo" class="go" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>
-      <span>Dựng</span>
+      <span data-i18n="ed.go">Dựng</span>
     </button>
   </div>
   <div class="ed-main">
-    <div class="ed-empty" id="edEmpty">Chọn video bên trái rồi bấm Dựng. Bản dựng sẽ hiện ở đây: tiến độ từng bước, video ra, chữ AI đã sửa, và ô sửa bằng lời.</div>
+    <div class="ed-empty" id="edEmpty" data-i18n="ed.empty">Chọn video bên trái rồi bấm Dựng. Bản dựng sẽ hiện ở đây: tiến độ từng bước, video ra, chữ AI đã sửa, và ô sửa bằng lời.</div>
     <div class="ed-card" id="edView" hidden>
       <div class="ed-view">
         <div class="ed-media" id="edMedia"></div>
@@ -162,40 +166,41 @@
           <div class="jid" id="edId"></div>
           <div class="bar" id="edBarWrap" hidden><i id="edBar"></i></div>
           <div class="hint" id="edNote" aria-live="polite"></div>
-          <ol class="steps" id="edSteps" aria-label="Các bước"></ol>
+          <ol class="steps" id="edSteps" aria-label="Các bước" data-i18n-aria="ed.steps"></ol>
           <div class="errmsg" id="edViewErr" role="alert"></div>
           <div class="links" id="edLinks"></div>
           <div class="ed-checks" id="edChecks"></div>
           <div class="fixes" id="edFixes" hidden>
-            <h4>Chữ AI đã sửa trong phụ đề, xem lại giúp</h4>
+            <h4 data-i18n="ed.fixesH">Chữ AI đã sửa trong phụ đề, xem lại giúp</h4>
             <ul id="edFixList"></ul>
           </div>
           <div class="ed-revise" id="edRevise" hidden>
-            <h4>Sửa bằng lời</h4>
+            <h4 data-i18n="ed.reviseH">Sửa bằng lời</h4>
             <form id="edReviseForm" class="ed-row">
-              <label class="sr" for="edReviseText">Lời sửa</label>
-              <input class="ed-in" id="edReviseText" type="text" maxlength="1000" placeholder='Ví dụ: "bỏ 3 giây đầu", "zoom ít lại"' autocomplete="off" />
-              <button type="submit" id="edReviseBtn">Render lại</button>
+              <label class="sr" for="edReviseText" data-i18n="ed.reviseLabel">Lời sửa</label>
+              <input class="ed-in" id="edReviseText" type="text" maxlength="1000" placeholder='Ví dụ: "bỏ 3 giây đầu", "zoom ít lại"' data-i18n-placeholder="ed.revisePh" autocomplete="off" />
+              <button type="submit" id="edReviseBtn" data-i18n="ed.reviseBtn">Render lại</button>
             </form>
-            <div class="ed-presets" id="edPresets"><button type="button">bỏ 3 giây đầu</button><button type="button">zoom ít lại</button><button type="button">nhạc nhỏ lại</button><button type="button">phụ đề 2 chữ một lần</button></div>
+            <div class="ed-presets" id="edPresets"><button type="button" data-i18n="ed.p1">bỏ 3 giây đầu</button><button type="button" data-i18n="ed.p2">zoom ít lại</button><button type="button" data-i18n="ed.p3">nhạc nhỏ lại</button><button type="button" data-i18n="ed.p4">phụ đề 2 chữ một lần</button></div>
           </div>
-          <div class="ed-hist" id="edHist" hidden><h4>Các lần sửa</h4><ol id="edHistList"></ol></div>
-          <details class="log"><summary>Nhật ký</summary><pre id="edLog"></pre></details>
-          <div class="links ed-danger"><button type="button" id="edDelete">Xoá bản dựng này</button></div>
+          <div class="ed-hist" id="edHist" hidden><h4 data-i18n="ed.histH">Các lần sửa</h4><ol id="edHistList"></ol></div>
+          <details class="log"><summary data-i18n="ed.log">Nhật ký</summary><pre id="edLog"></pre></details>
+          <div class="links ed-danger"><button type="button" id="edDelete" data-i18n="ed.delete">Xoá bản dựng này</button></div>
         </div>
       </div>
     </div>
-    <h2>Các bản đã dựng</h2>
+    <h2 data-i18n="ed.listH">Các bản đã dựng</h2>
     <div class="ed-list" id="edList"></div>
   </div>
 </section>
 
-<dialog id="viewer" aria-label="Video minh hoạ của mẫu">
-  <div class="dlg-head"><strong id="vTitle"></strong><button class="x" id="vClose" aria-label="Đóng">×</button></div>
+<dialog id="viewer" aria-label="Video minh hoạ của mẫu" data-i18n-aria="viewer.aria">
+  <div class="dlg-head"><strong id="vTitle"></strong><button class="x" id="vClose" aria-label="Đóng" data-i18n-aria="viewer.close">×</button></div>
   <video id="vVideo" controls playsinline preload="metadata"></video>
   <p class="dlg-desc" id="vDesc"></p>
 </dialog>
 
+<script src="/i18n.js"></script>
 <script src="/audio-panel.js"></script>
 <script src="/app.js"></script>
 <script src="/edit-panel.js"></script>
