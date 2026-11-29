@@ -3,8 +3,9 @@
 // đã chết được gỡ dưới một khoá phụ cũng "wx" nên hai tiến trình không thể cùng gỡ/cùng giữ).
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDITS, editDir, newEditId, editVideo, reviseEdit, manualEdit, STEPS } from './pipeline.mjs';
+import { EDITS, editDir, newEditId, editVideo, reviseEdit, manualEdit, STEPS, baseSig } from './pipeline.mjs';
 import { parseManual, manualView, applyPatch } from './manual.mjs';
+import { isMusicName } from './studio-media.mjs';
 import { LAYER } from './captions-hf.mjs';
 import { listStyles, loadStyle, parseNames, STYLES_DIR } from './planner.mjs';
 import { setupStatus } from './env.mjs';
@@ -121,7 +122,7 @@ export async function createEdit(input) {
     status: 'queued', action: 'edit', step: null, stepIndex: -1, stepTotal: STEPS.length, pct: 0, note: '',
     source: video, sourceName: input.sourceName || path.basename(video), sourceSeconds: +info.duration.toFixed(2),
     style, music, musicName: input.musicName || (music ? path.basename(music) : null),
-    content, names: parseNames(input.names), draft: !!input.draft, llm: input.llm === 'off' ? 'off' : 'on', target,
+    content, names: parseNames(input.names), draft: !!input.draft, llm: input.llm === 'off' ? 'off' : 'on', target, noMusic: !music && !!input.noMusic,
     createdAt: new Date().toISOString(), error: null, out: null, pid: process.pid,
   });
 }
@@ -223,7 +224,7 @@ export async function runEditJob(id, { log = () => {} } = {}) {
     let r;
     try {
       r = await editVideo(job.source, {
-        id, style: job.style, music: job.music, content: job.content, names: job.names, draft: job.draft, llm: job.llm, target: job.target, log, progress: onProgress(id),
+        id, style: job.style, music: job.music, noMusic: !!job.noMusic, content: job.content, names: job.names, draft: job.draft, llm: job.llm, target: job.target, log, progress: onProgress(id),
       });
     } catch (e) { r = { ok: false, id, error: e.message }; }
     const freed = cleanupEdit(id);
@@ -265,14 +266,44 @@ export function addMusicUpload(id, file, name) {
   return all;
 }
 
-/** Những gì chỉnh tay được (bảng phụ đề, nhạc, giọng, sfx, zoom, đồ hoạ) của bản hiện tại. null nếu chưa dựng xong. */
-export function manualState(id) {
+/**
+ * Những gì chỉnh tay được (bảng phụ đề, nhạc, giọng, sfx, zoom, đồ hoạ) của bản hiện tại. null nếu chưa dựng xong.
+ * rev (số bản, 0 = bản gốc out.mp4): xem lại bản cũ, chỉ đọc (EDL lấy từ versions/edl-<rev+1>.json).
+ * Kèm media cho Studio: video nền không chữ (base.mp4, khi chữ ký nền khớp EDL) để vẽ phụ đề xem trước, file nhạc, các bản.
+ */
+export function manualState(id, rev = null) {
   if (!ID_RE.test(String(id))) return null;
   const dir = editDir(id);
-  const edl = readJson(path.join(dir, 'edl.json')); const state = readJson(path.join(dir, 'state.json'));
+  const state = readJson(path.join(dir, 'state.json'));
+  let edl = readJson(path.join(dir, 'edl.json'));
   if (!edl || !state) return null;
+  const revs = state.revisions || [];
+  const latest = revs.length;
+  let n = latest;
+  if (rev !== null && rev !== undefined && rev !== '') {
+    n = Number(rev);
+    if (!Number.isInteger(n) || n < 0 || n > latest) throw Object.assign(new Error(`không có bản r${rev} (có r0–r${latest})`), { code: 404 });
+    if (n < latest) {
+      edl = readJson(path.join(dir, 'versions', `edl-${n + 1}.json`));
+      if (!edl) throw Object.assign(new Error(`bản r${n} không còn EDL`), { code: 404 });
+    }
+  }
   const lookNames = Object.fromEntries(editStyles().map((s) => [s.id, { name: s.name, nameEn: s.nameEn }]));
-  return manualView(edl, state, { lookNames, uploads: musicUploads(id) });
+  const v = manualView(edl, state, { lookNames, uploads: musicUploads(id) });
+  const has = (f) => fs.existsSync(path.join(dir, f));
+  const stamp = (f) => { try { return Math.round(fs.statSync(path.join(dir, f)).mtimeMs); } catch { return 0; } };
+  const url = (f) => `/edits/${id}/${f}?v=${stamp(f)}`;
+  const outOf = (k) => (k === 0 ? 'out.mp4' : revs[k - 1]?.out);
+  const sig = readJson(path.join(dir, 'render.sig.json'), {});
+  const baseOk = n === latest && has('base.mp4') && sig.base === baseSig(edl, state.draft);
+  const mf = edl.music?.file && path.dirname(path.resolve(edl.music.file)) === path.resolve(dir) && isMusicName(path.basename(edl.music.file)) ? path.basename(edl.music.file) : null;
+  v.rev = n; v.latest = latest; v.readOnly = n !== latest;
+  v.media = {
+    out: outOf(n) && has(outOf(n)) ? url(outOf(n)) : null, outName: outOf(n) || null,
+    base: baseOk ? url('base.mp4') : null, music: mf && has(mf) ? url(mf) : null, musicFile: mf && has(mf) ? mf : null,
+  };
+  v.versions = [{ n: 0, out: has('out.mp4') ? 'out.mp4' : null }, ...revs.map((r) => ({ n: r.n, out: r.out && has(r.out) ? r.out : null, manual: !!r.manual, instruction: r.instruction || '', at: r.at || null }))];
+  return v;
 }
 
 /**
@@ -290,7 +321,7 @@ export function manualEditJob(id, body, { log = () => {} } = {}) {
   const st = readJson(path.join(dir, 'state.json'), {});
   let style = null; try { style = loadStyle(st.style); } catch { /* kiểu đã xoá */ }
   applyPatch(readJson(path.join(dir, 'edl.json')), st, patch, { dir, style, uploads: musicUploads(id) });
-  writeJob(id, { status: 'queued', action: 'manual', instruction: null, reviseError: null, pid: process.pid, stepFrom: patch.zooms?.remove?.length || patch.graphics?.remove?.length ? 4 : 5 });
+  writeJob(id, { status: 'queued', action: 'manual', instruction: null, reviseError: null, pid: process.pid, stepFrom: patch.zooms || patch.graphics ? 4 : 5 });
   return withLock(id, async () => {
     writeJob(id, { status: 'running', startedAt: new Date().toISOString(), stepIndex: 4, pct: 0, pid: process.pid });
     let r;

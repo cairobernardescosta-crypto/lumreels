@@ -8,7 +8,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import { MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
 import { captionCards, cardOverlaps, LOOKS, captionTop } from './captions-hf.mjs';
-import { outputDuration, timelineOf, toOutputNearest, OUT } from './edl.mjs';
+import { outputDuration, timelineOf, toOutputNearest, inKeep, hookDur, validateEdl, OUT } from './edl.mjs';
+import { outputToSource, layoutGraphics, MIN_GRAPHIC } from './graphics.mjs';
 
 export const LOOK_IDS = Object.keys(LOOKS);
 export const MAX_LINES = 600;
@@ -16,6 +17,23 @@ export const UPLOAD_RE = /^music-up-\d{1,4}\.(mp3|wav|m4a|aac|ogg|flac|opus)$/;
 const httpErr = (code, msg) => Object.assign(new Error(msg), { code });
 const r2 = (x) => Math.round(x * 100) / 100;
 const sec = z.number().finite().min(0).max(3600);
+const ZOOM = { at: sec, dur: z.number().finite().min(0.2).max(8), scale: z.number().finite().min(1).max(1.6), kind: z.enum(['punch', 'push']) };
+const partialOf = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.optional()]));
+const txt = (n) => z.string().trim().max(n);
+const cell = z.union([z.string().trim().max(30), z.number().finite()]);
+const k10 = z.number().int().min(0).max(9);
+// ô chữ/số sửa được của đồ hoạ (graphics.mjs checkGraphics): chỉ đổi giá trị, không thêm/bớt dòng
+const GfxData = z.object({
+  title: txt(30).optional(), unit: txt(10).optional(), label: txt(26).optional(), prefix: txt(6).optional(), suffix: txt(10).optional(),
+  text: txt(16).optional(), kicker: txt(20).optional(), a: txt(12).optional(), b: txt(12).optional(),
+  value: cell.optional(), old: cell.optional(),
+  items: z.array(z.object({ k: k10, label: cell.optional(), text: txt(30).optional(), value: cell.optional(), ok: z.boolean().optional() }).strict()).max(10).optional(),
+  rows: z.array(z.object({ k: k10, label: txt(14).optional(), value: cell.optional(), a: txt(12).optional(), b: txt(12).optional() }).strict()).max(10).optional(),
+  points: z.array(z.object({ k: k10, label: txt(8).optional(), value: cell.optional() }).strict()).max(10).optional(),
+}).strict();
+/** Các ô của đồ hoạ cho UI (cùng tên trường với GfxData). */
+export const GFX_FIELDS = ['title', 'unit', 'label', 'prefix', 'suffix', 'text', 'kicker', 'a', 'b', 'value', 'old'];
+const ROW_FIELDS = { items: ['label', 'text', 'value', 'ok'], rows: ['label', 'value', 'a', 'b'], points: ['label', 'value'] };
 
 export const ManualSchema = z.object({
   captions: z.object({
@@ -36,8 +54,17 @@ export const ManualSchema = z.object({
   }).strict().optional(),
   voice: z.object({ gainDb: z.number().finite().min(-12).max(12) }).strict().optional(),
   sfx: z.object({ on: z.boolean() }).strict().optional(),
-  zooms: z.object({ remove: z.array(z.number().int().min(0).max(999)).max(200) }).strict().optional(),
-  graphics: z.object({ remove: z.array(z.string().min(1).max(80)).max(100) }).strict().optional(),
+  zooms: z.object({
+    remove: z.array(z.number().int().min(0).max(999)).max(200).optional(),
+    // mốc at của add/set là GIÂY BẢN RA (người dùng kéo trên timeline); server đổi về giây nguồn
+    add: z.array(z.object(ZOOM).strict()).max(50).optional(),
+    set: z.array(z.object({ n: z.number().int().min(0).max(999), ...partialOf(ZOOM) }).strict()).max(200).optional(),
+  }).strict().optional(),
+  graphics: z.object({
+    remove: z.array(z.string().min(1).max(80)).max(100).optional(),
+    // start/end: giây bản ra; data: chỉ các ô chữ/số đã có của đồ hoạ đó (kiểu phải khớp)
+    set: z.array(z.object({ id: z.string().min(1).max(80), start: sec.optional(), end: sec.optional(), data: GfxData.optional() }).strict()).max(100).optional(),
+  }).strict().optional(),
 }).strict();
 
 /** Kiểm bản vá: lỗi schema → throw 400 kèm đường dẫn trường. Rỗng → 400. */
@@ -125,6 +152,27 @@ export function buildLines(input, prevLines, dur) {
 export const cutSig = (edl) => JSON.stringify([edl.keep.map((k) => [r2(k.start), r2(k.end)]), edl.hook ? [r2(edl.hook.start), r2(edl.hook.end), !!edl.hook.repeat] : null]);
 
 // ---- trạng thái cho UI -------------------------------------------------------------------------------------------
+/** Ô chữ/số sửa được của 1 đồ hoạ (cho bảng thuộc tính Studio): chỉ trường GfxData, không mốc giờ nội bộ. */
+export function gfxFields(d = {}) {
+  const out = {};
+  for (const k of GFX_FIELDS) if (typeof d[k] === 'string' || typeof d[k] === 'number') out[k] = d[k];
+  for (const [arr, fs2] of Object.entries(ROW_FIELDS)) {
+    if (!Array.isArray(d[arr])) continue;
+    out[arr] = d[arr].map((it) => Object.fromEntries(fs2.filter((f) => ['string', 'number', 'boolean'].includes(typeof it[f])).map((f) => [f, it[f]])));
+  }
+  return out;
+}
+/** Mốc các vết cắt trên bản ra (giây): chỗ nối câu móc → clip và giữa các đoạn giữ. */
+export function cutsOf(edl) {
+  const tl = timelineOf(edl); const out = [];
+  let acc = hookDur(tl);
+  if (acc > 0) out.push(r2(acc));
+  tl.forEach((k, i) => { acc += k.end - k.start; if (i < tl.length - 1) out.push(r2(acc)); });
+  return out;
+}
+/** Thông số kiểu chữ cho lớp xem trước HTML của Studio (gần đúng với lớp chữ HyperFrames). */
+const lookCss = (l) => ({ font: l.font, weight: l.weight, size: l.size, upper: !!l.upper, color: l.color, hi: l.hi, cy: l.cy, karaoke: !!l.karaoke, stroke: l.stroke ?? null, shadow: l.shadow || null, box: l.box ? { bg: l.box.bg, tag: l.box.tag || null, tagBg: l.box.tagBg || null } : null });
+
 /** Mọi thứ chỉnh tay được của bản hiện tại (UI vẽ bảng từ đây). */
 export function manualView(edl, state, { lookNames = {}, uploads = {} } = {}) {
   const tl = timelineOf(edl);
@@ -133,22 +181,154 @@ export function manualView(edl, state, { lookNames = {}, uploads = {} } = {}) {
   const m = edl.music;
   const musicName = !m ? null : man.musicName || (/music-([a-z0-9-]+)\.wav$/.test(m.file) ? `synth:${/music-([a-z0-9-]+)\.wav$/.exec(m.file)[1]}` : path.basename(m.file));
   return {
-    duration: dur, draft: !!state.draft,
+    duration: dur, draft: !!state.draft, cuts: cutsOf(edl),
     captions: {
       lines: currentLines(edl).map((l) => ({ start: l.start, end: l.end, text: lineText(l.words) })),
       edited: !!edl.captions.lines, highlights: !edl.captions.hiOff, look: edl.captions.style,
-      looks: LOOK_IDS.map((id) => ({ id, name: lookNames[id]?.name || id, nameEn: lookNames[id]?.nameEn || lookNames[id]?.name || id, hi: LOOKS[id].hi })),
+      looks: LOOK_IDS.map((id) => ({ id, name: lookNames[id]?.name || id, nameEn: lookNames[id]?.nameEn || lookNames[id]?.name || id, hi: LOOKS[id].hi, css: lookCss(LOOKS[id]) })),
     },
     music: {
       on: !!m, name: musicName, gainDb: m ? m.gainDb : (man.music?.gainDb ?? -22), duck: m ? m.duckDb > 0 : man.music?.duck !== false,
+      duckDb: m?.duckDb || man.music?.duckDb || 10,
       fadeOut: m ? m.fadeOut : (man.music?.fadeOut ?? 1.5), start: m ? (m.start || 0) : 0,
       synth: MUSIC_STYLES, uploads: Object.entries(uploads).map(([file, name]) => ({ file, name })),
     },
     voice: { gainDb: edl.audio.voiceGainDb || 0 },
     sfx: { on: !edl.audio.sfxOff, count: edl.sfx.length + (edl.hook?.sfx ? 1 : 0) },
     zooms: edl.zooms.map((zm, n) => ({ n, at: r2(toOutputNearest(tl, zm.at)), kind: zm.kind, scale: zm.scale, dur: zm.dur })),
-    graphics: (edl.graphics || []).map((g) => ({ id: g.id, type: g.type, at: r2(toOutputNearest(tl, g.start)), until: r2(toOutputNearest(tl, g.end)), title: g.data?.title || g.data?.label || g.data?.text || '' })),
+    graphics: (edl.graphics || []).map((g) => ({
+      id: g.id, type: g.type, at: r2(toOutputNearest(tl, g.start)), until: r2(toOutputNearest(tl, g.end)),
+      title: g.data?.title || g.data?.label || g.data?.text || '', data: gfxFields(g.data), box: g.box || null, estimate: !!g.estimate,
+    })),
   };
+}
+
+// ---- zoom & đồ hoạ (Studio: kéo/giãn trên timeline, mốc giây bản ra) ------------------------------------------------
+const sameZ = (a, b) => Math.abs(a - b) < 0.02;
+/** Khoảng bản ra [o, o + dur) của các zoom chạm nhau → lỗi (lumedit chỉ chạy zoom đầu tiên trong khoảng chồng). */
+function zoomClash(edl, touched) {
+  const tl = timelineOf(edl);
+  const span = edl.zooms.map((zm) => [toOutputNearest(tl, zm.at), toOutputNearest(tl, zm.at) + zm.dur]);
+  for (const i of touched) {
+    for (let j = 0; j < span.length; j++) {
+      if (j !== i && span[i][0] < span[j][1] - 1e-3 && span[j][0] < span[i][1] - 1e-3) return `zoom ở ${span[i][0].toFixed(2)} s chồng zoom ở ${span[j][0].toFixed(2)} s`;
+    }
+  }
+  return null;
+}
+function applyZooms(edl, p, { dur, man, redo, summary }) {
+  const tl = timelineOf(edl);
+  const n0 = edl.zooms.length;
+  const all = [...new Set([...(p.remove || []), ...(p.set || []).map((x) => x.n)])];
+  const bad = all.filter((n) => n >= n0);
+  if (bad.length) throw httpErr(400, `không có zoom số ${bad.join(', ')} (có ${n0} zoom, đếm từ 0)`);
+  const toSrc = (o, d) => {
+    if (o >= dur - 0.2) throw httpErr(400, `zoom ở ${o} s nằm sát/sau cuối video (${dur.toFixed(2)} s)`);
+    if (o + d > dur + 0.05) throw httpErr(400, `zoom ở ${o} s dài ${d} s chạy quá cuối video (${dur.toFixed(2)} s)`);
+    return +outputToSource(tl, o).toFixed(3);
+  };
+  const items = edl.zooms.map((zm, n) => ({ ...zm, n }));
+  const bits = [];
+  man.zoomsSet = man.zoomsSet || [];
+  for (const s of p.set || []) {
+    const it = items[s.n]; const from = it.at;
+    const next = { at: it.at, dur: it.dur, scale: it.scale, kind: it.kind };
+    for (const k of ['dur', 'scale', 'kind']) if (s[k] !== undefined) next[k] = s[k];
+    if (s.at !== undefined) next.at = toSrc(s.at, next.dur);
+    if (next.at === it.at && next.dur === it.dur && next.scale === it.scale && next.kind === it.kind) continue;
+    Object.assign(it, next); it.touched = true; delete it.word;
+    man.zoomsSet.push({ from, z: next });
+    man.zoomsRemovedAt = (man.zoomsRemovedAt || []).filter((x) => !sameZ(x, next.at));
+    bits.push(`sửa zoom ${toOutputNearest(tl, from).toFixed(1)} s`);
+  }
+  const rm = new Set(p.remove || []);
+  if (rm.size) {
+    const gone = items.filter((it) => rm.has(it.n));
+    man.zoomsRemovedAt = [...new Set([...(man.zoomsRemovedAt || []), ...gone.map((zm) => zm.at)])];
+    man.zoomsAdded = (man.zoomsAdded || []).filter((a) => !gone.some((g) => sameZ(g.at, a.at)));
+    bits.push(`xoá ${gone.length} zoom (${gone.map((zm) => `${toOutputNearest(tl, zm.at).toFixed(1)} s`).join(', ')})`);
+  }
+  const kept = items.filter((it) => !rm.has(it.n));
+  man.zoomsAdded = man.zoomsAdded || [];
+  for (const a of p.add || []) {
+    const zm = { at: toSrc(a.at, a.dur), dur: a.dur, scale: a.scale, kind: a.kind, touched: true };
+    if (kept.some((k) => sameZ(k.at, zm.at))) throw httpErr(400, `đã có zoom ở ${a.at} s`);
+    kept.push(zm); man.zoomsAdded.push({ at: zm.at, dur: zm.dur, scale: zm.scale, kind: zm.kind });
+    man.zoomsRemovedAt = (man.zoomsRemovedAt || []).filter((x) => !sameZ(x, zm.at));
+    bits.push(`thêm zoom ${a.kind} ${a.at.toFixed(1)} s`);
+  }
+  if (!bits.length) return;
+  kept.sort((x, y) => x.at - y.at);
+  const touched = kept.map((x, i) => (x.touched ? i : -1)).filter((i) => i >= 0);
+  edl.zooms = kept.map(({ n: _n, touched: _t, ...zm }) => zm);
+  const clash = zoomClash(edl, touched);
+  if (clash) throw httpErr(400, clash);
+  redo.base = true; summary.push(bits.join(', '));
+}
+
+const REQUIRED_TEXT = { sticker: ['text'], title_card: ['title'] };
+function patchGfxData(g, d) {
+  const cur = g.data; const changed = [];
+  const put = (obj, k, v, where, required) => {
+    if (!(k in obj)) throw httpErr(400, `đồ hoạ ${g.id} (${g.type}) không có ô ${where}`);
+    const t0 = typeof obj[k];
+    let val = v;
+    if (t0 === 'number' && typeof v === 'string') { val = Number(v.replace(',', '.')); if (!v.trim() || !Number.isFinite(val)) throw httpErr(400, `ô ${where} của ${g.id} phải là số`); }
+    if (t0 === 'string' && typeof v === 'number') val = String(v);
+    if (typeof val !== t0) throw httpErr(400, `ô ${where} của ${g.id} sai kiểu (${t0})`);
+    if (t0 === 'string' && required && !val.trim()) throw httpErr(400, `ô ${where} của ${g.id} không được trống`);
+    if (obj[k] !== val) { obj[k] = val; changed.push(where); }
+  };
+  for (const k of GFX_FIELDS) if (d[k] !== undefined) put(cur, k, d[k], k, (REQUIRED_TEXT[g.type] || []).includes(k));
+  for (const arr of Object.keys(ROW_FIELDS)) {
+    for (const row of d[arr] || []) {
+      if (!Array.isArray(cur[arr]) || !cur[arr][row.k]) throw httpErr(400, `đồ hoạ ${g.id} không có ${arr}[${row.k}]`);
+      for (const f of ROW_FIELDS[arr]) if (row[f] !== undefined) put(cur[arr][row.k], f, row[f], `${arr}[${row.k}].${f}`, f === 'text' || f === 'label');
+    }
+  }
+  return changed;
+}
+/** Dời/giãn đồ hoạ (giây bản ra) + sửa ô chữ/số. Mốc nội bộ (data.at, dòng/cột) dời theo đầu đồ hoạ, kẹp trong khoảng mới. */
+function applyGraphicsSet(edl, list, { dur, dir, style, man, redo, summary, warnings }) {
+  const tl = timelineOf(edl);
+  let retimed = false;
+  man.graphicsSet = man.graphicsSet || {};
+  for (const s of list) {
+    const g = (edl.graphics || []).find((x) => x.id === s.id);
+    if (!g) throw httpErr(400, `không có đồ hoạ ${s.id}`);
+    const rec = man.graphicsSet[g.id] || {};
+    if (s.data) {
+      const ch = patchGfxData(g, s.data);
+      if (ch.length) { redo.layer = true; summary.push(`sửa chữ đồ hoạ ${g.type} (${ch.join(', ')})`); rec.data = JSON.parse(JSON.stringify(g.data)); }
+    }
+    if (s.start !== undefined || s.end !== undefined) {
+      const o0 = toOutputNearest(tl, g.start); const o1 = toOutputNearest(tl, g.end);
+      const a = r2(s.start ?? o0); const b = r2(Math.min(dur, s.end ?? o1));
+      if (b - a < MIN_GRAPHIC - 1e-6) throw httpErr(400, `đồ hoạ ${g.id} phải hiện ít nhất ${MIN_GRAPHIC} s (đang ${(b - a).toFixed(2)} s)`);
+      if (Math.abs(a - o0) < 0.01 && Math.abs(b - o1) < 0.01) { if (Object.keys(rec).length) man.graphicsSet[g.id] = rec; continue; }
+      const shift = a - o0;
+      const move = (src) => { const o = toOutputNearest(tl, src) + shift; return +outputToSource(tl, Math.min(b - 0.2, Math.max(a, o))).toFixed(3); };
+      g.data.at = move(g.data.at ?? g.start);
+      for (const arr of [g.data.items, g.data.points, g.data.rows]) if (Array.isArray(arr)) for (const it of arr) if (Number.isFinite(it.at)) it.at = move(it.at);
+      g.start = +outputToSource(tl, a).toFixed(3); g.end = +outputToSource(tl, b).toFixed(3);
+      if (!inKeep(tl, g.data.at)) g.data.at = g.start;
+      rec.start = g.start; rec.end = g.end; rec.data = JSON.parse(JSON.stringify(g.data));
+      retimed = true; redo.layer = true; redo.base = true;
+      summary.push(`đồ hoạ ${g.type} ${o0.toFixed(1)}–${o1.toFixed(1)} s → ${a.toFixed(1)}–${b.toFixed(1)} s`);
+    }
+    if (Object.keys(rec).length) man.graphicsSet[g.id] = rec;
+  }
+  if (!retimed) return;
+  // đặt lại vị trí né mặt theo khoảng mới (khung mặt bản ra đã đo ở lần dựng trước: faces-out.json)
+  edl.graphics.sort((x, y) => x.start - y.start);
+  let faces = null;
+  try { faces = JSON.parse(fs.readFileSync(path.join(dir, 'faces-out.json'), 'utf8')); } catch { /* không có: giữ vị trí cũ */ }
+  if (faces) {
+    const before = edl.graphics.map((g) => g.id);
+    const w = layoutGraphics(edl.graphics, tl, faces, captionTop(edl.captions.style), { stepTracker: !!style?.graphics?.stepTracker });
+    const lost = before.filter((id) => !edl.graphics.some((g) => g.id === id));
+    if (lost.length) throw httpErr(400, `không đủ chỗ né mặt cho đồ hoạ ${lost.join(', ')} ở khoảng mới: ${w.join('; ')}`);
+  } else warnings.push('không có khung mặt đã đo (faces-out.json): đồ hoạ giữ vị trí cũ');
 }
 
 // ---- áp bản vá -------------------------------------------------------------------------------------------------
@@ -193,6 +373,7 @@ export function applyPatch(edlIn, state, patch, { dir, style = null, uploads = {
     }
   }
 
+  if (patch.graphics?.set?.length) applyGraphicsSet(edl, patch.graphics.set, { dur, dir, style, man, redo, summary, warnings });
   if (patch.graphics?.remove?.length) {
     const ids = new Set(patch.graphics.remove);
     const known = new Set((edl.graphics || []).map((g) => g.id));
@@ -201,18 +382,17 @@ export function applyPatch(edlIn, state, patch, { dir, style = null, uploads = {
     const gone = edl.graphics.filter((g) => ids.has(g.id));
     edl.graphics = edl.graphics.filter((g) => !ids.has(g.id));
     man.graphicsRemoved = [...new Set([...(man.graphicsRemoved || []), ...ids])];
+    if (man.graphicsSet) for (const id of ids) delete man.graphicsSet[id];
     redo.layer = true; redo.base = true; // kính mờ dưới thẻ đồ hoạ vẽ trong nền
     summary.push(`xoá ${gone.length} đồ hoạ (${gone.map((g) => g.type).join(', ')})`);
   }
 
-  if (patch.zooms?.remove?.length) {
-    const idx = [...new Set(patch.zooms.remove)];
-    const bad = idx.filter((n) => n >= edl.zooms.length);
-    if (bad.length) throw httpErr(400, `không có zoom số ${bad.join(', ')} (có ${edl.zooms.length} zoom, đếm từ 0)`);
-    const gone = idx.map((n) => edl.zooms[n]);
-    edl.zooms = edl.zooms.filter((_, n) => !idx.includes(n));
-    man.zoomsRemovedAt = [...new Set([...(man.zoomsRemovedAt || []), ...gone.map((zm) => zm.at)])];
-    redo.base = true; summary.push(`xoá ${gone.length} zoom (${gone.map((zm) => `${toOutputNearest(timelineOf(edl), zm.at).toFixed(1)} s`).join(', ')})`);
+  if (patch.zooms && (patch.zooms.remove?.length || patch.zooms.add?.length || patch.zooms.set?.length)) applyZooms(edl, patch.zooms, { dur, man, redo, summary });
+  if (patch.graphics?.set?.length || patch.zooms?.add?.length || patch.zooms?.set?.length) {
+    // kiểm ngay (4xx đồng bộ) những luật thời gian/vị trí mà render sẽ kiểm lại: zoom trong đoạn giữ, đồ hoạ ≥ 1,5 s, không đè mặt/đè nhau
+    const v = validateEdl(edl, { checkFiles: false });
+    const errs = v.ok ? [] : v.errors.filter((e) => /^(zoom|graphic)/.test(e.code) || /^(zooms|graphics)/.test(e.path));
+    if (errs.length) throw httpErr(400, 'zoom/đồ hoạ sau chỉnh không hợp lệ: ' + errs.slice(0, 3).map((e) => e.msg).join('; '));
   }
 
   if (patch.music) {
@@ -281,7 +461,19 @@ export function applyManual(edl, man) {
     else warnings.push('phần cắt đã đổi nên phụ đề chỉnh tay được thay bằng phụ đề tự động (mốc cũ không còn đúng)');
   }
   if (man.graphicsRemoved?.length) edl.graphics = (edl.graphics || []).filter((g) => !man.graphicsRemoved.includes(g.id));
+  // đồ hoạ dời giờ / sửa chữ trong Studio (giây nguồn; vị trí né mặt đặt lại sau đó ở buildEdl)
+  for (const [id, r] of Object.entries(man.graphicsSet || {})) {
+    const g = (edl.graphics || []).find((x) => x.id === id);
+    if (!g) continue;
+    if (r.data && r.data.at !== undefined) g.data = JSON.parse(JSON.stringify(r.data));
+    if (Number.isFinite(r.start) && Number.isFinite(r.end) && r.end > r.start) { g.start = r.start; g.end = r.end; }
+  }
+  // zoom: thêm → sửa (theo thứ tự đã làm) → xoá
+  const tlz = timelineOf(edl);
+  for (const a of man.zoomsAdded || []) if (inKeep(tlz, a.at) && !edl.zooms.some((zm) => Math.abs(zm.at - a.at) < 0.02)) edl.zooms.push({ ...a });
+  for (const s of man.zoomsSet || []) { const zm = edl.zooms.find((x) => Math.abs(x.at - s.from) < 0.02); if (zm && inKeep(tlz, s.z.at)) { Object.assign(zm, s.z); delete zm.word; } }
   if (man.zoomsRemovedAt?.length) edl.zooms = edl.zooms.filter((zm) => !man.zoomsRemovedAt.some((a) => Math.abs(a - zm.at) < 0.02));
+  edl.zooms.sort((x, y) => x.at - y.at);
   if (edl.music && man.music) {
     if (man.music.gainDb != null) edl.music.gainDb = man.music.gainDb;
     if (man.music.duck === false) edl.music.duckDb = 0;

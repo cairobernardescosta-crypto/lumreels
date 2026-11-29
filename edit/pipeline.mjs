@@ -58,7 +58,7 @@ function runner(dir, opts) {
 }
 
 /**
- * Dựng mới. opts: {style, music?, content?, names?, draft?, llm?: 'on'|'off', target?: giây, id?, log?, progress?}
+ * Dựng mới. opts: {style, music?, noMusic? (không dùng nhạc mặc định của kiểu), content?, names?, draft?, llm?: 'on'|'off', target?: giây, id?, log?, progress?}
  * target: clip nguồn dài → LLM chọn các đoạn hay nhất (hook … kết) ghép thành short ≈ target giây, rồi mới cắt ngập ngừng.
  * Trả {ok, id, dir, out, edl, timings, checks, warnings, error?}
  */
@@ -129,7 +129,7 @@ export async function editVideo(video, opts = {}) {
 
     // kiểu có nhạc mặc định (vd thong-tin-do-hoa: lofi nhẹ) mà người dùng không chọn nhạc → nhạc tổng hợp, lặp theo độ dài
     let music = opts.music ? path.resolve(opts.music) : null;
-    if (!music && style.music?.default) {
+    if (!music && !opts.noMusic && style.music?.default) {
       const { writeMusic, MUSIC_STYLES } = await import('../engine/audio/music.mjs');
       if (MUSIC_STYLES.includes(style.music.default)) { music = writeMusic(style.music.default, path.join(dir, `music-${style.music.default}.wav`), 60, 1); log(`  nhạc nền mặc định của kiểu: ${style.music.default}`); }
     }

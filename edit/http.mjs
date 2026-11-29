@@ -10,9 +10,12 @@
 //   POST   /api/edits/:id/revise      → {instruction}: LLM sửa EDL theo lời, render lại, không phân tích lại
 //   GET    /api/edits/:id/manual      → những gì chỉnh tay được: dòng phụ đề (giây bản ra), nhạc, giọng, sfx, zoom, đồ hoạ
 //   POST   /api/edits/:id/manual      → JSON bản vá (edit/manual.mjs ManualSchema, kiểm chặt): dựng lại phần cần thiết → out-r<n>.mp4
+//   GET    /api/edits/:id/manual?rev=N → như trên nhưng của bản rN (chỉ đọc; 0 = bản gốc)
 //   POST   /api/edits/:id/music       → multipart music (≤ 200 MB): nhạc cho chỉnh tay → {file: "music-up-<n>.<ext>", name}
+//   GET    /api/edits/:id/strip?out=out-r<n>.mp4 → dải ảnh khung cho timeline Studio {url, n, every, tileW, tileH, seconds}
+//   GET    /api/edits/:id/wave?src=keep|synth:<tên>|upload:<file> → đỉnh sóng nhạc {url, rate, seconds, peaks[]}
 //   DELETE /api/edits/:id             → xoá hẳn thư mục edits/<id>
-//   GET    /edits/:id/(out.mp4|out-r<n>.mp4|preview.jpg|preview-final.jpg|edl.json)
+//   GET    /edits/:id/(out.mp4|out-r<n>.mp4|preview.jpg|preview-final.jpg|edl.json|base.mp4|strip-out*.jpg|music*.wav…)
 //   GET    /edit-styles/thumbs/<id>.webp  → ảnh minh hoạ dọc của thẻ kiểu (lưới chọn kiểu)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +25,7 @@ import {
   markStaleEdits, deleteEdit, STYLE_THUMBS, manualState, manualEditJob, addMusicUpload, checkMusic, currentOut,
 } from './jobs.mjs';
 import { installStatus, startInstall } from './setup-run.mjs';
+import { stripOf, waveOf, musicFileFor, isMusicName } from './studio-media.mjs';
 
 export const MAX_UPLOAD = 2 * 1024 ** 3; // 2 GB
 const MAX_BODY = MAX_UPLOAD + 200 * 1024 ** 2; // + nhạc + trường chữ
@@ -202,6 +206,7 @@ export async function handleEditRoute(req, res, p, { send, readBody, serveFile, 
           id, video: files.video.path, sourceName: files.video.filename, style: fields.style, music,
           musicName: files.music?.filename || (fields.musicStyle && fields.musicStyle !== 'none' ? `nhạc tổng hợp ${fields.musicStyle}` : null),
           content: fields.content, names: fields.names, draft: fields.draft === '1' || fields.draft === 'true', target: fields.target,
+          noMusic: fields.musicStyle === 'none' && !files.music?.size,
         });
         runEditJob(job.id).catch((e) => console.error('[edit]', job.id, e.message));
         send(res, 202, editView(job.id));
@@ -255,8 +260,11 @@ export async function handleEditRoute(req, res, p, { send, readBody, serveFile, 
   }
   m = /^\/api\/edits\/([\w-]+)\/manual$/.exec(p);
   if (m && req.method === 'GET') {
-    const v = ID_RE.test(m[1]) && readEditJob(m[1]) && manualState(m[1]);
-    send(res, v ? 200 : 404, v || { error: 'không thấy edit (hoặc chưa dựng xong lần đầu)' });
+    try {
+      const rev = new URL(req.url, 'http://x').searchParams.get('rev');
+      const v = ID_RE.test(m[1]) && readEditJob(m[1]) && manualState(m[1], rev);
+      send(res, v ? 200 : 404, v || { error: 'không thấy edit (hoặc chưa dựng xong lần đầu)' });
+    } catch (e) { send(res, Number.isInteger(e.code) ? e.code : 422, { error: e.message }); }
     return true;
   }
   if (m && req.method === 'POST') {
@@ -314,10 +322,29 @@ export async function handleEditRoute(req, res, p, { send, readBody, serveFile, 
     } finally { musicUploading.delete(id); }
     return true;
   }
+  // ---- Studio: dải ảnh khung + đỉnh sóng nhạc ----
+  m = /^\/api\/edits\/([\w-]+)\/(strip|wave)$/.exec(p);
+  if (m && req.method === 'GET') {
+    try {
+      if (!ID_RE.test(m[1]) || !readEditJob(m[1])) throw httpErr(404, 'không thấy edit');
+      const q = new URL(req.url, 'http://x').searchParams;
+      const dir = editDir(m[1]);
+      if (m[2] === 'strip') send(res, 200, await stripOf(dir, m[1], q.get('out') || currentOut(m[1]) || ''));
+      else {
+        let cur = null; try { cur = JSON.parse(fs.readFileSync(path.join(dir, 'edl.json'), 'utf8')).music?.file || null; } catch { /* chưa có */ }
+        const f = q.get('file');
+        const name = f && isMusicName(f) && fs.existsSync(path.join(dir, f)) ? f : musicFileFor(dir, q.get('src') || 'keep', cur);
+        const w = await waveOf(dir, name);
+        send(res, 200, { ...w, file: name, url: `/edits/${m[1]}/${name}?v=${Math.round(fs.statSync(path.join(dir, name)).mtimeMs)}` });
+      }
+    } catch (e) { send(res, Number.isInteger(e.code) ? e.code : 422, { error: e.message }); }
+    return true;
+  }
   if (p.startsWith('/api/')) return false;
   // ---- file ----
-  m = /^\/edits\/([\w-]+)\/(out(?:-r\d{1,4})?\.mp4|preview\.jpg|preview-final\.jpg|edl\.json)$/.exec(p);
-  if (m && (req.method === 'GET' || req.method === 'HEAD') && ID_RE.test(m[1])) { serveFile(req, res, editDir(m[1]), m[2]); return true; }
+  m = /^\/edits\/([\w-]+)\/(out(?:-r\d{1,4})?\.mp4|preview\.jpg|preview-final\.jpg|edl\.json|base\.mp4|strip-out(?:-r\d{1,4})?\.jpg|[\w.-]{1,60})$/.exec(p);
+  const fileOk = (f) => /^(out(-r\d{1,4})?\.mp4|preview\.jpg|preview-final\.jpg|edl\.json|base\.mp4|strip-out(-r\d{1,4})?\.jpg)$/.test(f) || isMusicName(f);
+  if (m && (req.method === 'GET' || req.method === 'HEAD') && ID_RE.test(m[1]) && fileOk(m[2])) { serveFile(req, res, editDir(m[1]), m[2]); return true; }
   send(res, 404, { error: 'không thấy file' });
   return true;
 }
