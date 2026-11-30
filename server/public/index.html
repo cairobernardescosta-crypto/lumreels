@@ -233,6 +233,7 @@
               <div class="cr-bact">
                 <a class="btn pri" id="crOpen" hidden><span data-i18n="cr.open">Mở Studio</span></a>
                 <button type="button" class="btn ghost" id="crAnother" data-i18n="cr.another">Dựng clip khác</button>
+                <button type="button" class="log-btn" id="crLog" data-log-kind="edit" data-log-id="">Nhật ký</button>
               </div>
             </div>
           </div>
@@ -251,6 +252,10 @@
   </div>
 </section>
 
+<footer class="app-foot">
+  <button type="button" data-log-kind="server" data-i18n="log.appBtn">Nhật ký app</button>
+</footer>
+
 <dialog id="viewer" aria-label="Video minh hoạ của mẫu" data-i18n-aria="viewer.aria">
   <div class="dlg-head"><strong id="vTitle"></strong><button class="x" id="vClose" aria-label="Đóng" data-i18n-aria="viewer.close">×</button></div>
   <video id="vVideo" controls playsinline preload="metadata"></video>
@@ -258,6 +263,7 @@
 </dialog>
 
 <script src="/i18n.js"></script>
+<script src="/log-panel.js"></script>
 <script src="/audio-panel.js"></script>
 <script src="/voice-clone.js"></script>
 <script src="/app.js"></script>

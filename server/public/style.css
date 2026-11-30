@@ -190,3 +190,35 @@ dialog a { color: var(--accent); }
 .picked .pk .rm { position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 16px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; }
 .picked .pk .rm::before { content: ''; position: absolute; inset: -8px; } /* vùng bấm ≥ 44px */
 .picked .pk .rm:hover { border-color: var(--bad); color: var(--bad); }
+
+/* ---- Nhật ký (log-panel.js) ---- */
+.log-btn { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2); font-size: 14px; cursor: pointer; }
+.log-btn:hover { color: var(--ink); }
+.log-btn.bad { color: var(--warn); border-color: rgba(242,201,76,.45); background: rgba(242,201,76,.1); font-weight: 600; }
+.log-btn.bad::before { content: '!'; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--warn); color: #1A1400; font: 800 12px/1 var(--mono); }
+dialog.logp { width: min(860px, 94vw); max-height: 88vh; max-height: 88dvh; display: flex; flex-direction: column; gap: 12px; padding: 18px; }
+dialog.logp:not([open]) { display: none; }
+.logp-head { display: flex; align-items: flex-start; gap: 12px; }
+.logp-ttl { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.logp-ttl strong { font: 700 22px/1.2 var(--cond); text-transform: uppercase; letter-spacing: .03em; }
+.logp-sub { color: var(--ink-3); font: 400 13px/1.4 var(--mono); overflow-wrap: anywhere; }
+.logp .x { min-width: 44px; min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); font-size: 22px; cursor: pointer; }
+.logp-sum { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--panel-2); display: flex; flex-direction: column; gap: 8px; }
+.logp-sum.bad { border-color: rgba(242,201,76,.45); background: rgba(242,201,76,.07); }
+.logp-sum p { margin: 0; line-height: 1.5; }
+.logp-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.logp-step { color: var(--ink-2); font-size: 14px; }
+.logp-why { font-weight: 600; font-size: 16px; color: var(--ink); }
+.logp-fix { color: var(--ink-2); font-size: 14px; }
+.logp-muted { color: var(--ink-2); font-size: 14px; }
+.logp-errd summary { cursor: pointer; color: var(--ink-3); font-size: 13px; min-height: 28px; }
+.logp-err { display: block; margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 13px/1.5 var(--mono); color: var(--bad); max-height: 160px; overflow: auto; }
+.logp-act { display: flex; flex-wrap: wrap; gap: 8px; }
+.logp-act .mini { min-height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); font-size: 14px; text-decoration: none; cursor: pointer; }
+.logp-act .logp-copy { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.logp-rawh { color: var(--ink-3); font-size: 13px; }
+.logp-raw { margin: 0; flex: 1 1 auto; min-height: 160px; max-height: 50vh; overflow: auto; background: #0B0B0A; border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 400 12.5px/1.55 var(--mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-foot { display: flex; justify-content: center; gap: 16px; padding: 8px 24px 32px; color: var(--ink-3); font-size: 13px; }
+.app-foot button { min-height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--ink-3); cursor: pointer; font-size: 13px; }
+.app-foot button:hover { color: var(--ink); border-color: var(--line); }
+body.studio-on .app-foot { display: none; }

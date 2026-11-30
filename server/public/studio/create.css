@@ -210,3 +210,5 @@
 /* tab Dựng từ mẫu: nút Sửa tiếp trong Studio + nháy thẻ khi quay về từ Studio */
 .job .links .to-studio { background: var(--accent-soft); color: var(--accent); border-color: rgba(255,107,44,.5); font-weight: 600; }
 .job.flash { box-shadow: 0 0 0 3px var(--accent); transition: box-shadow .3s; }
+.cr-log { margin-top: 6px; min-height: 36px; padding: 0 10px; font-size: 12.5px; }
+.cr-log:not(.bad) { border-color: transparent; background: none; color: var(--ink-3); }

@@ -11,6 +11,7 @@ import { listStyles, loadStyle, parseNames, STYLES_DIR } from './planner.mjs';
 import { setupStatus } from './env.mjs';
 import { resolveEditStyle } from '../packs/registry.mjs';
 import { probeSource } from './ingest.mjs';
+import { redact } from '../server/logs.mjs';
 
 export { STEPS, EDITS, newEditId, editDir };
 export const ID_RE = /^[\w-]{1,80}$/;
@@ -370,6 +371,8 @@ export function editView(id, { withLog = true, urlBase = `/edits/${id}` } = {}) 
     },
     files: { dir, out: outName ? path.join(dir, outName) : null, edl: has('edl.json') ? path.join(dir, 'edl.json') : null },
   };
+  if (v.error) v.error = redact(v.error);
+  if (v.reviseError) v.reviseError = redact(v.reviseError);
   if (withLog) {
     try { v.log = fs.readFileSync(path.join(dir, 'log.txt'), 'utf8').trim().split(/\r?\n/).slice(-40); } catch { v.log = []; }
   }

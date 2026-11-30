@@ -49,9 +49,10 @@ class Studio {
     this.bReset.addEventListener('click', () => { if (confirm(t('st.resetAsk'))) this.store.reset(); });
     this.bPub = el('button', 'btn pri st-pub', null, { type: 'button' });
     this.bPub.addEventListener('click', () => this.publish());
+    this.bLog = el('button', 'btn ghost st-log', null, { type: 'button', 'data-log-kind': 'edit', 'data-log-id': '' });
     this.aDl = el('a', 'btn st-dl', null, { download: '' });
     this.aDl.append(icon('dl'), tx('span', null, 'ed.mp4'));
-    top.append(this.bBack, ttl, this.reelA, this.vers, mid, this.bReview, this.bReset, this.bPub, this.aDl);
+    top.append(this.bBack, ttl, this.reelA, this.vers, mid, this.bReview, this.bReset, this.bLog, this.bPub, this.aDl);
     this.prog = el('div', 'st-prog', null, { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }); this.prog.append(el('i')); this.prog.hidden = true;
     // giữa
     const main = el('div', 'st-main');
@@ -223,6 +224,11 @@ class Studio {
     this.bPub.hidden = !n && !this.publishing;
     this.bPub.disabled = busy || !n;
     this.bPub.replaceChildren(icon('upload'), el('span', null, this.publishing ? t('st.publishing') : t('st.publish', { n })));
+    // nhật ký: lần xuất/sửa gần nhất lỗi (reviseError) hoặc job lỗi → nút nổi màu cảnh báo
+    const bad = !!j && (j.status === 'error' || !!j.reviseError);
+    this.bLog.dataset.logId = this.id || '';
+    this.bLog.classList.toggle('bad', bad); this.bLog.classList.toggle('log-btn', bad);
+    this.bLog.replaceChildren(el('span', null, t(bad ? 'log.btnErr' : 'log.btn')));
     const out = safeUrl(v?.media?.out || j?.links?.out);
     this.aDl.hidden = !out;
     if (out) { this.aDl.href = out; this.aDl.setAttribute('download', `${(name || 'video').replace(/\.[^.]+$/, '')}${v?.rev ? '-r' + v.rev : ''}.mp4`); }

@@ -285,6 +285,7 @@ function paintBuild(v) {
   $('#crBuildStep').textContent = busy && steps.length && v.status !== 'queued' ? t('ed.stepOf', { i: i + 1, n: steps.length, step: I.srv(steps[i]), p: v.pct || 0 }) : '';
   $('#crBuildErr').textContent = v.status === 'error' ? I.srv(v.error || t('ed.err')) : '';
   const o = $('#crOpen'); o.hidden = !(v.status === 'done' && v.links?.out); o.href = `#/edit/${encodeURIComponent(v.id)}`;
+  const lg = $('#crLog'); lg.dataset.logId = v.id; lg.classList.toggle('bad', v.status === 'error'); lg.textContent = t(v.status === 'error' ? 'log.btnErr' : 'log.btn');
   const th = $('#crBuildThumb'); const pv = safeUrl(v.links?.previewFinal || v.links?.preview);
   th.style.backgroundImage = pv ? `url("${pv}")` : '';
 }
@@ -321,7 +322,9 @@ function renderList() {
     const del = el('button', 'cr-del', null, { type: 'button', 'aria-label': t('cr.delete', { name: v.sourceName || v.id }), 'data-id': v.id, title: t('ed.delete') });
     del.append(el('span', null, '×', { 'aria-hidden': 'true' }));
     del.disabled = busy;
-    card.append(a, del);
+    const bad = v.status === 'error' || !!v.reviseError;
+    const lg = el('button', 'log-btn cr-log' + (bad ? ' bad' : ''), t(bad ? 'log.btnErr' : 'log.btn'), { type: 'button', 'data-log-kind': 'edit', 'data-log-id': v.id });
+    card.append(a, del, lg);
     return card;
   }) : [el('p', 'cr-empty', t('ed.listEmpty'))]));
 }

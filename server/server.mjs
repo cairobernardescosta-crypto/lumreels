@@ -22,6 +22,10 @@ import { listTemplates, resolveTemplate, parsePackRef, BUILTIN_TEMPLATE_RE } fro
 import { originOk } from '../edit/http.mjs';
 import { isCloneVoice, cloneRef } from '../engine/audio/voice-store.mjs';
 import { handleDraftRoute, initDrafts } from '../packs/drafts-http.mjs';
+import { handleLogRoute, installLogCapture, redact } from './logs.mjs';
+import { readEditJob, EDITS } from '../edit/jobs.mjs';
+
+installLogCapture(ROOT); // log server vào ring buffer (GET /api/logs/server)
 
 const AUDIO_SAMPLES = path.join(ROOT, 'engine', 'audio', 'samples');
 /** File nghe thử (cache trong engine/audio/samples/, chỉ sinh khi chưa có). Trả đường dẫn tuyệt đối. */
@@ -207,7 +211,8 @@ function jobView(job, withLog = false) {
     },
     paths: { dir, prompt: path.join(dir, 'PROMPT.md'), scene: path.join(dir, 'scene', 'index.html') },
   };
-  if (withLog) v.log = readLog(job.id, 120);
+  if (v.error) v.error = redact(v.error);
+  if (withLog) v.log = readLog(job.id, 120).map(redact);
   return v;
 }
 
@@ -241,6 +246,8 @@ const server = http.createServer(async (req, res) => {
     return send(res, 403, { error: 'origin không hợp lệ' });
   }
   try {
+    // ---- Nhật ký (server/logs.mjs): chỉ đọc, đã lọc bí mật ----
+    if (handleLogRoute(req, res, p, url, { send, originOk: (r) => originOk(r, ALLOWED_HOSTS), jobsDir: JOBS, editsDir: EDITS, readJob, readEdit: readEditJob })) return;
     // ---- Gói mẫu .lumpack (packs/http.mjs) ----
     if (await handlePackRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
     // ---- Edit video của bạn (edit/http.mjs) ----
