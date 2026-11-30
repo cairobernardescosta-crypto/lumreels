@@ -14,7 +14,7 @@
 <body>
 <header class="top">
   <div class="brand"><span class="mark" aria-hidden="true"></span>LumReels</div>
-  <p class="tag" data-i18n="top.tag">Chọn mẫu, dán nội dung, AI dựng cảnh, ra MP4 dọc 1080×1920.</p>
+  <p class="tag" data-i18n="top.tag">Chọn mẫu, dán nội dung, AI dựng cảnh, ra MP4 dọc 1080×1920, hoặc khung 16:9, 4:3, 3:4.</p>
   <button type="button" class="ghost packs-open" id="packsOpen" data-packs-open><span data-i18n="pack.mineBtn">Gói của tôi</span></button>
   <div class="lang-sw" role="group" aria-label="Ngôn ngữ giao diện" data-i18n-aria="lang.group">
     <button type="button" data-lang="vi" aria-pressed="true" aria-label="Tiếng Việt" data-i18n-aria="lang.vi">VI</button>
@@ -95,6 +95,14 @@
       </div>
       <div class="hint" id="durHint">Gõ số giây (90) hoặc phút:giây (1:30).</div>
       <div class="warn" id="durWarn" hidden></div>
+      <span class="field" id="ratioLbl"><span data-i18n="ratio.label">Khung hình</span> <span class="opt" id="ratioSize">1080×1920</span></span>
+      <div class="ratios" role="radiogroup" aria-labelledby="ratioLbl" aria-describedby="ratioHint">
+        <button type="button" class="ratio on" role="radio" aria-checked="true" data-ratio="9:16"><i style="--w:9;--h:16" aria-hidden="true"></i><span>9:16</span></button>
+        <button type="button" class="ratio" role="radio" aria-checked="false" data-ratio="16:9"><i style="--w:16;--h:9" aria-hidden="true"></i><span>16:9</span></button>
+        <button type="button" class="ratio" role="radio" aria-checked="false" data-ratio="4:3"><i style="--w:4;--h:3" aria-hidden="true"></i><span>4:3</span></button>
+        <button type="button" class="ratio" role="radio" aria-checked="false" data-ratio="3:4"><i style="--w:3;--h:4" aria-hidden="true"></i><span>3:4</span></button>
+      </div>
+      <div class="hint" id="ratioHint"></div>
       <div id="audioPanel" aria-label="Âm thanh" data-i18n-aria="audio.aria"></div>
       <div class="row">
         <div class="span2">
@@ -183,6 +191,16 @@
           <div class="cr-chips" id="crMusic" role="radiogroup" aria-labelledby="crMusicH"></div>
           <label class="sr" for="edMusicFile" data-i18n="ed.musicFileLabel">File nhạc</label><input type="file" id="edMusicFile" accept="audio/*" hidden />
           <div class="ed-file" id="edMusicName"></div>
+        </div>
+        <div class="cr-blk">
+          <div class="cr-h"><span id="crRatioH" data-i18n="ratio.label">Khung hình</span><small class="mono" id="crRatioSize">1080×1920</small></div>
+          <div class="ratios cr-ratios" id="crRatio" role="radiogroup" aria-labelledby="crRatioH" aria-describedby="crRatioHint">
+            <button type="button" class="ratio on" role="radio" aria-checked="true" data-ratio="9:16"><i style="--w:9;--h:16" aria-hidden="true"></i><span>9:16</span></button>
+            <button type="button" class="ratio" role="radio" aria-checked="false" data-ratio="16:9"><i style="--w:16;--h:9" aria-hidden="true"></i><span>16:9</span></button>
+            <button type="button" class="ratio" role="radio" aria-checked="false" data-ratio="4:3"><i style="--w:4;--h:3" aria-hidden="true"></i><span>4:3</span></button>
+            <button type="button" class="ratio" role="radio" aria-checked="false" data-ratio="3:4"><i style="--w:3;--h:4" aria-hidden="true"></i><span>3:4</span></button>
+          </div>
+          <p class="cr-rhint" id="crRatioHint"></p>
         </div>
         <div class="cr-blk">
           <div class="cr-h"><label for="crLen" data-i18n="cr.len">Độ dài bản ra</label><button type="button" class="cr-link" id="crLenAuto" data-i18n="cr.lenAuto">Tự động</button></div>

@@ -148,12 +148,12 @@
       if (!text) return;
       var fam = firstFamily(cs.fontFamily);
       var base = cs.fontStyle + ' ' + cs.fontWeight + ' 100px ';
-      // Cỡ chữ thật trên khung 1080 (tính cả scale của transform): < 28px khó đọc trên điện thoại.
+      // Cỡ chữ thật trên khung (cạnh ngắn luôn 1080, tính cả scale của transform): < 28px khó đọc trên điện thoại.
       var fs = parseFloat(cs.fontSize) || 0;
       var r = el.getBoundingClientRect();
       var k = el.offsetHeight ? r.height / el.offsetHeight : 1;
       var eff = fs * (k > 0 && isFinite(k) ? k : 1);
-      if (eff > 0 && eff < 28 && r.width > 0 && r.bottom > 0 && r.top < 1920) {
+      if (eff > 0 && eff < 28 && r.width > 0 && r.bottom > 0 && r.top < (window.innerHeight || 1920)) {
         issues.push({ kind: 'FONT_SMALL', text: text.slice(0, 40), font: fam, weight: cs.fontWeight, why: 'cỡ chữ ~' + Math.round(eff) + 'px < 28px, khó đọc trên điện thoại' });
       }
       if (text.indexOf('₫') >= 0) {

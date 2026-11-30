@@ -14,6 +14,7 @@ import { lintScene, syncLib } from '../engine/lib.mjs';
 import { normalizeAudioPrefs, styleFromGuidance } from '../engine/audio/prefs.mjs';
 import { isRestrictedSource } from '../engine/sandbox.mjs';
 import { resolveTemplate, readGuidance } from '../packs/registry.mjs';
+import { normRatio, dimsOf } from '../engine/ratio.mjs';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const JOBS = path.join(ROOT, 'jobs');
@@ -118,7 +119,7 @@ export function fmtDuration(s) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** Tạo job. input = {templateId, content, durationS=8, aspect='9:16', mode, runAt?, source?} */
+/** Tạo job. input = {templateId, content, durationS=8, aspect='9:16' (| ratio: 9:16 · 16:9 · 4:3 · 3:4), mode, runAt?, source?} */
 export function createJob(input) {
   const raw = String(input.templateId || '').trim();
   const t = resolveTemplate(raw);
@@ -130,8 +131,8 @@ export function createJob(input) {
   if (!content) throw new Error('Thiếu nội dung');
   if (content.length > 4000) throw new Error('Nội dung quá dài (tối đa 4000 ký tự)');
   const durationS = parseDuration(input.durationS);
-  const aspect = input.aspect || '9:16';
-  if (aspect !== '9:16') throw new Error('Hiện chỉ hỗ trợ 9:16 (1080x1920)');
+  const aspect = normRatio(input.aspect ?? input.ratio);
+  const { width, height } = dimsOf(aspect);
   let mode = input.mode === 'agent' ? 'manual' : (input.mode || 'manual');
   if (!MODES.includes(mode)) throw new Error(`Chế độ không hợp lệ: ${mode} (auto|api|claude|manual|agent)`);
   const runAt = parseRunAt(input.runAt);
@@ -148,13 +149,13 @@ export function createJob(input) {
   if (hasRef) fs.copyFileSync(sheet, path.join(dir, 'ref-sheet.jpg'));
   const job = {
     id, templateId, templateTitle: tpl.name, templateSource: t.source, ...(t.packId ? { packId: t.packId } : {}), restricted: isRestrictedSource(t.source),
-    content, durationS, aspect, mode, hasRef, audio, model,
+    content, durationS, aspect, width, height, mode, hasRef, audio, model,
     status: runAt && new Date(runAt) > new Date() ? 'scheduled' : 'queued',
     runAt, source: input.source || 'api', createdAt: new Date().toISOString(),
   };
   fs.writeFileSync(path.join(dir, 'PROMPT.md'), buildPrompt(job));
   writeJob(job);
-  logTo(job)(`tạo job: mẫu ${templateId} "${tpl.name}", ${durationS}s, chế độ ${mode}, model ${model.alias} (${model.why})${runAt ? ', hẹn ' + runAt : ''} (từ ${job.source})`);
+  logTo(job)(`tạo job: mẫu ${templateId} "${tpl.name}", ${durationS}s, khung ${aspect} (${width}×${height}), chế độ ${mode}, model ${model.alias} (${model.why})${runAt ? ', hẹn ' + runAt : ''} (từ ${job.source})`);
   return job;
 }
 
@@ -195,7 +196,7 @@ export function validateBatch(input) {
   if (!content) throw new Error('Thiếu nội dung');
   if (content.length > 4000) throw new Error('Nội dung quá dài (tối đa 4000 ký tự)');
   parseDuration(input.durationS);
-  if ((input.aspect || '9:16') !== '9:16') throw new Error('Hiện chỉ hỗ trợ 9:16 (1080x1920)');
+  normRatio(input.aspect ?? input.ratio);
   const mode = input.mode === 'agent' ? 'manual' : (input.mode || 'manual');
   if (!MODES.includes(mode)) throw new Error(`Chế độ không hợp lệ: ${mode} (auto|api|claude|manual|agent)`);
   parseRunAt(input.runAt);
@@ -209,6 +210,9 @@ export function createJobs(input) {
   const { templateIds: _ignored, ...common } = input;
   return ids.map((templateId) => createJob({ ...common, templateId }));
 }
+
+/** Kích thước khung của job (job cũ không có aspect → 9:16). */
+export function jobDims(job) { return dimsOf(job?.aspect || '9:16'); }
 
 /** Job có chạy khoá không (L1–L4): mẫu không phải gốc luôn khoá; mẫu gốc theo cờ LUMREELS_RESTRICT (tính lúc chạy). */
 export function jobRestricted(job) {
@@ -309,7 +313,7 @@ export function submitScene(id, html, brief) {
   const prev = fs.existsSync(file) ? fs.readFileSync(file) : null;
   fs.writeFileSync(file, html);
   syncLib(sceneDir);
-  const lint = lintScene(sceneDir, { restricted: jobRestricted(job) });
+  const lint = lintScene(sceneDir, { restricted: jobRestricted(job), expect: jobDims(job) });
   if (lint.errors.length) {
     if (prev) fs.writeFileSync(file, prev); else fs.rmSync(file);
     return { ok: false, errors: lint.errors, warnings: lint.warnings };
@@ -328,7 +332,7 @@ export async function previewJob(id) {
   if (!job) throw new Error('Không thấy job ' + id);
   const dir = jobDir(id);
   if (!fs.existsSync(path.join(dir, 'scene', 'index.html'))) return { ok: false, errors: ['chưa có scene/index.html'] };
-  return preview(path.join(dir, 'scene'), path.join(dir, 'preview.jpg'), logTo(job), { restricted: jobRestricted(job) });
+  return preview(path.join(dir, 'scene'), path.join(dir, 'preview.jpg'), logTo(job), { restricted: jobRestricted(job), expect: jobDims(job) });
 }
 
 /** Preview + render một job đã có scene/index.html. */
@@ -342,7 +346,7 @@ export async function renderJob(id, { quality = 'looks', audio, claimed = false 
     if (!fs.existsSync(path.join(dir, 'scene', 'index.html'))) return setStatus(job, 'error', { error: 'chưa có scene/index.html' });
     const restricted = jobRestricted(job);
     job = setStatus(job, 'previewing');
-    const pv = await preview(path.join(dir, 'scene'), path.join(dir, 'preview.jpg'), log, { restricted });
+    const pv = await preview(path.join(dir, 'scene'), path.join(dir, 'preview.jpg'), log, { restricted, expect: jobDims(job) });
     if (!pv.ok) return setStatus(job, 'error', { error: pv.errors.join('; ') });
     job = setStatus(job, 'rendering');
     // job.audio: chuỗi = file âm thanh ghép thẳng (cũ); object = tuỳ chọn {music, voice, sfx} áp lên scene/audio.json
@@ -350,7 +354,7 @@ export async function renderJob(id, { quality = 'looks', audio, claimed = false 
     // gói đã gỡ: không đọc được guidance nữa → bỏ fallbackStyle (cảnh + PROMPT.md đã có sẵn trong job)
     const g = readGuidance(job.templateId);
     const audioPrefs = job.audio && typeof job.audio === 'object' ? { ...job.audio, ...(g ? { fallbackStyle: styleFromGuidance(g) } : {}) } : undefined;
-    const rr = await render(path.join(dir, 'scene'), path.join(dir, 'out.mp4'), { quality, audio: audioFile, audioPrefs, log, restricted });
+    const rr = await render(path.join(dir, 'scene'), path.join(dir, 'out.mp4'), { quality, audio: audioFile, audioPrefs, log, restricted, expect: jobDims(job) });
     if (!rr.ok) return setStatus(job, 'error', { error: rr.errors.join('; ') });
     const v = rr.probe?.streams?.find((s) => s.width) || {};
     const output = { mp4: 'out.mp4', preview: 'preview.jpg', width: v.width, height: v.height, fps: v.r_frame_rate, duration: Number(rr.probe?.format?.duration) };

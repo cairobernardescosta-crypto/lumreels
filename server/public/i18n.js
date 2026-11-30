@@ -6,7 +6,7 @@
   const S = (n) => (n === 1 ? '' : 's');
   const vi = {
     'meta.title': 'LumReels — dựng video dọc từ mẫu',
-    'top.tag': 'Chọn mẫu, dán nội dung, AI dựng cảnh, ra MP4 dọc 1080×1920.',
+    'top.tag': 'Chọn mẫu, dán nội dung, AI dựng cảnh, ra MP4 dọc 1080×1920, hoặc khung 16:9, 4:3, 3:4.',
     'lang.group': 'Ngôn ngữ giao diện',
     'lang.vi': 'Tiếng Việt (VI)',
     'lang.en': 'Tiếng Anh (EN)',
@@ -764,6 +764,20 @@
     'gfx.counter': 'Số đếm', 'gfx.bar_chart': 'Biểu đồ cột', 'gfx.compare': 'So sánh', 'gfx.spec_table': 'Bảng',
     'gfx.checklist': 'Checklist', 'gfx.price_tag': 'Tem giá', 'gfx.sticker': 'Sticker', 'gfx.line_chart': 'Biểu đồ đường', 'gfx.title_card': 'Thẻ tiêu đề',
 
+    // ---- tỉ lệ khung ----
+    'ratio.label': 'Khung hình',
+    'ratio.hint.9x16': 'Dọc: Reels, Shorts, TikTok. Mẫu viết cho khung này.',
+    'ratio.hint.16x9': 'Ngang: YouTube, màn hình máy tính. AI tự xếp lại bố cục (chia cột), nên xem trước khi đăng.',
+    'ratio.hint.4x3': 'Ngang gần vuông: slide, màn hình cũ. AI tự xếp lại bố cục, nên xem trước khi đăng.',
+    'ratio.hint.3x4': 'Dọc thấp: bài feed Facebook/Instagram. Bố cục mẫu nén lại theo chiều cao.',
+    'cr.ratioSame': 'Clip đã đúng khung này: giữ nguyên, không cắt.',
+    'cr.ratioHint.9x16': 'Dọc cho Reels, Shorts, TikTok. Clip ngang sẽ được cắt theo mặt người nói.',
+    'cr.ratioHint.16x9': 'Ngang cho YouTube. Clip dọc sẽ được cắt theo mặt (hình phóng to, kém nét hơn).',
+    'cr.ratioHint.4x3': 'Ngang gần vuông. Khung cắt đi theo mặt người nói.',
+    'cr.ratioHint.3x4': 'Dọc thấp cho bài feed. Khung cắt đi theo mặt người nói.',
+    'st.ratioAria': 'Khung hình (tỉ lệ bản ra)',
+    'st.ratioPending': 'Xem trước khung {r}: hình cắt giữa, mặt và đồ hoạ đặt lại khi xuất bản',
+    'st.ratioChanged': 'Đổi khung {r}. Bấm Xuất bản mới để dựng lại theo khung này.',
     // ---- nhật ký (log-panel.js) ----
     'log.btn': 'Nhật ký', 'log.btnErr': 'Xem lỗi', 'log.appBtn': 'Nhật ký app',
     'log.title': 'Nhật ký', 'log.titleServer': 'Nhật ký app', 'log.subServer': 'Log server gần nhất (chỉ trong máy này)',
@@ -794,7 +808,7 @@
 
   const en = {
     'meta.title': 'LumReels — vertical videos from templates',
-    'top.tag': 'Pick a template, paste your text, AI builds the scenes. Out comes a 1080×1920 vertical MP4.',
+    'top.tag': 'Pick a template, paste your text, AI builds the scenes. Out comes a 1080×1920 vertical MP4, or 16:9, 4:3, 3:4.',
     'lang.group': 'Interface language',
     'lang.vi': 'Vietnamese (VI)',
     'lang.en': 'English (EN)',
@@ -1552,6 +1566,20 @@
     'gfx.counter': 'Counter', 'gfx.bar_chart': 'Bar chart', 'gfx.compare': 'Compare', 'gfx.spec_table': 'Table',
     'gfx.checklist': 'Checklist', 'gfx.price_tag': 'Price tag', 'gfx.sticker': 'Sticker', 'gfx.line_chart': 'Line chart', 'gfx.title_card': 'Title card',
 
+    // ---- aspect ratio ----
+    'ratio.label': 'Frame',
+    'ratio.hint.9x16': 'Vertical: Reels, Shorts, TikTok. Templates are written for this frame.',
+    'ratio.hint.16x9': 'Landscape: YouTube, desktop screens. The AI rearranges the layout (into columns); check it before posting.',
+    'ratio.hint.4x3': 'Near-square landscape: slides, older screens. The AI rearranges the layout; check it before posting.',
+    'ratio.hint.3x4': 'Short vertical: Facebook/Instagram feed posts. The template layout is squeezed to the height.',
+    'cr.ratioSame': 'The clip already has this frame: kept as is, no crop.',
+    'cr.ratioHint.9x16': 'Vertical for Reels, Shorts, TikTok. A landscape clip is cropped around the speaker.',
+    'cr.ratioHint.16x9': 'Landscape for YouTube. A vertical clip is cropped around the face (zoomed in, less sharp).',
+    'cr.ratioHint.4x3': 'Near-square landscape. The crop follows the speaker.',
+    'cr.ratioHint.3x4': 'Short vertical for feed posts. The crop follows the speaker.',
+    'st.ratioAria': 'Frame (output aspect ratio)',
+    'st.ratioPending': 'Previewing {r}: centre crop, face and graphics are placed when you publish',
+    'st.ratioChanged': 'Frame set to {r}. Hit Publish new to rebuild in this frame.',
     // ---- log panel ----
     'log.btn': 'Log', 'log.btnErr': 'See error', 'log.appBtn': 'App log',
     'log.title': 'Log', 'log.titleServer': 'App log', 'log.subServer': 'Latest server log (this computer only)',

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // node engine/render.mjs <sceneDir> -o out.mp4 [--audio nhac.mp3] [--quality draft|looks|delivery]
-// MP4 H.264 1080x1920 30fps qua HyperFrames. --audio: ghép 1 file âm thanh (giọng đọc/nhạc) sau khi render hình.
+// MP4 H.264 30fps qua HyperFrames, cỡ theo #root của cảnh (1080x1920 hoặc khung khác: engine/ratio.mjs). --audio: ghép 1 file âm thanh (giọng đọc/nhạc) sau khi render hình.
 // Có <sceneDir>/audio.json thì tự trộn nhạc + sfx + lời (engine/audio/) và ghép; bản không tiếng giữ ở out.silent.mp4.
 // Khoá như preview.mjs: LUMREELS_JAIL (thoát mã 2 nếu cảnh / file ra / --audio ngoài jail), CSP, Chromium không mạng.
 import fs from 'node:fs';
@@ -12,13 +12,13 @@ import { loadAudioSpec, addAudio } from './audio/mix.mjs';
 import { applyAudioPrefs } from './audio/prefs.mjs';
 import { assertJail, withCsp, offlineEnv, lockEngine, JailError } from './sandbox.mjs';
 
-export async function render(sceneDir, outFile, { audio, audioPrefs, quality = 'looks', log = console.log, restricted = !!process.env.LUMREELS_JAIL } = {}) {
+export async function render(sceneDir, outFile, { audio, audioPrefs, quality = 'looks', log = console.log, restricted = !!process.env.LUMREELS_JAIL, expect = null } = {}) {
   sceneDir = path.resolve(sceneDir);
   outFile = path.resolve(outFile || path.join(sceneDir, 'out.mp4'));
   assertJail([sceneDir, outFile, audio && path.resolve(audio)]);
   if (!fs.existsSync(path.join(sceneDir, 'index.html'))) return { ok: false, errors: [`Không thấy ${path.join(sceneDir, 'index.html')}`] };
   syncLib(sceneDir);
-  const lint = lintScene(sceneDir, { restricted });
+  const lint = lintScene(sceneDir, { restricted, expect });
   const lock = lockEngine(restricted);
   for (const w of lint.warnings) log('CẢNH BÁO: ' + w);
   if (lint.errors.length) {
@@ -26,7 +26,7 @@ export async function render(sceneDir, outFile, { audio, audioPrefs, quality = '
     return { ok: false, errors: lint.errors };
   }
   const { width, height } = lint.meta;
-  if (width !== 1080 || height !== 1920) log(`CẢNH BÁO: kích thước ${width}x${height}, mặc định là 1080x1920`);
+  if (!expect && (width !== 1080 || height !== 1920)) log(`kích thước ${width}x${height} (không phải 9:16 mặc định)`);
   // scene/audio.json (nhạc + sfx + lời tự tổng hợp) → render hình ra out.silent.mp4 rồi trộn + ghép vào out.mp4.
   // --audio file (ghép thẳng 1 file) được ưu tiên hơn audio.json.
   let audioSpec = null;

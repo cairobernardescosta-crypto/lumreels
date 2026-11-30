@@ -137,13 +137,14 @@ server.registerTool('create_video', {
     model: z.enum(['auto', 'opus', 'sonnet', 'haiku']).optional().describe('Model viết cảnh (chế độ auto). auto = Opus cho mẫu 3D/shader, Sonnet cho mẫu 2D.'),
     durationS: z.union([z.number().min(3).max(MAX_DURATION_S), z.string().regex(/^\s*\d{1,4}\s*s?\s*$|^\s*\d{1,2}:[0-5]\d\s*$/)]).optional()
       .describe('Thời lượng: 3 giây → 10 phút; số giây (90) hoặc "phút:giây" ("1:30"). Mặc định 8. > 60s: chia nhiều cảnh, render lâu (8s video ≈ 20–60s render) và tốn token hơn.'),
+    ratio: z.enum(['9:16', '16:9', '4:3', '3:4']).optional().describe('Tỉ lệ khung: 9:16 = 1080×1920 (mặc định, Reels/Shorts/TikTok), 16:9 = 1920×1080 (YouTube), 4:3 = 1440×1080, 3:4 = 1080×1440 (feed). Mẫu viết cho khung dọc; khung khác AI tự xếp lại bố cục.'),
     runAt: z.string().optional(),
     audio: audioSchema.optional().describe('Âm thanh. Mặc định {music:"auto", voice:"auto", sfx:true}: AI chọn nhạc/tiếng động theo mẫu, chỉ đọc lời khi mẫu có narration.'),
   },
-}, async ({ templateId, templateIds, content, mode, model, durationS, runAt, audio }) => {
+}, async ({ templateId, templateIds, content, mode, model, durationS, ratio, runAt, audio }) => {
   if (templateId && templateIds) return fail('Chỉ truyền 1 trong 2: templateId hoặc templateIds');
   if (!templateId && !templateIds) return fail('Thiếu templateId (1 mẫu) hoặc templateIds (nhiều mẫu)');
-  const common = { content, durationS, mode: mode === 'agent' ? 'manual' : 'auto', model, runAt, source: 'mcp', audio };
+  const common = { content, durationS, aspect: ratio, mode: mode === 'agent' ? 'manual' : 'auto', model, runAt, source: 'mcp', audio };
   if (templateIds && templateIds.length > 1) {
     let jobs;
     try { jobs = createJobs({ ...common, templateIds }); } catch (e) { return fail(e.message); }
@@ -217,7 +218,7 @@ server.registerTool('preview_job', {
 
 server.registerTool('render_job', {
   title: 'Render MP4',
-  description: 'Preview + render MP4 1080×1920 30fps (video 8 giây mất khoảng 20–60 giây; video dài tăng theo tỉ lệ), rồi chép ra OUTPUT_DIR nếu có. Chờ tối đa ~110 giây; lâu hơn thì trả trạng thái và mày gọi get_job.',
+  description: 'Preview + render MP4 30fps theo khung của job (1080×1920 mặc định; 16:9/4:3/3:4 nếu tạo với ratio) (video 8 giây mất khoảng 20–60 giây; video dài tăng theo tỉ lệ), rồi chép ra OUTPUT_DIR nếu có. Chờ tối đa ~110 giây; lâu hơn thì trả trạng thái và mày gọi get_job.',
   inputSchema: { jobId: z.string().regex(/^[\w-]{1,80}$/) },
 }, async ({ jobId }) => {
   try {
@@ -333,7 +334,7 @@ const editSummary = (id) => {
 server.registerTool('edit_video', {
   title: 'Dựng lại video tự quay (Edit video)',
   description: [
-    'Dựng lại 1 video người dùng TỰ QUAY (nói trước máy, tiếng Việt) theo 1 kiểu edit: cắt ngập ngừng/nói lại (LLM), phụ đề tiếng Việt, zoom, reframe 9:16, nhạc tự hạ khi nói, sfx, −14 LUFS → MP4 1080×1920.',
+    'Dựng lại 1 video người dùng TỰ QUAY (nói trước máy, tiếng Việt) theo 1 kiểu edit: cắt ngập ngừng/nói lại (LLM), phụ đề tiếng Việt, zoom, reframe theo mặt về khung ratio (9:16 mặc định, hoặc 16:9 / 4:3 / 3:4), nhạc tự hạ khi nói, sfx, −14 LUFS → MP4 (1080×1920 khi 9:16).',
     'Chạy ở tiến trình nền (vài phút: video 35 giây ≈ 3–4 phút trên RTX 3070 Ti). Trả editId ngay; gọi get_edit để xem tiến độ và đường dẫn MP4.',
     'Cần cài 1 lần: node edit/setup.mjs. style: ' + (() => { try { return editStyles().map((x) => `${x.id} (${x.name})`).join(', '); } catch { return 'sach-gon, phu-de-nay-mau'; } })() + '.',
   ].join(' '),
@@ -345,8 +346,9 @@ server.registerTool('edit_video', {
     names: z.array(z.string()).max(40).optional().describe('tên riêng/thuật ngữ viết đúng, để LLM sửa chữ máy nghe sai (vd ["Lumfin"])'),
     draft: z.boolean().optional().describe('true: phụ đề nháp PIL (nhanh hơn ~1 phút)'),
     target: z.number().int().min(15).max(180).optional().describe('clip dài (5–20 phút): số giây short muốn ra (vd 45); LLM chọn các đoạn hay nhất có hook và kết, rồi mới cắt ngập ngừng'),
+    ratio: z.enum(['9:16', '16:9', '4:3', '3:4']).optional().describe('tỉ lệ khung bản ra: 9:16 = 1080×1920 (mặc định), 16:9 = 1920×1080, 4:3 = 1440×1080, 3:4 = 1080×1440. Reframe theo mặt; clip đã đúng khung thì không cắt.'),
   },
-}, async ({ path: video, style, music, notes, names, draft, target }) => {
+}, async ({ path: video, style, music, notes, names, draft, target, ratio }) => {
   try {
     const ready = editReady();
     if (!ready.ready) return fail(ready.note);
@@ -359,7 +361,7 @@ server.registerTool('edit_video', {
         musicFile = f;
       } else musicFile = music;
     }
-    const job = await createEdit({ video, style, music: musicFile, content: notes, names, draft, target });
+    const job = await createEdit({ video, style, ratio, music: musicFile, content: notes, names, draft, target });
     const p = spawn(process.execPath, [path.join(ROOT, 'cli.mjs'), 'edit-run', job.id], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
     p.unref();
     return { content: [json({ ...editSummary(job.id), note: 'Đang dựng ở tiến trình nền. Gọi get_edit sau 1–2 phút.' })] };

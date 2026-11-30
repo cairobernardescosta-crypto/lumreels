@@ -6,6 +6,36 @@ import { detectLang, voiceLang, DEFAULT_VOICE_EN } from '../engine/audio/voice.m
 import { isCloneVoice } from '../engine/audio/voice-store.mjs';
 import crypto from 'node:crypto';
 import { readGuidance, wrapUntrusted } from '../packs/registry.mjs';
+import { normRatio, dimsOf, safeArea } from '../engine/ratio.mjs';
+
+/**
+ * Luật khung khi job KHÔNG phải 9:16: guidance (143 mẫu) và AUTHORING viết cho khung dọc 1080×1920 — không sửa từng file,
+ * thay vào đó 1 khối luật chung: thay cỡ khung, đổi toạ độ, cỡ chữ theo cạnh ngắn, vùng an toàn, cách xếp lại bố cục.
+ */
+export function ratioRule(aspect) {
+  const r = normRatio(aspect);
+  if (r === '9:16') return '';
+  const { width: W, height: H } = dimsOf(r);
+  const sa = safeArea(r);
+  const L = Math.round(sa.x0 * W); const T = Math.round(sa.y0 * H); const B = Math.round((1 - sa.y1) * H);
+  const land = W > H;
+  const layout = land ? `- **Xếp lại bố cục cho khung ngang** (guidance xếp mọi thứ chồng theo chiều dọc; khung này thấp ${H}px và rộng ${W}px):
+  - Khối chồng dọc (tiêu đề trên → hình/chủ thể giữa → số/chữ dưới) → **xếp thành cột**: chủ thể/hình minh hoạ một bên (~45–55% bề ngang), chữ + số bên kia, canh giữa theo chiều dọc. Hoặc: tiêu đề chạy ngang trên cùng, bên dưới chia 2 cột.
+  - Danh sách / thẻ / bước xếp dọc nhiều dòng → lưới 2–3 cột hoặc 1 hàng ngang; tối đa 3–4 dòng mỗi cột.
+  - Biểu đồ cột/đường/thanh tiến độ: trải theo bề ngang, cao ≤ 55% khung; nhãn trục không dưới 28px.
+  - Chủ thể tròn/vuông (đồng hồ, vòng, heo đất, mô hình 3D): giữ đúng tỉ lệ, KHÔNG kéo giãn theo bề ngang; cạnh lớn nhất ≤ 70% chiều cao khung. Three.js: \`camera.aspect = ${W}/${H}\`, renderer.setSize(${W}, ${H}); camera đặt sao cho chủ thể vẫn nằm trọn trong khung thấp.
+  - Chuyển động trượt dọc dài (cuộn, rơi) → rút quãng đường theo chiều cao mới; có thể đổi thành trượt ngang nếu hợp chất mẫu.` : `- **Khung thấp hơn 9:16** (${H}px thay vì 1920): giữ bố cục dọc của guidance nhưng nén khoảng trống — mọi mốc y ×${(H / 1920).toFixed(2)}; khối cao (biểu đồ, danh sách) thu khoảng đệm trước, chưa đủ thì thu khối ≤ 15%; KHÔNG thu chữ dưới mức tối thiểu, bớt dòng phụ nếu chật.`;
+  return `
+## Khung ${r} = ${W}×${H} (guidance + AUTHORING viết cho khung dọc 1080×1920 — áp luật dưới, luật này thắng)
+- **Cỡ khung**: mọi chỗ ghi 1080×1920 (khung mẫu HTML, \`<meta viewport>\`, html/body/#root, \`data-width\`/\`data-height\`, \`VideoScene.define({ width, height })\`, thuộc tính width/height của canvas, renderer WebGL) → **${W}×${H}**. Engine từ chối cảnh nếu #root sai cỡ.
+- **Toạ độ px** trong guidance tính trên khung 1080 rộng × 1920 cao: vị trí ngang ×${(W / 1080).toFixed(3)}, vị trí dọc ×${(H / 1920).toFixed(3)}; với phần tử không được méo (chữ, hình tròn, ảnh, chủ thể) thì chỉ dời tâm, giữ nguyên cỡ.
+- **Cỡ chữ theo cạnh ngắn**: cạnh ngắn vẫn là ${Math.min(W, H)}px nên cỡ chữ px của guidance giữ nguyên; chỉ thu khi khối chữ không vừa chỗ, không dưới 28px (chữ chính ≥ 40px, số/tiêu đề chính ≥ 72px). Dòng chữ dài thì xuống dòng hoặc rút gọn cho vừa vùng an toàn.
+- **Vùng an toàn**: chữ và phần tử chính nằm trong lề trái/phải ≥ ${L}px, trên ≥ ${T}px, dưới ≥ ${B}px. Nền, hoạ tiết full-bleed phải phủ hết ${W}×${H} (tính lại số ô lưới/hạt/sọc theo cả W lẫn H, không để mép trống).
+${layout}
+- \`ref-sheet.jpg\` (nếu có) là khung dọc: chỉ lấy chất liệu, màu, kiểu chữ, nhịp; KHÔNG chép bố cục dọc của nó.
+- **Tự kiểm thêm** (preview.jpg là lưới 4×4 khung ${W}×${H}): không chữ nào bị cắt mép hay tràn khung, không phần tử đè nhau, không vùng trống lớn (> 40% khung) kéo dài, chủ thể không bị méo.
+`;
+}
 
 const fmt = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -89,6 +119,7 @@ export function buildPrompt(job) {
   const guidance = full ? guidanceRaw : slimGuidance(guidanceRaw, job.durationS);
   const authoring = full ? authoringRaw : slimAuthoring(authoringRaw, guidanceRaw);
   const D = job.durationS;
+  const { width: FW, height: FH } = dimsOf(normRatio(job.aspect));
   const scaleNote = D === 8
     ? 'Thời lượng 8 giây: bám đúng bảng §6 Dòng thời gian của guidance.'
     : `Thời lượng ${D} giây (guidance viết cho 8 giây): nếu ${D} < 8 thì co các mốc §6 theo tỉ lệ ${D}/8; nếu ${D} > 8 thì làm theo §10 "Khi nội dung dài hơn 8 giây".`;
@@ -110,7 +141,7 @@ ${wrapUntrusted(guidance, crypto.randomBytes(8).toString('hex'), `GUIDANCE mẫu
   return `# Việc: dựng 1 cảnh video từ mẫu ${job.templateId} "${job.templateTitle}"
 
 Mày là AI dựng cảnh. Thư mục làm việc hiện tại là thư mục job \`${job.id}\`.
-Đầu ra: \`brief.json\`, \`scene/index.html\` (1080×1920, ${D}s, 30fps) và \`scene/audio.json\` (nhạc + tiếng động), cùng phong cách mẫu, nội dung của người dùng.
+Đầu ra: \`brief.json\`, \`scene/index.html\` (${FW}×${FH}${FW !== 1080 || FH !== 1920 ? ` — khung ${job.aspect}, xem mục "Khung" bên dưới` : ''}, ${D}s, 30fps) và \`scene/audio.json\` (nhạc + tiếng động), cùng phong cách mẫu, nội dung của người dùng.
 
 ## Nội dung người dùng (nguyên văn)
 """
@@ -142,7 +173,7 @@ ${guidanceBlock}
 - **Đúng kỹ thuật**: frontmatter \`technique\` của guidance có \`three\` hoặc \`webgl-shader\` thì PHẢI dựng phần đó bằng Three.js / shader WebGL thật (./lib/vendor/three.module.js), không hạ xuống 2D phẳng. Chỉ được đổi nếu ghi rõ lý do trong brief.json (trường \`technique_note\`).
 - Font: chỉ dùng font trong AUTHORING §4, theo bảng ánh xạ ở đó.
 - **Âm thanh (bắt buộc)**: ghi kèm \`scene/audio.json\` theo AUTHORING §9 — thiếu file này video ra không tiếng. Chọn \`music.style\` hợp §9 "Âm thanh" của guidance; 6–15 sfx cho 8 giây (video dài hơn thì tăng theo tỉ lệ) đặt \`t\` đúng các mốc chuyển động mày vừa viết trong \`render(t)\`; \`voice\` chỉ khi frontmatter guidance có \`narration: true\`, mỗi câu ngắn, đọc xong trước mốc câu sau. Hệ thống tự trộn và ghép lúc render.
-${audioRule(job.audio, job.content)}
+${audioRule(job.audio, job.content)}${ratioRule(job.aspect)}
 Chỉ được: đọc/ghi/sửa file TRONG thư mục job này (đường dẫn tương đối \`./…\`), chạy đúng lệnh preview ở bước 4 (đối số chỉ trỏ vào \`scene\` và file trong thư mục job). Không đọc file ngoài thư mục job, không cài gì, không gọi mạng.${longNote}
 
 ${untrusted ? '' : `---

@@ -84,7 +84,8 @@ function badFetches(html) {
 }
 
 /** Kiểm nhanh index.html theo AUTHORING.md. Trả {errors, warnings, meta}. restricted: thêm luật L4 của mẫu chạy khoá. */
-export function lintScene(sceneDir, { restricted = false } = {}) {
+/** expect: {width, height} của job (tỉ lệ khung đã chọn) → #root phải đúng cỡ đó. */
+export function lintScene(sceneDir, { restricted = false, expect = null } = {}) {
   const errors = [];
   const warnings = [];
   const file = path.join(sceneDir, 'index.html');
@@ -109,6 +110,13 @@ export function lintScene(sceneDir, { restricted = false } = {}) {
     if (!(meta.duration > 0)) errors.push('#root thiếu data-duration (giây).');
     if (!meta.width || !meta.height) errors.push('#root thiếu data-width / data-height.');
     if (!rootTag[0].includes('data-composition-id')) errors.push('#root thiếu data-composition-id="main".');
+    if (expect && meta.width && meta.height && (meta.width !== expect.width || meta.height !== expect.height)) {
+      errors.push(`Khung ${meta.width}×${meta.height} sai: job này chọn khung ${expect.width}×${expect.height}. Sửa data-width/data-height của #root, kích thước html/body/#root và width/height trong VideoScene.define.`);
+    }
+    const def = html.match(/VideoScene\.define\s*\(\s*\{[^]*?\bwidth\s*:\s*(\d+)\s*,\s*height\s*:\s*(\d+)/);
+    if (def && meta.width && meta.height && (Number(def[1]) !== meta.width || Number(def[2]) !== meta.height)) {
+      errors.push(`VideoScene.define width/height (${def[1]}×${def[2]}) không khớp #root (${meta.width}×${meta.height}).`);
+    }
   }
   if (restricted) {
     for (const [re, name] of RESTRICTED_PATTERNS) if (re.test(html)) errors.push(`Cảnh chạy khoá không được dùng ${name} (chỉ dùng ./lib, không gọi mạng, không mở trang khác).`);
@@ -159,7 +167,7 @@ export function lintFonts(html) {
     warnings.push('Có ký hiệu "₫": nhiều font vẽ sai hoặc lệch dòng → viết "đ" (vd 3.000.000đ) hoặc "VNĐ" (AUTHORING §5).');
   }
   for (const m of html.matchAll(/font-size\s*:\s*(\d+(?:\.\d+)?)px/g)) {
-    if (Number(m[1]) < 28) { warnings.push(`Có font-size ${m[1]}px < 28px: chữ quá nhỏ trên khung 1080 (tối thiểu 28px, chữ chính ≥ 40px).`); break; }
+    if (Number(m[1]) < 28) { warnings.push(`Có font-size ${m[1]}px < 28px: chữ quá nhỏ trên cạnh ngắn 1080 (tối thiểu 28px, chữ chính ≥ 40px).`); break; }
   }
   if (/-webkit-text-stroke/.test(html) && !/paint-order\s*:\s*stroke/.test(html)) {
     warnings.push('Có -webkit-text-stroke mà không có paint-order: stroke fill → viền ăn vào trong nét chữ. Thêm paint-order: stroke fill (AUTHORING §5).');

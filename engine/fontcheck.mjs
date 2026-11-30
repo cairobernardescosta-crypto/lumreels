@@ -59,7 +59,14 @@ export async function fontCheck(sceneDir, { log = () => {}, times, readOnly = fa
   const errors = [];
   try {
     const page = await browser.newPage();
-    await page.setViewport({ width: 1080, height: 1920 });
+    // cỡ khung theo #root của cảnh (9:16 1080×1920, 16:9 1920×1080, 4:3 1440×1080, 3:4 1080×1440)
+    let vw = 1080; let vh = 1920;
+    try {
+      const tag = (fs.readFileSync(path.join(sceneDir, 'index.html'), 'utf8').match(/<div[^>]*id=["']root["'][^>]*>/i) || [''])[0];
+      const w = Number((tag.match(/data-width=["'](\d+)/) || [])[1]); const h = Number((tag.match(/data-height=["'](\d+)/) || [])[1]);
+      if (w >= 200 && h >= 200 && w <= 4096 && h <= 4096) { vw = w; vh = h; }
+    } catch { /* giữ 9:16 */ }
+    await page.setViewport({ width: vw, height: vh });
     page.on('pageerror', (e) => errors.push(String(e.message || e).slice(0, 200)));
     // Shader GLSL không biên dịch: Three.js chỉ in console.error, cảnh vẫn chạy nhưng mất hiệu ứng (AUTHORING §10.10).
     let shaderErrs = 0;

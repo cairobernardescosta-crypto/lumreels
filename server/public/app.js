@@ -49,6 +49,31 @@
     : b < 7200 ? `${Math.max(1, Math.round(a / 60))}–${Math.round(b / 60)} ${t('unit.min')}` : `${dec(a / 3600)}–${dec(b / 3600)} ${t('unit.hour')}`);
   const durS = () => parseDur($('#duration').value).s;
 
+  // Tỉ lệ khung: 9:16 (mặc định) · 16:9 · 4:3 · 3:4 — cùng bảng với engine/ratio.mjs
+  const RATIO_DIMS = { '9:16': [1080, 1920], '16:9': [1920, 1080], '4:3': [1440, 1080], '3:4': [1080, 1440] };
+  let ratio = '9:16';
+  try { const r = localStorage.getItem('lumreels.ratio'); if (RATIO_DIMS[r]) ratio = r; } catch { /* bỏ qua */ }
+  function setRatio(r, focus) {
+    if (!RATIO_DIMS[r]) return;
+    ratio = r;
+    try { localStorage.setItem('lumreels.ratio', r); } catch { /* bỏ qua */ }
+    document.querySelectorAll('.ratio[data-ratio]').forEach((b) => { const on = b.dataset.ratio === r; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+    paintRatio();
+  }
+  function paintRatio() {
+    const [w, h] = RATIO_DIMS[ratio];
+    $('#ratioSize').textContent = `${w}×${h}`;
+    $('#ratioHint').textContent = t('ratio.hint.' + ratio.replace(':', 'x'));
+  }
+  document.querySelectorAll('.ratio[data-ratio]').forEach((b) => b.addEventListener('click', () => setRatio(b.dataset.ratio)));
+  document.querySelector('.ratios').addEventListener('keydown', (e) => {
+    const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+    if (!(e.key in keys)) return;
+    e.preventDefault();
+    const ids = Object.keys(RATIO_DIMS); const i = ids.indexOf(ratio);
+    setRatio(ids[(i + keys[e.key] + ids.length) % ids.length], true);
+  });
+
   let templates = [];
   let templatesState = 'loading'; // loading | ok | error
   // Mẫu đang chọn (theo thứ tự bấm). Chế độ thường: tối đa 1. "Chọn nhiều mẫu": tối đa MAX_PICK, mỗi mẫu 1 job.
@@ -342,7 +367,7 @@
     if (!picks.length) return;
     btn.disabled = true; btn.classList.add('busy'); btn.querySelector('span').textContent = t('go.sending');
     const batch = picks.length > 1;
-    const common = { content: $('#content').value, durationS: durS(), mode: $('#mode').value, model: $('#model').value, runAt: runAtValue(), audio: window.LumAudio?.value() };
+    const common = { content: $('#content').value, durationS: durS(), aspect: ratio, mode: $('#mode').value, model: $('#model').value, runAt: runAtValue(), audio: window.LumAudio?.value() };
     try {
       const r = await fetch(batch ? '/api/jobs/batch' : '/api/jobs', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -421,12 +446,13 @@
       : `<span>${esc(t(running ? 'job.building' : j.status === 'waiting_agent' ? 'job.waitScene' : 'job.noImage'))}</span>`;
     const last = (j.log || []).slice(-1)[0] || '';
     const out = j.output ? `${j.output.width}×${j.output.height} · ${j.output.fps} · ${Number(j.output.duration).toFixed(1)}s` : '';
-    return `<article class="job" id="job-${j.id}">
-      <div class="media">${media}</div>
+    const ar = RATIO_DIMS[j.aspect] ? j.aspect : '9:16';
+    return `<article class="job${ar !== '9:16' ? ' wide-' + ar.replace(':', 'x') : ''}" id="job-${j.id}">
+      <div class="media" style="aspect-ratio:${ar.replace(':', ' / ')}">${media}</div>
       <div>
         <div class="head"><span class="st ${j.status} ${running ? 'run' : ''}">${esc(status(j.status))}</span>
           <span class="tt"></span></div>
-        <div class="jid">${j.id} · ${fmtDur(j.durationS)} · ${esc(modeLabel(j.engine || j.mode) || j.mode)}${j.model && j.model.alias && (j.engine || j.mode) !== 'manual' ? ' · ' + esc(j.model.alias) : ''} ${out ? '· ' + out : ''}</div>
+        <div class="jid">${j.id} · ${fmtDur(j.durationS)} · ${ar} · ${esc(modeLabel(j.engine || j.mode) || j.mode)}${j.model && j.model.alias && (j.engine || j.mode) !== 'manual' ? ' · ' + esc(j.model.alias) : ''} ${out ? '· ' + out : ''}</div>
         ${j.status === 'scheduled' ? `<div class="cost">${esc(t('job.at', { t: fmtTime(j.runAt) }))}</div>` : ''}
         ${j.usage ? `<div class="cost">${esc(t('job.api', { i: (j.usage.inputTokens / 1000).toFixed(1), o: (j.usage.outputTokens / 1000).toFixed(1), c: j.usage.costUSD.toFixed(3) }))}</div>` : ''}
         ${j.output?.exported ? `<div class="cost">${esc(t('job.exported', { p: j.output.exported }))}</div>` : ''}
@@ -562,6 +588,7 @@
     modeHint();
     modelHint();
     renderUpdate();
+    paintRatio();
     if (rwView) rwView();
     if (viewing) $('#vDesc').textContent = viewerDesc(viewing);
     note(''); // báo nhẹ tự ẩn: bỏ luôn cho khỏi lẫn ngôn ngữ
@@ -581,6 +608,7 @@
   });
 
   updateDur();
+  setRatio(ratio);
   loadTemplates();
   loadJobs();
 })();
