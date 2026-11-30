@@ -12,7 +12,7 @@ is missing, 1 on any other failure.
 
 Everything in an EDL is in source seconds; the proxy shares the source's time axis. The render is
 one pass: AskEditor's Timeline (the kept stretches, with the source sound joined by 20 ms
-crossfades) and Framing (9:16 window following the face), then our zooms and draft captions drawn
+crossfades) and Framing (a window of the EDL's frame — 9:16, 16:9, 4:3 or 3:4 — following the face), then our zooms and draft captions drawn
 on each output frame.
 """
 
@@ -35,6 +35,33 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
 SAFE = (120 / 1080, 0.10, 960 / 1080, 0.80)  # x0, y0, x1, y1 as shares of the frame
+OUT_RATIO = "9:16"
+# The output frame of each ratio (engine/ratio.mjs): the short side is always 1080. Set from edl.output by load_edl.
+RATIOS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:3": (1440, 1080), "3:4": (1080, 1440)}
+SAFES = {"9:16": (120 / 1080, 0.10, 960 / 1080, 0.80), "16:9": (0.06, 0.07, 0.94, 0.90),
+         "4:3": (0.06, 0.07, 0.94, 0.90), "3:4": (0.07, 0.07, 0.93, 0.86)}
+
+
+def set_frame(edl: dict) -> None:
+    """The output frame of this EDL (edl.output.ratio; an old EDL without one is 9:16)."""
+    global OUT_W, OUT_H, SAFE, OUT_RATIO
+    out = edl.get("output") or {}
+    ratio = out.get("ratio") or next((r for r, wh in RATIOS.items() if wh == (out.get("width"), out.get("height"))), "9:16")
+    if ratio not in RATIOS:
+        raise ValueError(f"output ratio {ratio!r} is not supported")
+    OUT_RATIO = ratio
+    OUT_W, OUT_H = RATIOS[ratio]
+    SAFE = SAFES[ratio]
+
+
+def caption_cy(cy: float) -> float:
+    """A caption line's centre (share of the height) written for 9:16, on this frame (edit/edl.mjs frameCy)."""
+    if OUT_RATIO == "9:16":
+        return cy
+    land = OUT_W > OUT_H
+    if cy >= 0.62:
+        return min(SAFE[3] - 0.06, (0.80 if land else 0.78) + (cy - 0.70) * 0.5)
+    return 0.5 + (cy - 0.5) * (0.8 if land else 0.9)
 
 
 def emit(kind: str, obj: dict) -> None:
@@ -103,6 +130,7 @@ def load_edl(path: Path) -> dict:
     edl = json.loads(path.read_text(encoding="utf-8"))
     if edl.get("version") != 1:
         raise ValueError(f"EDL version {edl.get('version')!r} is not supported (want 1)")
+    set_frame(edl)
     return edl
 
 
@@ -120,7 +148,8 @@ def build(edl: dict, draft_captions: bool, glass_on: bool = True):
     tl = hook_timeline(Timeline, segs, edl.get("hook"), info.duration)
     mode = edl["reframe"]["mode"]
     face = clip.face if mode == "face" else None
-    fr = framing_mod.plan(info.width, info.height, info.rate, info.frames, face, shape="9:16",
+    # the window follows the face into the EDL's frame; a clip already in that shape (landscape → 16:9) is not cut
+    fr = framing_mod.plan(info.width, info.height, info.rate, info.frames, face, shape=OUT_RATIO,
                           size=(OUT_W, OUT_H), mode={"face": "track", "center": "center", "fill": "fill",
                                                      "none": "center"}[mode])
     if (fr.out_w, fr.out_h) != (OUT_W, OUT_H):
@@ -443,7 +472,7 @@ class DraftCaptions:
         self.cards = caption_cards(edl, tl)
         self.hi = set(cap["highlights"])
         self.base, self.hcol, self.active, self.size, self.upper = STYLE_DRAFT.get(cap["style"], STYLE_DRAFT["sach-gon"])
-        self.cy = OUT_H * (0.70 if cap["position"] == "lower" else 0.58)
+        self.cy = OUT_H * caption_cy(0.70 if cap["position"] == "lower" else 0.58)
         self.cache: dict = {}
 
     def sprite(self, ci: int, active: int):
@@ -579,7 +608,7 @@ def cmd_stills(edl_path: Path, out: Path, count: int, draft_captions: bool) -> d
     frames = rmod.still_frames(clip, tl, fr, draw, times)
     cols = int(math.ceil(math.sqrt(count)))
     rows = int(math.ceil(count / cols))
-    tw, th = 270, 480
+    tw, th = OUT_W // 4, OUT_H // 4  # 9:16 → 270×480
     sheet = Image.new("RGB", (cols * tw + (cols + 1) * 6, rows * (th + 32) + (rows + 1) * 6), (24, 24, 24))
     d = ImageDraw.Draw(sheet)
     for n, (t, f) in enumerate(frames):

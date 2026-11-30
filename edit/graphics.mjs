@@ -638,6 +638,7 @@ const boxHit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h &
 export const GOOD_SCALE = 0.8;   // dưới mức này chữ trên đồ hoạ khó đọc trên điện thoại → thu hình
 export const MIN_SCALE = 0.5;
 export const MIN_SQUEEZE = 0.62; // thu hình nhỏ nhất (tỉ lệ)
+const WIDE_SQUEEZE = 0.62;       // khung ngang: cột cạnh mặt chỉ cho đồ hoạ < mức này → thử thu hình
 /** Khung mặt sau khi thu hình k quanh điểm (540, ay). */
 export const squeezeBox = (b, q) => (b && q ? [Math.round(OUT.width / 2 + (b[0] - OUT.width / 2) * q.scale), Math.round(q.anchorY + (b[1] - q.anchorY) * q.scale),
   Math.round(OUT.width / 2 + (b[2] - OUT.width / 2) * q.scale), Math.round(q.anchorY + (b[3] - q.anchorY) * q.scale)] : b);
@@ -651,12 +652,13 @@ export const squeezeBox = (b, q) => (b && q ? [Math.round(OUT.width / 2 + (b[0] 
  * Đồ hoạ nhỏ hiện cùng lúc dùng chung khung mặt đã thu của đồ hoạ đang hiện.
  * faces: {step, boxes:[[t,[x0,y0,x1,y1]|null]]}. captionTop: px mép trên phụ đề. Ghi g.box, g.face, g.squeeze. Trả warnings.
  */
-export const STEP_BAR = { y: 196, h: 44 }; // thanh tiến độ bước (stepTracker): dải chấm ở mép trên vùng an toàn
+export const STEP_BAR = { get y() { return Math.round(SAFE.y0 * OUT.height) + 4; }, h: 44 }; // thanh tiến độ bước (stepTracker): dải chấm ở mép trên vùng an toàn (9:16: y 196)
 export function layoutGraphics(graphics, keep, faces, captionTop, { stepTracker = false } = {}) {
   const warnings = [];
   const Y0 = stepTracker ? STEP_BAR.y + STEP_BAR.h + 16 : Math.round(SAFE.y0 * OUT.height) + 8;
   const Y1 = Math.min(captionTop - 24, Math.round(SAFE.y1 * OUT.height));
   const X0 = Math.round(SAFE.x0 * OUT.width); const X1 = Math.round(SAFE.x1 * OUT.width);
+  const wide = OUT.width > OUT.height; // 16:9, 4:3: đặt được cột cạnh mặt
   const placed = [];
   const out = [];
   for (const g of graphics) {
@@ -689,14 +691,27 @@ export function layoutGraphics(graphics, keep, faces, captionTop, { stepTracker 
         const s = Math.min(1, (b - a) / h, (X1 - X0) / w);
         if (!best || s > best.s + 1e-6) best = { a, b, s };
       }
+      if (wide) {
+        // khung ngang: thêm cột trái/phải của mặt (cả chiều cao vùng an toàn) — mặt thường ở giữa, trên/dưới mặt không đủ cao
+        let cols = [[X0, X1]];
+        const bx = [];
+        if (face && face[3] > Y0 && face[1] < Y1) bx.push([face[0], face[2]]);
+        for (const p of over) bx.push([p.box.x - 16, p.box.x + p.box.w + 16]);
+        for (const [b0, b1] of bx) cols = cols.flatMap(([a, b]) => (b1 <= a || b0 >= b ? [[a, b]] : [[a, Math.min(b, b0)], [Math.max(a, b1), b]].filter(([x, y]) => y - x > 60)));
+        for (const [a, b] of cols) {
+          const s = Math.min(1, (b - a) / w, (Y1 - Y0) / h);
+          if (!best || s > best.s + 0.02) best = { col: true, a, b, s };
+        }
+      }
       return best;
     };
     let squeeze = null; let face = squeezeBox(face0, inherited);
     let best = fit(face);
-    if (face0 && !inherited && !over.length && (!best || best.s < GOOD_SCALE)) {
+    // khung ngang: cột cạnh mặt trước; cột hẹp quá (4:3, mặt to) mới thu hình lấy chỗ phía trên đầu
+    if (face0 && (!wide || !best || best.s < WIDE_SQUEEZE) && !inherited && !over.length && (!best || best.s < GOOD_SCALE)) {
       // thu hình quanh (giữa, cằm): đỉnh đầu hạ xuống ay − (ay − top)·k; cần đỉnh đầu ≥ Y0 + cỡ đồ hoạ
       const ay = Math.min(face0[3], Y1);
-      for (const s of [1, 0.92, 0.85, GOOD_SCALE]) {
+      for (const s of wide ? [1, 0.92, 0.85, GOOD_SCALE, 0.72, 0.64] : [1, 0.92, 0.85, GOOD_SCALE]) { // khung ngang thấp 1080: cho thu đồ hoạ thêm
         const k = (ay - Y0 - s * h - 12) / Math.max(1, ay - face0[1]);
         if (k >= MIN_SQUEEZE && k < 1 && s * w <= X1 - X0) { squeeze = { scale: +Math.min(0.97, k).toFixed(3), anchorY: ay }; break; }
       }
@@ -706,11 +721,15 @@ export function layoutGraphics(graphics, keep, faces, captionTop, { stepTracker 
     const s = +best.s.toFixed(3);
     const bw = Math.round(w * s); const bh = Math.round(h * s);
     // dải phía trên mặt: dính sát dưới (gần mặt); dải dưới mặt: dính sát trên; không có mặt: giữa dải
-    let y;
-    if (face && best.b <= face[1] + 1) y = Math.round(best.b - bh);
+    let y; let x = Math.round(OUT.width / 2 - bw / 2);
+    if (best.col) {
+      // cột cạnh mặt: dính sát phía mặt (cột trái → mép phải cột, cột phải → mép trái), giữa theo chiều dọc vùng an toàn
+      x = face && best.b <= face[0] + 1 ? Math.round(best.b - bw) : face && best.a >= face[2] - 1 ? Math.round(best.a) : Math.round((best.a + best.b - bw) / 2);
+      y = Math.round(Math.max(Y0, Math.min(Y1 - bh, (Y0 + Y1 - bh) / 2)));
+    } else if (face && best.b <= face[1] + 1) y = Math.round(best.b - bh);
     else if (face && best.a >= face[3] - 1) y = Math.round(best.a);
     else y = Math.round((best.a + best.b - bh) / 2);
-    const box = { x: Math.round(OUT.width / 2 - bw / 2), y, w: bw, h: bh, scale: s };
+    const box = { x, y, w: bw, h: bh, scale: s };
     g.box = box; g.face = face; g.squeeze = squeeze;
     placed.push({ o0, o1, box, squeeze: squeeze || inherited });
     out.push(g);

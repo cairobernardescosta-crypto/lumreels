@@ -13,6 +13,7 @@ function toDoc(v) {
   return {
     lines: v.captions.lines.map((l) => ({ u: nid('l'), start: l.start, end: l.end, text: l.text, ...(Array.isArray(l.wo) ? { wo: l.wo, wt: l.text, w0: l.start, w1: l.end } : {}) })),
     look: v.captions.look, hi: !!v.captions.highlights, show: v.captions.show !== false,
+    ratio: v.output?.ratio || '9:16',
     cuts: [], vsplits: [],
     music: { source: v.music.on ? 'keep' : 'none', gainDb: v.music.gainDb, duck: !!v.music.duck, fadeOut: v.music.fadeOut, start: v.music.start || 0 },
     voice: { gainDb: v.voice.gainDb }, sfx: { on: !!v.sfx.on },
@@ -167,6 +168,7 @@ export class Store {
     }
     if (gr.length || gs.length) p.graphics = { ...(gr.length ? { remove: gr } : {}), ...(gs.length ? { set: gs } : {}) };
     if (c.cuts?.length) p.cuts = { remove: c.cuts.map(([a, b]) => ({ start: r2(a), end: r2(b) })) };
+    if ((c.ratio || '9:16') !== (o.ratio || '9:16')) p.ratio = c.ratio;
     return p;
   }
   /** Lỗi chặn xuất bản (dòng rỗng/ngắn/đè). Map uid → lý do. */

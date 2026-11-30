@@ -44,7 +44,7 @@ async function init() {
   } else $('#edSetup').hidden = true;
   S.style = ls.get('lumreels.cr.style') || o.styles[0]?.id || null;
   if (!styleById(S.style)) S.style = o.styles[0]?.id || null;
-  renderStyles(); renderMusic(); renderNames(); renderLen(); renderClip(); setStep(1); loadList();
+  renderStyles(); renderMusic(); renderNames(); renderLen(); renderRatio(); renderClip(); setStep(1); loadList();
 }
 
 // ---- bước ----
@@ -135,6 +135,26 @@ $('#crMusic').addEventListener('click', (e) => {
 });
 $('#edMusicFile').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; S.music = f; S.musicSel = 'file'; renderMusic(); refreshFoot(); });
 
+// ---- khung hình (tỉ lệ bản ra): 9:16 · 16:9 · 4:3 · 3:4 — clip ngang + 16:9 thì giữ nguyên khung, không cắt ----
+const RATIO_DIMS = { '9:16': [1080, 1920], '16:9': [1920, 1080], '4:3': [1440, 1080], '3:4': [1080, 1440] };
+S.ratio = RATIO_DIMS[ls.get('lumreels.cr.ratio')] ? ls.get('lumreels.cr.ratio') : '9:16';
+function renderRatio(focus) {
+  $$('#crRatio .ratio').forEach((b) => { const on = b.dataset.ratio === S.ratio; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+  const [w, h] = RATIO_DIMS[S.ratio];
+  $('#crRatioSize').textContent = `${w}×${h}`;
+  // clip đã chọn: báo trước có cắt khung hay giữ nguyên
+  const v = $('#crClipVid'); const vw = v?.videoWidth; const vh = v?.videoHeight;
+  const same = S.video && vw && vh && Math.abs(vw / vh - w / h) < 0.02 * (w / h);
+  $('#crRatioHint').textContent = same ? t('cr.ratioSame') : t('cr.ratioHint.' + S.ratio.replace(':', 'x'));
+  refreshFoot();
+}
+function setRatio(r, focus) { if (!RATIO_DIMS[r]) return; S.ratio = r; ls.set('lumreels.cr.ratio', r); renderRatio(focus); }
+$('#crRatio').addEventListener('click', (e) => { const b = e.target.closest('.ratio'); if (b) setRatio(b.dataset.ratio); });
+$('#crRatio').addEventListener('keydown', (e) => {
+  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
+  e.preventDefault(); const ids = Object.keys(RATIO_DIMS); setRatio(ids[(ids.indexOf(S.ratio) + d + ids.length) % ids.length], true);
+});
+
 // ---- độ dài bản ra ----
 function renderLen() {
   const r = $('#crLen'); const auto = S.target == null;
@@ -201,7 +221,7 @@ function renderClip() {
   if (v.dataset.name !== f.name + f.size) {
     if (v.src) URL.revokeObjectURL(v.src);
     v.dataset.name = f.name + f.size; v.src = URL.createObjectURL(f);
-    v.onloadedmetadata = () => { S.videoDur = v.duration; v.currentTime = Math.min(v.duration / 3, 20); $('#crClipDur').textContent = fmtDur(v.duration); renderClip(); refreshFoot(); };
+    v.onloadedmetadata = () => { S.videoDur = v.duration; v.currentTime = Math.min(v.duration / 3, 20); $('#crClipDur').textContent = fmtDur(v.duration); renderClip(); refreshFoot(); if (S.opts) renderRatio(); };
   }
 }
 drop.addEventListener('click', () => $('#edVideo').click());
@@ -222,6 +242,7 @@ function refreshFoot() {
   if (S.step >= 2) {
     sum.push(el('span', 'pill', S.musicSel === 'style' ? t('cr.musicStyle') : S.musicSel === 'none' ? t('ed.noMusic') : S.musicSel === 'file' ? (S.music?.name || '') : S.musicSel));
     sum.push(el('span', 'pill', S.target == null ? t('cr.lenAutoV') : t('cr.lenV', { s: S.target })));
+    sum.push(el('span', 'pill mono', S.ratio));
   }
   $('#crSum').replaceChildren(...sum);
   const go = $('#edGo'); const lab = $('#edGo span');
@@ -238,6 +259,7 @@ $('#edGo').addEventListener('click', () => {
   if (S.musicSel === 'file' && !S.music) { setErr(t('ed.needMusic')); return; }
   const fd = new FormData();
   fd.append('style', S.style);
+  fd.append('ratio', S.ratio);
   fd.append('content', $('#edNotes').value.trim());
   fd.append('names', S.names.join(', '));
   fd.append('draft', $('#edDraft').checked ? '1' : '0');
@@ -288,6 +310,7 @@ function paintBuild(v) {
   const lg = $('#crLog'); lg.dataset.logId = v.id; lg.classList.toggle('bad', v.status === 'error'); lg.textContent = t(v.status === 'error' ? 'log.btnErr' : 'log.btn');
   const th = $('#crBuildThumb'); const pv = safeUrl(v.links?.previewFinal || v.links?.preview);
   th.style.backgroundImage = pv ? `url("${pv}")` : '';
+  th.style.aspectRatio = (RATIO_DIMS[v.ratio] ? v.ratio : '9:16').replace(':', ' / ');
 }
 $('#crAnother').addEventListener('click', () => { clearTimeout(S.timer); S.job = null; S.video = null; renderClip(); setStep(1); });
 
@@ -308,6 +331,7 @@ function renderList() {
     const th = el('span', 'th', null, { 'aria-hidden': 'true' });
     const pv = safeUrl(v.links?.previewFinal || v.links?.preview);
     if (pv) th.style.backgroundImage = `url("${pv}")`;
+    if (RATIO_DIMS[v.ratio] && v.ratio !== '9:16') { th.style.aspectRatio = v.ratio.replace(':', ' / '); th.append(el('span', 'rt mono', v.ratio)); }
     const dur = v.checks?.edl?.outSeconds;
     if (Number.isFinite(dur)) th.append(el('span', 'd mono', fmtDur(dur)));
     const meta = el('span', 'meta');
@@ -388,7 +412,7 @@ window.addEventListener('lumreels:lang', () => {
   if (S.noServer) $('#edSetupText').textContent = t('ed.noServer');
   else if (S.opts && !S.opts.ready) $('#edSetupText').textContent = t('ed.setupText');
   if (lastInstall) paintInstall(lastInstall);
-  if (S.opts) { const had = document.activeElement?.closest?.('#edStyles'); renderStyles(); renderMusic(); renderNames(); renderLen(); if (had) $('#edStyles .sty[aria-checked="true"]')?.focus(); }
+  if (S.opts) { const had = document.activeElement?.closest?.('#edStyles'); renderStyles(); renderMusic(); renderNames(); renderLen(); renderRatio(); if (had) $('#edStyles .sty[aria-checked="true"]')?.focus(); }
   renderClip(); refreshFoot();
   if (S.list) renderList();
   if (S.job && S.step === 3) paintBuild(S.job);

@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
 
 export const OUT_RE = /^out(-r\d{1,4})?\.mp4$/;
-const TILE_W = 54; const TILE_H = 96; // 9:16
+const TILE_H = 96; // ô cao 96 px, ngang theo tỉ lệ bản ra (9:16 → 54, 16:9 → 170, 4:3 → 128, 3:4 → 72)
 const MAX_TILES = 240;
 const httpErr = (code, msg) => Object.assign(new Error(msg), { code });
 
@@ -37,6 +37,15 @@ async function durationOf(file) {
   return d;
 }
 
+async function sizeOf(file) {
+  const r = await new Promise((resolve) => {
+    const p = spawn('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', file], { windowsHide: true });
+    let o = ''; p.stdout.on('data', (d) => { o += d; }); p.on('close', () => resolve(o)); p.on('error', () => resolve(''));
+  });
+  const m = /(\d+)x(\d+)/.exec(r);
+  return m ? [Number(m[1]), Number(m[2])] : [1080, 1920];
+}
+
 const pending = new Map();
 /** Dải ảnh khung của 1 bản ra: {url, n, every, tileW, tileH, seconds}. Sinh 1 lần (ffmpeg fps + tile), lần sau đọc cache. */
 export function stripOf(dir, id, out) {
@@ -54,6 +63,8 @@ export function stripOf(dir, id, out) {
   if (pending.has(key)) return pending.get(key);
   const job = (async () => {
     const seconds = await durationOf(video);
+    const [vw, vh] = await sizeOf(video);
+    const TILE_W = Math.max(16, Math.round((TILE_H * vw) / vh / 2) * 2);
     const n = Math.max(1, Math.min(MAX_TILES, Math.ceil(seconds / 0.5)));
     const every = seconds / n;
     const tmp = jpg + '.part.jpg';

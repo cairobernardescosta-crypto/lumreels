@@ -7,13 +7,52 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
 import { graphicsErrors } from './graphics.mjs';
+import { RATIO_IDS, DEFAULT_RATIO, normRatio, dimsOf, safeArea, isLandscape } from '../engine/ratio.mjs';
 
 export const EDL_VERSION = 1;
-export const OUT = { width: 1080, height: 1920, fps: 30, audioRate: 48000, lufs: -14 };
 export const REMOVE_REASONS = ['pause', 'filler', 'retake', 'false-start', 'aside', 'edge', 'by-hand', 'trim'];
-export const SAFE = { x0: 120 / 1080, x1: 960 / 1080, y0: 0.10, y1: 0.80 }; // vùng an toàn Reels/Shorts/TikTok
+
+// ---- khung bản ra (tỉ lệ) -----------------------------------------------------------------------------------------
+// Mỗi bản edit có 1 tỉ lệ (edl.output.ratio: 9:16 · 16:9 · 4:3 · 3:4). Mọi chỗ đọc OUT.width/height/SAFE (phụ đề,
+// đồ hoạ, kiểm) đọc khung của lượt chạy hiện tại: withFrame(edl | tỉ lệ, fn) đặt khung cho fn và mọi await bên trong
+// (AsyncLocalStorage — 2 edit khác tỉ lệ chạy xen nhau không lẫn). Ngoài withFrame: 9:16 như trước.
+const FRAME = new AsyncLocalStorage();
+const frames = Object.fromEntries(RATIO_IDS.map((r) => [r, Object.freeze({ ratio: r, ...dimsOf(r), safe: Object.freeze(safeArea(r)), landscape: isLandscape(r) })]));
+/** Khung đang dùng: {ratio, width, height, safe, landscape}. */
+export const frameNow = () => FRAME.getStore() || frames[DEFAULT_RATIO];
+/** edl | {output} | '16:9' | null → khung. */
+export function frameOf(x) {
+  const r = typeof x === 'string' ? x : x?.output?.ratio || x?.ratio || (x?.output ? ratioFromDims(x.output) : null);
+  return frames[normRatio(r || DEFAULT_RATIO)];
+}
+const ratioFromDims = (o) => RATIO_IDS.find((r) => frames[r].width === o.width && frames[r].height === o.height) || DEFAULT_RATIO;
+/** Chạy fn trong khung của edl/tỉ lệ (fn đồng bộ hay async đều được; trả đúng giá trị của fn). */
+export const withFrame = (x, fn) => FRAME.run(frameOf(x), fn);
+export const OUT = {
+  get ratio() { return frameNow().ratio; },
+  get width() { return frameNow().width; },
+  get height() { return frameNow().height; },
+  fps: 30, audioRate: 48000, lufs: -14,
+};
+/** Vùng an toàn (phần của khung): 9:16 né nút Reels/Shorts/TikTok (120..960 px, 10..80%); khung khác lề đều (engine/ratio.mjs). */
+export const SAFE = {
+  get x0() { return frameNow().safe.x0; }, get x1() { return frameNow().safe.x1; },
+  get y0() { return frameNow().safe.y0; }, get y1() { return frameNow().safe.y1; },
+};
+/**
+ * Tâm dòng phụ đề (phần chiều cao) của 1 kiểu (LOOKS.cy, viết cho 9:16) trên khung đang dùng: phụ đề dưới (cy ≥ 0,62)
+ * xuống sát đáy vùng an toàn (khung ngang/3:4 không có nút đè ở đáy), phụ đề giữa khung giữ gần giữa.
+ */
+export function frameCy(cy, f = frameNow()) {
+  if (f.ratio === '9:16' || !Number.isFinite(cy)) return cy;
+  if (cy >= 0.62) return +Math.min(f.safe.y1 - 0.06, (f.landscape ? 0.80 : 0.78) + (cy - 0.70) * 0.5).toFixed(3);
+  return +(0.5 + (cy - 0.5) * (f.landscape ? 0.8 : 0.9)).toFixed(3);
+}
+/** Đáy tối đa của khối phụ đề (phần chiều cao): 9:16 = đáy vùng an toàn (nút của app đè bên dưới); khung khác 97%. */
+export const captionFloor = (f = frameNow()) => (f.ratio === '9:16' ? f.safe.y1 : 0.97);
 
 const sec = z.number().finite().min(0);
 const span = z.object({ start: sec, end: sec }).strict();
@@ -29,7 +68,7 @@ export const GraphicSchema = z.object({
   box: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive(), scale: z.number().min(0.3).max(1) }).strict().nullable()
     .describe('vị trí trên khung bản ra (px), đã né mặt'),
   face: z.array(z.number()).length(4).nullable().describe('hợp khung mặt bản ra lúc đồ hoạ hiện (+lề, đã tính push), để kiểm không đè'),
-  squeeze: z.object({ scale: z.number().min(0.5).max(1), anchorY: z.number().min(0).max(OUT.height) }).strict().nullable().default(null)
+  squeeze: z.object({ scale: z.number().min(0.5).max(1), anchorY: z.number().min(0).max(1920) }).strict().nullable().default(null)
     .describe('thu cả khung hình quanh (giữa, anchorY) trong lúc đồ hoạ hiện — cận mặt, không đủ chỗ phía trên'),
 }).strict();
 
@@ -51,7 +90,8 @@ export const EdlSchema = z.object({
     fps: z.literal(30), audioRate: z.literal(48000),
   }).strict(),
   output: z.object({
-    width: z.literal(OUT.width), height: z.literal(OUT.height), fps: z.literal(OUT.fps),
+    ratio: z.enum(RATIO_IDS).default(DEFAULT_RATIO).describe('tỉ lệ khung bản ra: 9:16 = 1080×1920, 16:9 = 1920×1080, 4:3 = 1440×1080, 3:4 = 1080×1440'),
+    width: z.number().int().positive(), height: z.number().int().positive(), fps: z.literal(OUT.fps),
     audioRate: z.literal(OUT.audioRate), lufs: z.number().min(-30).max(-8),
   }).strict(),
   keep: z.array(span).min(1).describe('đoạn nguồn được giữ, theo thứ tự, không chồng nhau'),
@@ -144,7 +184,12 @@ export const inKeep = (keep, t) => keep.some((k) => t >= k.start - 1e-6 && t <= 
  * Kiểm EDL: schema + luật thời gian. Trả {ok, errors:[{code, path, msg}], edl}.
  * opts.sfxNames: tên sfx hợp lệ; opts.checkFiles: kiểm file nguồn/nhạc có thật.
  */
-export function validateEdl(input, { sfxNames, checkFiles = true } = {}) {
+export function validateEdl(input, opts = {}) {
+  let f;
+  try { f = frameOf(input); } catch { f = null; } // tỉ lệ lạ: schema báo lỗi
+  return f ? FRAME.run(f, () => validateIn(input, opts)) : validateIn(input, opts);
+}
+function validateIn(input, { sfxNames, checkFiles = true } = {}) {
   const errors = [];
   const add = (code, p, msg) => errors.push({ code, path: p, msg });
   const parsed = EdlSchema.safeParse(input);
@@ -153,6 +198,8 @@ export function validateEdl(input, { sfxNames, checkFiles = true } = {}) {
     return { ok: false, errors };
   }
   const e = parsed.data;
+  const want = dimsOf(e.output.ratio);
+  if (e.output.width !== want.width || e.output.height !== want.height) add('output', 'output', `khung ${e.output.width}×${e.output.height} không khớp tỉ lệ ${e.output.ratio} (${want.width}×${want.height})`);
   const dur = e.source.duration;
   const tl = timelineOf(e);
   const frame = 1 / e.output.fps;

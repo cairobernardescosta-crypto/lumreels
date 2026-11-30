@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { syncLib, runHF } from '../engine/lib.mjs';
-import { toOutputNearest, outputDuration, timelineOf, SAFE, OUT } from './edl.mjs';
+import { toOutputNearest, outputDuration, timelineOf, SAFE, OUT, frameCy, captionFloor } from './edl.mjs';
 import { graphicsScene, GFX_RUNTIME } from './graphics.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -116,14 +116,14 @@ export const LOOKS = {
 export const lookOf = (captionStyle) => LOOKS[captionStyle] || LOOKS['sach-gon'];
 
 // thanh tin (ticker): ô tag bên trái, chữ căn trái sau tag, cả thanh cao 1,5 em ở cy
-const TICKER = { tagX: 60, tagPad: 22, tagEm: 0.62, gap: 24, right: Math.round(SAFE.x1 * OUT.width) };
+const TICKER = { tagX: 60, tagPad: 22, tagEm: 0.62, gap: 24, get right() { return Math.round(SAFE.x1 * OUT.width); } }; // mép phải theo khung đang dùng
 const tickerTagW = (look) => Math.round([...look.box.tag].length * 0.56 * look.size * TICKER.tagEm + 2 * TICKER.tagPad);
 
 /** Mép trên (px) của dòng phụ đề kiểu này — đồ hoạ đặt phía trên mép này. */
 export function captionTop(captionStyle) {
   const look = lookOf(captionStyle);
-  if (look.enter === 'ticker') return Math.round(look.cy * OUT.height - 0.75 * look.size) - 8;
-  return Math.round(look.cy * OUT.height - 0.6 * look.size * 1.18) - 8;
+  if (look.enter === 'ticker') return Math.round(frameCy(look.cy) * OUT.height - 0.75 * look.size) - 8;
+  return Math.round(frameCy(look.cy) * OUT.height - 0.6 * look.size * 1.18) - 8;
 }
 
 /** Cỡ chữ cho khối chữ tự xuống dòng: thu nhỏ tới khi ước số dòng ≤ maxLines (ước theo bề rộng trung bình 1 ký tự). */
@@ -172,7 +172,7 @@ export function writeCaptionScene(edl, sceneDir, { captions = true, accent, styl
   // chữ nhấn: dòng chỉnh tay mang cờ hl riêng; tắt chữ nhấn (hiOff) thì không chữ nào nhấn
   const hi = { has: (i, wd) => !edl.captions.hiOff && (wd?.hl ?? hiSet.has(i)) };
   const x0 = Math.round(SAFE.x0 * OUT.width); const w = Math.round((SAFE.x1 - SAFE.x0) * OUT.width);
-  const cy = Math.round(look.cy * OUT.height); const yMax = Math.round(SAFE.y1 * OUT.height);
+  const cy = Math.round(frameCy(look.cy) * OUT.height); const yMax = Math.round(captionFloor() * OUT.height); // cy theo khung (edl.mjs frameCy)
 
   // câu trích dẫn: phụ đề thường tắt trong lúc đó
   const qs = captions ? quoteSpan(edl, dur) : null;

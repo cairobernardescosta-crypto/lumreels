@@ -4,8 +4,9 @@
 //   GET    /api/edit-setup            → tiến độ cài (nút "Cài ngay"): {running, step, ok, word, hint, elapsedS, log[]}
 //   POST   /api/edit-setup            → chạy node edit/setup.mjs nền (409 nếu đang cài)
 //   GET    /api/edits                 → danh sách
-//   POST   /api/edits                 → multipart (video ≤ 2 GB, music?, style, musicStyle?, content?, names?, draft?, target?)
-//                                        hoặc JSON {path, style, music?(đường dẫn|tên nhạc tổng hợp), content?, names?, draft?, target?}
+//   POST   /api/edits                 → multipart (video ≤ 2 GB, music?, style, ratio?, musicStyle?, content?, names?, draft?, target?)
+//                                        hoặc JSON {path, style, ratio?, music?(đường dẫn|tên nhạc tổng hợp), content?, names?, draft?, target?}
+//                                        ratio: 9:16 (mặc định) · 16:9 · 4:3 · 3:4
 //   GET    /api/edits/:id             → trạng thái, tiến độ, log, chữ LLM đã sửa, các lần sửa
 //   POST   /api/edits/from-reel      → {job}: Sửa tiếp trong Studio 1 reel đã dựng (giữ nguyên, tách track giọng/nhạc nếu còn)
 //   POST   /api/edits/:id/revise      → {instruction}: LLM sửa EDL theo lời, render lại, không phân tích lại
@@ -32,6 +33,7 @@ import { prepareReel, ReelImportSchema } from './reel.mjs';
 import { graphicsScene, GFX_RUNTIME } from './graphics.mjs';
 import { loadStyle } from './planner.mjs';
 import { lookOf } from './captions-hf.mjs';
+import { withFrame } from './edl.mjs';
 
 export const MAX_UPLOAD = 2 * 1024 ** 3; // 2 GB
 const MAX_BODY = MAX_UPLOAD + 200 * 1024 ** 2; // + nhạc + trường chữ
@@ -217,7 +219,7 @@ window.gfxRender = gfxRender;
         let music = files.music?.size ? files.music.path : null;
         if (!music && fields.musicStyle && fields.musicStyle !== 'none') music = synthMusicFile(id, fields.musicStyle);
         const job = await createEdit({
-          id, video: files.video.path, sourceName: files.video.filename, style: fields.style, music,
+          id, video: files.video.path, sourceName: files.video.filename, style: fields.style, ratio: fields.ratio, music,
           musicName: files.music?.filename || (fields.musicStyle && fields.musicStyle !== 'none' ? `nhạc tổng hợp ${fields.musicStyle}` : null),
           content: fields.content, names: fields.names, draft: fields.draft === '1' || fields.draft === 'true', target: fields.target,
           noMusic: fields.musicStyle === 'none' && !files.music?.size,
@@ -241,7 +243,7 @@ window.gfxRender = gfxRender;
       let music = null; let musicName = null;
       if (body.music && MUSIC_STYLES.includes(body.music)) { fs.mkdirSync(editDir(id), { recursive: true }); music = synthMusicFile(id, body.music); musicName = `nhạc tổng hợp ${body.music}`; }
       else if (body.music && body.music !== 'none') music = body.music;
-      const job = await createEdit({ id, video: body.path, style: body.style, music, musicName, content: body.content ?? body.notes, names: body.names, draft: !!body.draft, llm: body.llm, target: body.target });
+      const job = await createEdit({ id, video: body.path, style: body.style, ratio: body.ratio, music, musicName, content: body.content ?? body.notes, names: body.names, draft: !!body.draft, llm: body.llm, target: body.target });
       runEditJob(job.id).catch((e) => console.error('[edit]', job.id, e.message));
       send(res, 202, editView(job.id));
     } catch (e) {
@@ -262,7 +264,8 @@ window.gfxRender = gfxRender;
     try {
       fs.mkdirSync(dir, { recursive: true });
       const pr = await prepareReel(r.data.job, dir);
-      const job = await createEdit({ id, video: pr.video, sourceName: pr.sourceName, style: 'sach-gon', music: pr.music, musicName: pr.musicName, noMusic: !pr.music,
+      // giữ tỉ lệ của reel (job dựng từ mẫu 16:9 → bản edit 16:9, khung không cắt)
+      const job = await createEdit({ id, video: pr.video, sourceName: pr.sourceName, style: 'sach-gon', ratio: pr.reel.aspect || '9:16', music: pr.music, musicName: pr.musicName, noMusic: !pr.music,
         content: pr.reel.content, llm: 'off', keepAll: true, reel: { ...pr.reel, split: pr.split }, script: pr.script, musicGainDb: pr.musicGainDb });
       runEditJob(job.id).catch((e) => console.error('[edit reel]', job.id, e.message));
       send(res, 202, editView(job.id));
@@ -367,7 +370,7 @@ window.gfxRender = gfxRender;
       if (!ID_RE.test(m[1]) || !readEditJob(m[1])) throw httpErr(404, 'không thấy edit');
       const edl = JSON.parse(fs.readFileSync(path.join(editDir(m[1]), 'edl.json'), 'utf8'));
       let accent; try { accent = loadStyle(edl.style).graphics?.accent; } catch { /* kiểu đã xoá */ }
-      send(res, 200, previewGraphics(edl, body, { accent: accent || lookOf(edl.captions.style).hi, graphicsScene }));
+      send(res, 200, withFrame(edl, () => previewGraphics(edl, body, { accent: accent || lookOf(edl.captions.style).hi, graphicsScene })));
     } catch (e) { send(res, Number.isInteger(e.code) ? e.code : 422, { error: e.message }); }
     return true;
   }

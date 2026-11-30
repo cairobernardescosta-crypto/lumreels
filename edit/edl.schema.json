@@ -128,13 +128,26 @@
     "output": {
       "type": "object",
       "properties": {
+        "ratio": {
+          "default": "9:16",
+          "description": "tỉ lệ khung bản ra: 9:16 = 1080×1920, 16:9 = 1920×1080, 4:3 = 1440×1080, 3:4 = 1080×1440",
+          "type": "string",
+          "enum": [
+            "9:16",
+            "16:9",
+            "4:3",
+            "3:4"
+          ]
+        },
         "width": {
-          "type": "number",
-          "const": 1080
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
         },
         "height": {
-          "type": "number",
-          "const": 1920
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
         },
         "fps": {
           "type": "number",

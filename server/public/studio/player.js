@@ -9,7 +9,18 @@
 // Không có nền sạch → nền cũ (base.mp4, đã có zoom gốc: chỉ zoom mới chạy CSS). "Bản xuất" → phát MP4 đã xuất, không vẽ đè.
 import { el, tx, icon, iconBtn, fmtT, tokens, clamp, t } from './util.js';
 
-const FPS = 30; const W = 1080; const H = 1920;
+const FPS = 30;
+// khung bản ra (edl.output.ratio; đổi trong Studio = doc.ratio): cùng bảng với engine/ratio.mjs + edit/edl.mjs frameCy
+export const RATIO_DIMS = { '9:16': [1080, 1920], '16:9': [1920, 1080], '4:3': [1440, 1080], '3:4': [1080, 1440] };
+const SAFE_OF = { '9:16': { x0: 120 / 1080, x1: 960 / 1080, y1: 0.80 }, '16:9': { x0: 0.06, x1: 0.94, y1: 0.90 }, '4:3': { x0: 0.06, x1: 0.94, y1: 0.90 }, '3:4': { x0: 0.07, x1: 0.93, y1: 0.86 } };
+/** Tâm dòng phụ đề (viết cho 9:16) trên khung r — như edit/edl.mjs frameCy. */
+export function frameCy(cy, r) {
+  if (r === '9:16' || !Number.isFinite(cy)) return cy;
+  const land = RATIO_DIMS[r][0] > RATIO_DIMS[r][1];
+  if (cy >= 0.62) return Math.min(SAFE_OF[r].y1 - 0.06, (land ? 0.80 : 0.78) + (cy - 0.70) * 0.5);
+  return 0.5 + (cy - 0.5) * (land ? 0.8 : 0.9);
+}
+let W = 1080; let H = 1920; let RATIO = '9:16';
 const ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 // GSAP: powerN.out = 1 − (1 − x)^(N+1); back.out(c)
 const pOut = (n) => (x) => 1 - (1 - clamp(x, 0, 1)) ** (n + 1);
@@ -52,7 +63,10 @@ export class Player {
     this.bPrev = iconBtn('prev', 'st.prevFrame', 'st-tbtn');
     this.bPlay = el('button', 'st-play', null, { type: 'button' });
     this.bNext = iconBtn('next', 'st.nextFrame', 'st-tbtn');
-    this.bRatio = el('span', 'st-pill mono', '9:16');
+    // tỉ lệ khung: đổi ở đây = 1 thay đổi (Undo được), xuất bản mới mới reframe theo mặt + đặt lại phụ đề/đồ hoạ
+    this.bRatio = el('select', 'st-pill st-ratiosel', null, { 'aria-label': t('st.ratioAria'), title: t('st.ratioAria'), 'data-i18n-aria': 'st.ratioAria', 'data-i18n-title': 'st.ratioAria' });
+    for (const r of Object.keys(RATIO_DIMS)) this.bRatio.append(el('option', null, r, { value: r }));
+    this.bRatio.addEventListener('change', () => this.ctx.onRatio?.(this.bRatio.value));
     this.bOut = tx('button', 'st-pill st-outsw', 'st.viewOut', { type: 'button', 'aria-pressed': 'false' });
     ctrl.append(this.tm, this.bPrev, this.bPlay, this.bNext, this.bRatio, this.bOut);
     this.root.append(this.box, ctrl, this.audio);
@@ -108,8 +122,7 @@ export class Player {
       this.video.src = url;
       this.video.addEventListener('loadedmetadata', () => { this.video.currentTime = Math.min(at, this.video.duration || at); if (was) this.video.play().catch(() => {}); }, { once: true });
     }
-    this.badge.hidden = m === 'edit' || !(this.src.clean || this.src.base);
-    this.badge.textContent = t('st.viewingOut'); this.badge.dataset.i18n = 'st.viewingOut';
+    this.paintBadge();
     this.cap = null; this.lastGlass = ''; this.tick();
   }
   setMusic(url) {
@@ -157,8 +170,30 @@ export class Player {
     const f = () => { this.tick(); if (!this.video.paused && !this.video.ended) { this.syncAudio(false); this.raf = requestAnimationFrame(f); } };
     this.raf = requestAnimationFrame(f);
   }
+  /**
+   * Khung đang xem = tỉ lệ đang sửa (doc.ratio) — khác bản đã xuất thì là xem trước gần đúng: hình cắt giữa (object-fit),
+   * phụ đề đúng chỗ khung mới, không zoom CSS / đồ hoạ (vị trí mặt và đồ hoạ chỉ có sau khi xuất).
+   */
+  applyFrame() {
+    const v = this.ctx.store.view; const doc = this.ctx.store.doc;
+    const cur = RATIO_DIMS[v?.output?.ratio] ? v.output.ratio : '9:16';
+    const want = this.mode === 'out' ? cur : RATIO_DIMS[doc?.ratio] ? doc.ratio : cur;
+    this.pendingRatio = want !== cur;
+    if (this.bRatio.value !== (doc?.ratio || cur)) this.bRatio.value = doc?.ratio || cur;
+    this.bRatio.disabled = !!v?.readOnly || !!this.ctx.busy?.();
+    if (want === RATIO && this.box.dataset.ratio === want) return;
+    RATIO = want; [W, H] = RATIO_DIMS[want];
+    this.box.dataset.ratio = want;
+    this.box.style.aspectRatio = `${W} / ${H}`;
+    this.frame.style.width = `${W}px`; this.frame.style.height = `${H}px`;
+    const sa = SAFE_OF[want];
+    this.capText.style.left = `${(sa.x0 * 100).toFixed(3)}%`; this.capText.style.width = `${((sa.x1 - sa.x0) * 100).toFixed(3)}%`;
+    this.cap = null; this.lastGlass = '';
+    this.fit();
+  }
   /** Vẽ 1 khung theo t: giờ, zoom CSS, phụ đề, đồ hoạ (iframe), kính. */
   tick(at) {
+    this.applyFrame();
     let tt = at ?? this.time;
     // đang phát qua chỗ đã cắt (chưa xuất bản): nhảy qua như bản sau khi cắt
     const cut = this.layerSrc && !this.video.paused ? this.ctx.store.cutAt(tt) : null;
@@ -171,7 +206,7 @@ export class Player {
     this.paintGfx(src && doc ? tt : null);
     this.paintSel();
   }
-  /** Tâm zoom (px khung 1080×1920): tâm khung đầu lúc zoom bắt đầu (faces-out), không có mặt thì (540, 40%). */
+  /** Tâm zoom (px khung bản ra, vd 1080×1920): tâm khung đầu lúc zoom bắt đầu (faces-out), không có mặt thì (giữa, 40%). */
   zoomCenter(z) {
     const f = this.ctx.store.view?.faces; let c = [W / 2, H * 0.4];
     if (f?.boxes?.length) {
@@ -181,9 +216,15 @@ export class Player {
     }
     return c;
   }
+  paintBadge() {
+    const out = this.mode !== 'edit' && !!(this.src.clean || this.src.base);
+    const key = out ? 'st.viewingOut' : this.pendingRatio ? 'st.ratioPending' : null;
+    this.badge.hidden = !key;
+    if (key) { this.badge.textContent = t(key, { r: RATIO }); if (key === 'st.viewingOut') this.badge.dataset.i18n = key; else delete this.badge.dataset.i18n; } // chuỗi có {r}: vẽ lại ở tick khi đổi ngôn ngữ
+  }
   paintZoom(src, doc, tt) {
     let tr = '';
-    if (src && doc) {
+    if (src && doc && !this.pendingRatio) {
       let zs = doc.zooms;
       if (src === 'base') { const orig = this.ctx.store.orig?.zooms || []; zs = zs.filter((z) => !orig.some((o) => o.n === z.n && Math.abs(o.at - z.at) < 0.005 && o.dur === z.dur && o.scale === z.scale && o.kind === z.kind)); }
       const { s, z } = zoomAt(zs, tt);
@@ -229,8 +270,9 @@ export class Player {
     const ws = tokens(line.text);
     const text = ws.map((w) => { const x = w.w.replace(/[,.;:]+$/u, '') || w.w; return look.upper ? x.toUpperCase() : x; });
     let size = look.size;
-    if (ticker) { const nch = text.join(' ').length; size = Math.max(34, Math.min(look.size, Math.floor((960 - 300) / (nch * 0.46 + 0.4)))); }
-    else if (ws.length === 1) size = Math.min(look.size, Math.floor(840 / (Math.max(...text.map((x) => x.length)) * 0.5 + 0.5)));
+    const sa = SAFE_OF[RATIO];
+    if (ticker) { const nch = text.join(' ').length; size = Math.max(34, Math.min(look.size, Math.floor((sa.x1 * W - 300) / (nch * 0.46 + 0.4)))); }
+    else if (ws.length === 1) size = Math.min(look.size, Math.floor(((sa.x1 - sa.x0) * W) / (Math.max(...text.map((x) => x.length)) * 0.5 + 0.5)));
     const stroke = look.box ? (look.box.stroke ?? 0) : (look.stroke ?? (look.upper ? 10 : 8));
     const shadow = look.shadow || (ticker ? 'none' : '0 6px 18px rgba(0,0,0,.55)');
     box.className = 'st-capt' + (ticker ? ' ticker' : '');
@@ -238,7 +280,7 @@ export class Player {
     box.style.fontWeight = String(look.weight);
     box.style.fontSize = `${(size * k).toFixed(2)}px`;
     box.style.color = look.color;
-    box.style.top = `${(look.cy * H * k).toFixed(1)}px`;
+    box.style.top = `${(frameCy(look.cy0 ?? look.cy, RATIO) * H * k).toFixed(1)}px`;
     box.style.webkitTextStroke = stroke ? `${(stroke * k).toFixed(2)}px #000` : '0';
     box.style.textShadow = shadow === 'none' ? 'none' : shadow.replace(/(-?\d+(?:\.\d+)?)px/g, (m0, v) => `${(Number(v) * k).toFixed(2)}px`);
     box.style.background = ticker ? look.box.bg : '';
@@ -264,7 +306,7 @@ export class Player {
     const s = this.ctx.store; const L = s.doc?.lines || []; const line = L[idx]; const look = this.lookCss();
     const box = this.capText;
     if (!line || !look) { if (this.cap) { box.replaceChildren(); box.hidden = true; this.cap = null; } return; }
-    const key = `${line.u}|${line.text}|${line.start}|${line.end}|${s.doc.look}|${s.doc.hi}|${this.k}|${s.doc.show}`;
+    const key = `${line.u}|${line.text}|${line.start}|${line.end}|${s.doc.look}|${s.doc.hi}|${this.k}|${s.doc.show}|${RATIO}`;
     if (!this.cap || this.cap.key !== key) { this.cap = this.buildCap(line, look); this.cap.key = key; }
     box.hidden = false;
     const c = this.cap; const u = tt - line.start; const k = this.k || 0.25;
@@ -320,7 +362,8 @@ export class Player {
     this.frame.contentWindow.postMessage({ type: 'scene', css: sc.css, html: sc.html, G: sc.data }, '*');
   }
   paintGfx(tt) {
-    const on = tt != null && !!this.gfxScene?.data?.length;
+    this.paintBadge();
+    const on = tt != null && !!this.gfxScene?.data?.length && !this.pendingRatio;
     this.frame.hidden = !on;
     if (on && this.frameReady && tt !== this.lastGfxT) { this.lastGfxT = tt; this.frame.contentWindow.postMessage({ type: 't', t: tt }, '*'); }
     // kính mờ dưới thẻ (như bước ghép: tem giá / sticker / thẻ ghim không có kính)

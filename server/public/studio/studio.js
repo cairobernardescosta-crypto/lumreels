@@ -68,7 +68,8 @@ class Studio {
       b.addEventListener('click', () => this.setMode(k, true));
       this.railBtns[k] = b; this.rail.append(b);
     }
-    this.player = new Player({ store: this.store, onTime: (tt) => this.onTime(tt), onPlay: (p) => { this.timeline.follow = p; }, getSel: () => this.sel });
+    this.player = new Player({ store: this.store, onTime: (tt) => this.onTime(tt), onPlay: (p) => { this.timeline.follow = p; }, getSel: () => this.sel,
+      onRatio: (r) => this.setRatio(r), busy: () => busyOf(this.job) || !!this.publishing });
     this.insp = new Inspector(this.ctx());
     main.append(this.rail, this.player.root, this.insp.root);
     this.timeline = new Timeline(this.ctx());
@@ -262,6 +263,11 @@ class Studio {
     this.refreshGfx();
     if (this.store.doc?.music.source !== this.waveSrc) this.loadWave();
     else this.player.syncAudio(false);
+  }
+  /** Đổi tỉ lệ khung (1 bước Undo). Xuất bản mới: reframe theo mặt, phụ đề/đồ hoạ đặt lại trên khung mới. */
+  setRatio(r) {
+    if (!this.store.doc || this.store.view?.readOnly) return;
+    if (this.store.commit((d) => { d.ratio = r; })) this.toast(t('st.ratioChanged', { r }));
   }
   /** Cảnh đồ hoạ xem trước: server dựng HTML/CSS từ đồ hoạ đang sửa (giờ + ô chữ/số), khung sandbox vẽ theo t. */
   refreshGfx(now) {

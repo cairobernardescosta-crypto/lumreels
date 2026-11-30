@@ -63,7 +63,7 @@ export async function prepareReel(jobId, dir, { log = () => {} } = {}) {
   const silent = path.join(jd, 'out.silent.mp4');
   const script = (spec?.voice?.lines || []).slice().sort((a, b) => a.t - b.t).map((l) => String(l.text || '').trim()).filter(Boolean).join(' ').slice(0, 4000);
   const title = String(job.templateTitle || job.templateId || jobId).slice(0, 80);
-  const reel = { id: jobId, title, templateId: job.templateId || null, mp4: `/jobs/${jobId}/${path.basename(out)}`, content: String(job.content || '').slice(0, 400) };
+  const reel = { id: jobId, title, templateId: job.templateId || null, aspect: job.aspect || '9:16', mp4: `/jobs/${jobId}/${path.basename(out)}`, content: String(job.content || '').slice(0, 400) };
   const base = { sourceName: `${title} · ${jobId}.mp4`, script, reel };
   const musicFile = spec?.music ? fs.readdirSync(path.join(jd, 'audio')).find((f) => f.startsWith(`music-${spec.music.style}-`) && f.endsWith('.wav')) : null;
   if (!fs.existsSync(silent) || !spec) {

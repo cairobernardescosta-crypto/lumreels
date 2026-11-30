@@ -8,7 +8,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import { MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
 import { captionCards, cardOverlaps, LOOKS, captionTop } from './captions-hf.mjs';
-import { outputDuration, timelineOf, toOutputNearest, inKeep, hookDur, validateEdl, OUT } from './edl.mjs';
+import { outputDuration, timelineOf, toOutputNearest, inKeep, hookDur, validateEdl, OUT, frameCy, frameOf } from './edl.mjs';
+import { RATIO_IDS, dimsOf } from '../engine/ratio.mjs';
 import { outputToSource, layoutGraphics, MIN_GRAPHIC } from './graphics.mjs';
 import { applyExtraCuts, outputCutToSource } from './planner.mjs';
 
@@ -37,6 +38,8 @@ export const GFX_FIELDS = ['title', 'unit', 'label', 'prefix', 'suffix', 'text',
 const ROW_FIELDS = { items: ['label', 'text', 'value', 'ok'], rows: ['label', 'value', 'a', 'b'], points: ['label', 'value'] };
 
 export const ManualSchema = z.object({
+  // đổi tỉ lệ khung (Studio): reframe lại theo mặt, phụ đề/đồ hoạ đặt lại theo khung mới, xuất bản mới
+  ratio: z.enum(RATIO_IDS).optional(),
   captions: z.object({
     lines: z.array(z.object({ start: sec, end: sec, text: z.string().trim().min(1).max(200) }).strict()).max(MAX_LINES).optional(),
     highlights: z.boolean().optional(),
@@ -188,7 +191,7 @@ export function cutsOf(edl) {
   return out;
 }
 /** Thông số kiểu chữ cho lớp xem trước HTML của Studio (gần đúng với lớp chữ HyperFrames). */
-const lookCss = (l) => ({ font: l.font, weight: l.weight, size: l.size, upper: !!l.upper, color: l.color, hi: l.hi, cy: l.cy, karaoke: !!l.karaoke, enter: l.enter, stroke: l.stroke ?? null, shadow: l.shadow || null, box: l.box ? { bg: l.box.bg, tag: l.box.tag || null, tagBg: l.box.tagBg || null, stroke: l.box.stroke ?? null } : null });
+const lookCss = (l) => ({ font: l.font, weight: l.weight, size: l.size, upper: !!l.upper, color: l.color, hi: l.hi, cy: frameCy(l.cy), cy0: l.cy, karaoke: !!l.karaoke, enter: l.enter, stroke: l.stroke ?? null, shadow: l.shadow || null, box: l.box ? { bg: l.box.bg, tag: l.box.tag || null, tagBg: l.box.tagBg || null, stroke: l.box.stroke ?? null } : null });
 
 /** Mọi thứ chỉnh tay được của bản hiện tại (UI vẽ bảng từ đây). */
 export function manualView(edl, state, { lookNames = {}, uploads = {} } = {}) {
@@ -198,8 +201,10 @@ export function manualView(edl, state, { lookNames = {}, uploads = {} } = {}) {
   const m = edl.music;
   const syn = m && /music-([a-z0-9-]+)\.wav$/.exec(m.file);
   const musicName = !m ? null : man.musicName || (/music-reel\.wav$/.test(m.file) ? 'reel' : syn && MUSIC_STYLES.includes(syn[1]) ? `synth:${syn[1]}` : path.basename(m.file));
+  const f = frameOf(edl);
   return {
     duration: dur, draft: !!state.draft, cuts: cutsOf(edl),
+    output: { ratio: f.ratio, width: f.width, height: f.height, safe: f.safe },
     captions: {
       // wo: giây bản ra của từng chữ (karaoke xem trước)
       lines: currentLines(edl).map((l) => ({ start: l.start, end: l.end, text: lineText(l.words), wo: l.words.map((w) => w.o) })),
@@ -308,7 +313,7 @@ export function patchGfxData(g, d) {
   return changed;
 }
 /** Dời/giãn đồ hoạ (giây bản ra) + sửa ô chữ/số. Mốc nội bộ (data.at, dòng/cột) dời theo đầu đồ hoạ, kẹp trong khoảng mới. */
-function applyGraphicsSet(edl, list, { dur, dir, style, man, redo, summary, warnings }) {
+function applyGraphicsSet(edl, list, { dur, dir, style, man, redo, summary, warnings, noLayout = false }) {
   const tl = timelineOf(edl);
   let retimed = false;
   man.graphicsSet = man.graphicsSet || {};
@@ -337,7 +342,7 @@ function applyGraphicsSet(edl, list, { dur, dir, style, man, redo, summary, warn
     }
     if (Object.keys(rec).length) man.graphicsSet[g.id] = rec;
   }
-  if (!retimed) return;
+  if (!retimed || noLayout) return; // đổi tỉ lệ cùng lúc: đặt lại vị trí ở manualEdit (đo mặt trên khung mới)
   // đặt lại vị trí né mặt theo khoảng mới (khung mặt bản ra đã đo ở lần dựng trước: faces-out.json)
   edl.graphics.sort((x, y) => x.start - y.start);
   let faces = null;
@@ -442,6 +447,16 @@ export function applyPatch(edlIn, state, patch, { dir, style = null, uploads = {
   const dur = outputDuration(timelineOf(edl));
   let music = state.music || null;
   const draft = !!state.draft;
+  // tỉ lệ khung: đổi → mọi thứ vẽ theo khung dựng lại; vị trí đồ hoạ đặt lại sau (manualEdit đo mặt trên khung mới)
+  const ratio0 = frameOf(edl).ratio;
+  const relayout = !!patch.ratio && patch.ratio !== ratio0;
+  if (relayout) {
+    const d = dimsOf(patch.ratio);
+    edl.output = { ...edl.output, ratio: patch.ratio, width: d.width, height: d.height };
+    man.ratio = patch.ratio;
+    redo.base = true; redo.layer = true;
+    summary.push(`khung ${ratio0} → ${patch.ratio} (${d.width}×${d.height})`);
+  }
 
   if (patch.captions) {
     const c = patch.captions;
@@ -475,7 +490,7 @@ export function applyPatch(edlIn, state, patch, { dir, style = null, uploads = {
     edl.captions.off = !patch.captions.show; man.capsOff = edl.captions.off; redo.layer = true;
     summary.push(patch.captions.show ? 'bật phụ đề' : 'tắt phụ đề');
   }
-  if (patch.graphics?.set?.length) applyGraphicsSet(edl, patch.graphics.set, { dur, dir, style, man, redo, summary, warnings });
+  if (patch.graphics?.set?.length) applyGraphicsSet(edl, patch.graphics.set, { dur, dir, style, man, redo, summary, warnings, noLayout: relayout });
   if (patch.graphics?.remove?.length) {
     const ids = new Set(patch.graphics.remove);
     const known = new Set((edl.graphics || []).map((g) => g.id));
@@ -493,7 +508,9 @@ export function applyPatch(edlIn, state, patch, { dir, style = null, uploads = {
   if (patch.graphics?.set?.length || patch.zooms?.add?.length || patch.zooms?.set?.length) {
     // kiểm ngay (4xx đồng bộ) những luật thời gian/vị trí mà render sẽ kiểm lại: zoom trong đoạn giữ, đồ hoạ ≥ 1,5 s, không đè mặt/đè nhau
     const v = validateEdl(edl, { checkFiles: false });
-    const errs = v.ok ? [] : v.errors.filter((e) => /^(zoom|graphic)/.test(e.code) || /^(zooms|graphics)/.test(e.path));
+    // đổi tỉ lệ: vị trí đồ hoạ cũ (khung cũ) sẽ đặt lại → chỉ kiểm luật thời gian, bỏ lỗi vị trí
+    const posErr = (e) => relayout && e.code === 'graphic' && /tràn vùng an toàn|đè mặt|đè |chưa có vị trí/.test(e.msg);
+    const errs = v.ok ? [] : v.errors.filter((e) => (/^(zoom|graphic)/.test(e.code) || /^(zooms|graphics)/.test(e.path)) && !posErr(e));
     if (errs.length) throw httpErr(400, 'zoom/đồ hoạ sau chỉnh không hợp lệ: ' + errs.slice(0, 3).map((e) => e.msg).join('; '));
   }
 
@@ -548,7 +565,7 @@ export function applyPatch(edlIn, state, patch, { dir, style = null, uploads = {
   let extraCuts = null;
   if (patch.cuts?.remove?.length) extraCuts = applyCuts(edl, patch.cuts.remove, { man, redo, summary, warnings });
   if (!summary.length) throw httpErr(400, 'không có gì khác bản hiện tại');
-  return { edl, manual: man, music, redo, summary, warnings, extraCuts };
+  return { edl, manual: man, music, redo, summary, warnings, extraCuts, relayout };
 }
 
 /**

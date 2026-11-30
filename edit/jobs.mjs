@@ -12,6 +12,8 @@ import { setupStatus } from './env.mjs';
 import { resolveEditStyle } from '../packs/registry.mjs';
 import { probeSource } from './ingest.mjs';
 import { redact } from '../server/logs.mjs';
+import { withFrame, frameOf } from './edl.mjs';
+import { normRatio } from '../engine/ratio.mjs';
 
 export { STEPS, EDITS, newEditId, editDir };
 export const ID_RE = /^[\w-]{1,80}$/;
@@ -103,7 +105,7 @@ export async function checkMusic(music) {
 }
 
 /**
- * Tạo hồ sơ edit (chưa chạy). input: {id?, video, style, music?, musicName?, content?, names?, draft?, llm?, sourceName?}
+ * Tạo hồ sơ edit (chưa chạy). input: {id?, video, style, ratio? (9:16 · 16:9 · 4:3 · 3:4), music?, musicName?, content?, names?, draft?, llm?, sourceName?}
  * Kiểm kiểu edit, file và ffprobe trước khi ghi job.json.
  */
 export async function createEdit(input) {
@@ -115,6 +117,8 @@ export async function createEdit(input) {
   if (!listStyles().includes(style)) throw new Error(`không có kiểu edit "${style}" (có: ${listStyles().join(', ')})`);
   const music = input.music ? path.resolve(String(input.music)) : null;
   if (music && (!fs.existsSync(music) || !fs.statSync(music).isFile())) throw new Error(`không thấy file nhạc ${input.music}`);
+  let ratio;
+  try { ratio = normRatio(input.ratio); } catch (e) { throw Object.assign(e, { code: 400 }); }
   const info = await checkMedia(video, music);
   const content = String(input.content || '').slice(0, 2000);
   const target = parseTarget(input.target);
@@ -122,7 +126,7 @@ export async function createEdit(input) {
   return writeJob(id, {
     status: 'queued', action: 'edit', step: null, stepIndex: -1, stepTotal: STEPS.length, pct: 0, note: '',
     source: video, sourceName: input.sourceName || path.basename(video), sourceSeconds: +info.duration.toFixed(2),
-    style, music, musicName: input.musicName || (music ? path.basename(music) : null),
+    style, ratio, music, musicName: input.musicName || (music ? path.basename(music) : null),
     content, names: parseNames(input.names), draft: !!input.draft, llm: input.llm === 'off' ? 'off' : 'on', target, noMusic: !music && !!input.noMusic,
     ...(input.keepAll ? { keepAll: true, reel: input.reel || null, script: String(input.script || '').slice(0, 4000), musicGainDb: Number.isFinite(input.musicGainDb) ? input.musicGainDb : null } : {}),
     createdAt: new Date().toISOString(), error: null, out: null, pid: process.pid,
@@ -226,7 +230,7 @@ export async function runEditJob(id, { log = () => {} } = {}) {
     let r;
     try {
       r = await editVideo(job.source, {
-        id, style: job.style, music: job.music, noMusic: !!job.noMusic, keepAll: !!job.keepAll, script: job.script, musicGainDb: job.musicGainDb, reel: job.reel, content: job.content, names: job.names, draft: job.draft, llm: job.llm, target: job.target, log, progress: onProgress(id),
+        id, style: job.style, ratio: job.ratio || '9:16', music: job.music, noMusic: !!job.noMusic, keepAll: !!job.keepAll, script: job.script, musicGainDb: job.musicGainDb, reel: job.reel, content: job.content, names: job.names, draft: job.draft, llm: job.llm, target: job.target, log, progress: onProgress(id),
       });
     } catch (e) { r = { ok: false, id, error: e.message }; }
     const freed = cleanupEdit(id);
@@ -291,7 +295,7 @@ export function manualState(id, rev = null) {
     }
   }
   const lookNames = Object.fromEntries(editStyles().map((s) => [s.id, { name: s.name, nameEn: s.nameEn }]));
-  const v = manualView(edl, state, { lookNames, uploads: musicUploads(id) });
+  const v = withFrame(edl, () => manualView(edl, state, { lookNames, uploads: musicUploads(id) })); // khung của bản đang xem
   const has = (f) => fs.existsSync(path.join(dir, f));
   const stamp = (f) => { try { return Math.round(fs.statSync(path.join(dir, f)).mtimeMs); } catch { return 0; } };
   const url = (f) => `/edits/${id}/${f}?v=${stamp(f)}`;
@@ -328,7 +332,8 @@ export function manualEditJob(id, body, { log = () => {} } = {}) {
   const dir = editDir(id);
   const st = readJson(path.join(dir, 'state.json'), {});
   let style = null; try { style = loadStyle(st.style); } catch { /* kiểu đã xoá */ }
-  const ap = applyPatch(readJson(path.join(dir, 'edl.json')), st, patch, { dir, style, uploads: musicUploads(id) });
+  const cur = readJson(path.join(dir, 'edl.json'));
+  const ap = withFrame(patch.ratio || cur, () => applyPatch(cur, st, patch, { dir, style, uploads: musicUploads(id) }));
   const from = manualStartStep(dir, ap.edl, st.draft);
   writeJob(id, { status: 'queued', action: 'manual', instruction: null, reviseError: null, pid: process.pid, stepFrom: from, stepIndex: from, step: STEPS[from], pct: 0 });
   return withLock(id, async () => {
@@ -355,6 +360,7 @@ export function editView(id, { withLog = true, urlBase = `/edits/${id}` } = {}) 
   const outName = currentOut(id);
   const v = {
     ...job,
+    ratio: (() => { try { return frameOf(readJson(path.join(dir, 'edl.json')) || job.ratio || '9:16').ratio; } catch { return job.ratio || '9:16'; } })(),
     styleName: (() => { try { return loadStyle(job.style).name; } catch { return job.style; } })(),
     steps: STEPS,
     fixes: result.checks?.fixes || [],
