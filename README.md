@@ -89,6 +89,7 @@ Tools include `list_templates`, `rewrite_script`, `create_video`, `submit_scene`
 
 ```bash
 node cli.mjs make --template 009 --content script.txt --duration 30 --at 2026-12-01T07:00
+node cli.mjs make --template 009 --content script.txt --ratio 16:9   # 9:16 (default) · 16:9 · 4:3 · 3:4
 ```
 
 ## How it works

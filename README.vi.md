@@ -83,6 +83,7 @@ Agent có các tool `list_templates`, `rewrite_script`, `create_video`, `submit_
 
 ```bash
 node cli.mjs make --template 009 --content nd.txt --duration 30 --at 2026-12-01T07:00
+node cli.mjs make --template 009 --content nd.txt --ratio 16:9   # 9:16 (mặc định) · 16:9 · 4:3 · 3:4
 ```
 
 Hướng dẫn có hình từng bước: **[docs/HUONG-DAN-KET-NOI-AGENT.md](docs/HUONG-DAN-KET-NOI-AGENT.md)**.

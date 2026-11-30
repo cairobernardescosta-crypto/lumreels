@@ -1590,7 +1590,7 @@
     'log.serverNote': (v) => `The last ${v.n} server log line${S(v.n)}. API keys, tokens and home-folder paths are hidden.`,
     'log.rawHead': (v) => (v.total > v.n ? `Raw log: last ${v.n} of ${v.total} lines` : `Raw log: ${v.n} line${S(v.n)}`), 'log.empty': 'No log lines yet.',
     'log.why.claude_login': 'Claude Code is not signed in.', 'log.fix.claude_login': 'Open a terminal, run claude and type /login. Once signed in, hit Re-render.',
-    'log.why.api_key': 'The Claude API key is wrong or revoked (error 401).', 'log.fix.api_key': 'Fix ANTHROPIC_API_KEY in the .env file (get a new key at console.anthropic.com), restart the app and build again. Or pick "Claude Code" under Who writes the scenes.',
+    'log.why.api_key': 'The Claude API key is wrong or revoked (error 401).', 'log.fix.api_key': 'Fix ANTHROPIC_API_KEY in the .env file (get a new key at console.anthropic.com), restart the app and build again. Or pick "Claude Code" under Scene builder.',
     'log.why.quota': 'The AI usage limit or rate limit was hit.', 'log.fix.quota': 'Top up / wait for the limit to reset, or switch to a cheaper model (Haiku) and build again.',
     'log.why.overloaded': 'The AI servers are overloaded.', 'log.fix.overloaded': 'Wait a few minutes, then hit Re-render.',
     'log.why.disk': 'The disk is full.', 'log.fix.disk': 'Delete old videos (jobs, edits) or free up disk space (a few GB), then build again.',
