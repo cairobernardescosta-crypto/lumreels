@@ -50,6 +50,7 @@ const P = {
   left: 'M15 6l-6 6 6 6',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
+  fit: 'M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M8 12h8M8 12l2-2M8 12l2 2M16 12l-2-2M16 12l-2 2',
 };
 const PLAY = 'M7 4.5v15l12.5-7.5z';
 const NS = 'http://www.w3.org/2000/svg';

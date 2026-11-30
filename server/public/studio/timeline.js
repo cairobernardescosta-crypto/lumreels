@@ -2,7 +2,7 @@
 // Khối phụ đề/zoom/đồ hoạ: kéo thân để dời, kéo mép để đổi giờ, không đè nhau, hít vào mép khối bên cạnh + đầu phát.
 // Mượt: khi kéo chỉ đổi transform/width của đúng 1 khối (rAF), thả tay mới ghi vào store (1 bước Undo) và vẽ lại track.
 // Dải ảnh + sóng nhạc vẽ trên canvas "dính" (sticky) đúng bề rộng khung nhìn, vẽ lại khi cuộn/phóng.
-import { el, tx, icon, iconBtn, fmtT, fmtDb, plain, clamp, t } from './util.js';
+import { el, tx, icon, iconBtn, fmtT, fmtDb, plain, clamp, t, tokens, store as ls } from './util.js';
 
 const PAD = 14;
 const ROWS = ['video', 'cap', 'zoom', 'gfx', 'music'];
@@ -30,7 +30,8 @@ export class Timeline {
     this.range = el('input', null, null, { type: 'range', min: '0', max: '1000', step: '1', 'aria-label': t('st.tlZoom') });
     this.range.dataset.i18nAria = 'st.tlZoom';
     this.bInZ = iconBtn('plus', 'st.zoomIn', 'mini');
-    zm.append(icon('mag'), this.bOutZ, this.range, this.bInZ);
+    this.bFit = iconBtn('fit', 'st.fitAll', 'mini');
+    zm.append(icon('mag'), this.bOutZ, this.range, this.bInZ, this.bFit);
     this.hint = el('span', 'tl-hint');
     bar.append(this.bSplit, this.bMerge, this.bDel, sep, this.bAddZ, this.hint, zm);
     // ---- nhãn track + vùng cuộn ----
@@ -82,8 +83,26 @@ export class Timeline {
     if (!quiet) this.sc.scrollLeft = Math.max(0, PAD + tAnchor * this.pps - ax);
     this.draw();
   }
-  /** Mở bản: ≥ 60 px/giây (đọc được chữ phụ đề), video ngắn thì vừa khung. */
-  fitAll() { const w = this.sc.clientWidth || 900; if (this.dur > 0) { this.setPps(Math.max(60, (w - PAD * 2 - 20) / this.dur), true); this.sc.scrollLeft = 0; } }
+  /** Vừa khung: thấy toàn bộ video. */
+  fitAll() { const w = this.sc.clientWidth || 900; if (this.dur > 0) { this.setPps((w - PAD * 2 - 20) / this.dur, true); this.sc.scrollLeft = 0; } }
+  /**
+   * Mức phóng khi mở: mức đã dùng lần trước trên máy này (localStorage), không có thì mức để khối phụ đề trung vị hiện
+   * đủ 2 chữ đầu (~6,4 px/ký tự cỡ 11 px + lề 16 px). Video dài thì cuộn ngang.
+   */
+  openDefault() {
+    const saved = Number(ls.get('lumreels.studio.pps'));
+    let p = Number.isFinite(saved) && saved >= PPS_MIN && saved <= PPS_MAX ? saved : null;
+    if (p == null) {
+      const need = (this.ctx.store.doc?.lines || []).filter((l) => l.end - l.start > 0.05).map((l) => {
+        const ws = tokens(l.text).slice(0, 2).map((w) => w.w).join(' ');
+        return ([...ws].length * 6.4 + 18) / (l.end - l.start);
+      }).sort((a, b) => a - b);
+      p = need.length ? need[Math.floor(need.length / 2)] : 60;
+      p = clamp(p, 40, PPS_MAX);
+    }
+    this.setPps(p, true); this.sc.scrollLeft = 0;
+  }
+  remember() { ls.set('lumreels.studio.pps', Math.round(this.pps * 10) / 10); }
 
   // ---- vẽ toàn bộ (nạp / đổi doc / phóng) ----
   layout() {
@@ -231,14 +250,15 @@ export class Timeline {
   bind() {
     this.sc.addEventListener('scroll', () => this.draw(), { passive: true });
     new ResizeObserver(() => this.draw()).observe(this.sc);
-    this.range.addEventListener('input', () => this.setPps(this.rangeToPps(Number(this.range.value))));
-    this.bInZ.addEventListener('click', () => this.setPps(this.pps * 1.4));
-    this.bOutZ.addEventListener('click', () => this.setPps(this.pps / 1.4));
+    this.range.addEventListener('input', () => { this.setPps(this.rangeToPps(Number(this.range.value))); this.remember(); });
+    this.bInZ.addEventListener('click', () => { this.setPps(this.pps * 1.4); this.remember(); });
+    this.bFit.addEventListener('click', () => this.fitAll());
+    this.bOutZ.addEventListener('click', () => { this.setPps(this.pps / 1.4); this.remember(); });
     this.sc.addEventListener('wheel', (e) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         const r = this.sc.getBoundingClientRect();
-        this.setPps(this.pps * Math.exp(-e.deltaY * 0.0022), false, e.clientX - r.left);
+        this.setPps(this.pps * Math.exp(-e.deltaY * 0.0022), false, e.clientX - r.left); this.remember();
       } else if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); this.sc.scrollLeft += e.deltaY; }
     }, { passive: false });
     this.bSplit.addEventListener('click', () => this.ctx.splitAtHead?.());
@@ -273,32 +293,49 @@ export class Timeline {
     // phím trên khối đang focus: Enter sửa chữ (thay bấm đúp)
   }
   /** Bắt đầu kéo 1 khối: mode l (mép trái) / r (mép phải) / move (thân). */
+  /**
+   * Bắt đầu kéo 1 khối: mode l (mép trái) / r (mép phải) / move (thân).
+   * Cảm ứng: chạm nhanh = chọn; khối CHƯA chọn mà vuốt = cuộn timeline; khối đã chọn hoặc bấm giữ 350 ms = kéo
+   * (mép rộng 16 px cho ngón tay).
+   */
   down(e, b) {
     const kind = b.dataset.k; const u = b.dataset.u;
     const it = this.items(kind).find((x) => x.u === u); if (!it) return;
     const ro = !!this.ctx.store.view?.readOnly;
+    const touch = e.pointerType === 'touch';
     const r = b.getBoundingClientRect(); const off = e.clientX - r.left;
-    const edge = Math.min(8, r.width / 3);
+    const edge = Math.min(touch ? 16 : 8, r.width / 3);
     const mode = off <= edge ? 'l' : off >= r.width - edge ? 'r' : 'move';
     const sorted = this.items(kind).filter((x) => x.u !== u).sort((p, q) => p.a - q.a);
     const prev = sorted.filter((x) => x.b <= it.a + 1e-3).pop(); const next = sorted.find((x) => x.a >= it.b - 1e-3);
     const lo = prev ? prev.b : 0; const hi = next ? next.a : this.dur;
     const [minL, maxL] = LIMIT[kind];
     const snaps = [this.t, ...sorted.flatMap((x) => [x.a, x.b])];
-    const st = { kind, u, mode, x0: e.clientX, a0: it.a, b0: it.b, moved: false, lo, hi, minL, maxL, snaps, b, ref: it.ref };
+    const sel = this.ctx.getSel?.();
+    const st = { kind, u, mode, x0: e.clientX, a0: it.a, b0: it.b, moved: false, lo, hi, minL, maxL, snaps, b, ref: it.ref,
+      armed: !touch || (sel?.kind === kind && sel.u === u), pan: false, sl0: this.sc.scrollLeft };
     b.setPointerCapture(e.pointerId);
     let raf = 0; let last = null;
+    const hold = touch && !st.armed ? setTimeout(() => { if (!st.moved && !st.pan) { st.armed = true; b.classList.add('armed'); this.ctx.select({ kind, u }, { quiet: true }); navigator.vibrate?.(12); } }, 350) : 0;
     const mv = (ev) => {
       const dx = ev.clientX - st.x0;
-      if (!st.moved) { if (Math.abs(dx) < 3 || ro) return; st.moved = true; this.ctx.store.begin(); b.classList.add('drag'); this.ctx.select({ kind, u }, { quiet: true }); }
+      if (st.pan) { this.sc.scrollLeft = st.sl0 - dx; return; }
+      if (!st.moved) {
+        if (Math.abs(dx) < (touch ? 6 : 3)) return;
+        clearTimeout(hold);
+        if (!st.armed) { st.pan = true; this.sc.scrollLeft = st.sl0 - dx; return; } // vuốt khối chưa chọn: cuộn
+        if (ro) return;
+        st.moved = true; this.ctx.store.begin(); b.classList.add('drag'); this.ctx.select({ kind, u }, { quiet: true });
+      }
       last = dx;
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; this.dragTo(st, last); });
     };
     const up = () => {
+      clearTimeout(hold);
       b.removeEventListener('pointermove', mv); b.removeEventListener('pointerup', up); b.removeEventListener('pointercancel', up);
-      cancelAnimationFrame(raf);
+      cancelAnimationFrame(raf); b.classList.remove('armed');
       if (st.moved) { if (last != null) this.dragTo(st, last); b.classList.remove('drag'); this.guide.hidden = true; this.tip.hidden = true; this.ctx.store.end(); }
-      else this.ctx.select({ kind, u });
+      else if (!st.pan) this.ctx.select({ kind, u });
     };
     b.addEventListener('pointermove', mv); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
   }

@@ -208,7 +208,13 @@ export class Inspector {
       const keep = tx('button', 'btn ghost', 'st.rKeep', { type: 'button' }); keep.addEventListener('click', () => R.resolve(cur, 'keep'));
       const fix = tx('button', 'btn ghost', 'st.rEdit', { type: 'button' }); fix.addEventListener('click', () => R.edit(cur));
       const back = tx('button', 'btn warn', 'st.rRevert', { type: 'button' }); back.addEventListener('click', () => R.revert(cur));
-      back.disabled = !R.canRevert(cur) || !!this.ctx.store.view?.readOnly; if (back.disabled) back.title = t('st.rNoRevert');
+      back.disabled = !R.canRevert(cur) || !!this.ctx.store.view?.readOnly;
+      if (back.disabled) back.title = t(cur.kind === 'fig' && !R.figTarget(cur) ? 'st.rNoGfx' : 'st.rNoRevert');
+      if (cur.kind === 'fig') {
+        const tg = R.figTarget(cur);
+        const v = tg && R.figRevertValue(cur, tg);
+        card.append(el('p', 'st-rwhy', tg ? t('st.rGfxCell', { g: t('gfx.' + tg.g.type), cell: String(tg.cur), to: v == null ? '–' : String(v) }) : t('st.rNoGfx')));
+      }
       fix.disabled = !!this.ctx.store.view?.readOnly;
       acts.append(keep, fix, back);
       card.append(acts);

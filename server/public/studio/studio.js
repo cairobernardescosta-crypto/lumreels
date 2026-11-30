@@ -131,7 +131,7 @@ class Studio {
     const same = id === this.id;
     this.id = id; this.rev = rev;
     this.R.hidden = false; document.body.classList.add('studio-on');
-    if (!same) { this.sel = null; this.edl = null; this.player.release(); this.timeline.setStrip(null); this.timeline.setWave(null); this.review.reset(id); }
+    if (!same) { this.zoomSet = false; this.sel = null; this.edl = null; this.player.release(); this.timeline.setStrip(null); this.timeline.setWave(null); this.review.reset(id); }
     try {
       this.job = await getJSON(`/api/edits/${encodeURIComponent(id)}`);
     } catch (e) { this.showWait(t('st.notFound', { e: I.srv(e.message) }), null); return; }
@@ -149,8 +149,9 @@ class Studio {
     this.hideWait();
     this.store.load(id, v);
     if (this.sel && !this.findSel(this.sel)) this.sel = null;
-    this.player.setSources({ base: safeUrl(v.media.base), out: safeUrl(v.media.out), music: null });
-    this.timeline.fitAll();
+    this.player.setSources({ clean: safeUrl(v.media.clean), base: safeUrl(v.media.base), out: safeUrl(v.media.out), music: null });
+    this.gfxKey = null; this.refreshGfx(true);
+    if (!this.zoomSet) { this.timeline.openDefault(); this.zoomSet = true; }
     this.loadMedia(v);
     if (!v.readOnly) this.loadEdl();
     this.repaintAll();
@@ -246,8 +247,28 @@ class Studio {
     this.insp.render();
     this.player.lastCap = null; this.player.lastGfx = ''; this.player.tick();
     this.paintTop(); this.paintRail();
+    this.refreshGfx();
     if (this.store.doc?.music.source !== this.waveSrc) this.loadWave();
     else this.player.syncAudio(false);
+  }
+  /** Cảnh đồ hoạ xem trước: server dựng HTML/CSS từ đồ hoạ đang sửa (giờ + ô chữ/số), khung sandbox vẽ theo t. */
+  refreshGfx(now) {
+    const v = this.store.view; const id = this.id;
+    if (!v || v.readOnly) { this.player.setGfxScene(null); return; }
+    const rows = (d) => Object.fromEntries(Object.entries(d || {}).map(([k, x]) => [k, Array.isArray(x) ? x.map((r, i) => ({ k: i, ...r })) : x]));
+    const list = this.store.doc.gfx.map((g) => ({ id: g.id, at: r2(g.at), until: r2(g.until), data: rows(g.data) }));
+    const key = JSON.stringify(list);
+    if (key === this.gfxKey) return;
+    this.gfxKey = key;
+    clearTimeout(this.gfxT);
+    const go = async () => {
+      if (!list.length) { this.player.setGfxScene(null); return; }
+      try {
+        const sc = await postJSON(`/api/edits/${encodeURIComponent(id)}/gfx-preview`, { graphics: list });
+        if (this.id === id && this.gfxKey === key) this.player.setGfxScene(sc);
+      } catch { /* ô đang gõ dở (vd số rỗng): giữ cảnh trước */ }
+    };
+    if (now) go(); else this.gfxT = setTimeout(go, 160);
   }
   onTime(tt) { this.timeline.setTime(tt); this.insp.onTime(tt); }
   seek(tt) { this.player.seek(tt); }
@@ -365,7 +386,7 @@ class Studio {
     }
     this.watchJob(true);
   }
-  reloadSources() { const v = this.store.view; if (!v) return; this.player.setSources({ base: safeUrl(v.media.base), out: safeUrl(v.media.out) }); this.loadWave(true); }
+  reloadSources() { const v = this.store.view; if (!v) return; this.player.setSources({ clean: safeUrl(v.media.clean), base: safeUrl(v.media.base), out: safeUrl(v.media.out) }); this.loadWave(true); }
   async revise(text) {
     const id = this.id;
     this.player.release();
@@ -472,7 +493,7 @@ class Studio {
           const w = words.get(f.word);
           out.push({ key: `fix:${f.word}`, kind: 'fix', at: toOut(w ? w.start : null), heard: heard.trim(), text: f.text || '', why: '' });
         }
-        for (const f of j.checks?.figures || []) out.push({ key: `fig:${f.at}:${f.text}`, kind: 'fig', at: toOut(f.at), heard: f.said || f.heard || '', text: f.text || '', why: f.why || '' });
+        for (const f of j.checks?.figures || []) out.push({ key: `fig:${f.at}:${f.text}`, kind: 'fig', at: toOut(f.at), heard: f.said || f.heard || '', relisten: f.heard || '', text: f.text || '', why: f.why || '', gtype: f.type || null, where: f.where || null, value: f.value });
         list = out.filter((x) => x.at != null).sort((a, b) => a.at - b.at);
         idx = Math.max(0, list.findIndex((x) => !res[x.key]));
       },
@@ -506,11 +527,66 @@ class Studio {
         S.seek(it.at); S.select({ kind: 'cap', u: l.u });
         S.paintTop(); S.paintRail();
       },
+      /** Số trên đồ hoạ: ô đồ hoạ tương ứng {g, path, cur} (cùng loại, đang hiện quanh lúc đó) hoặc null. */
+      figTarget(it) {
+        if (it.kind !== 'fig' || !it.gtype || !it.where) return null;
+        const gs = (S.store.doc?.gfx || []).filter((g) => g.type === it.gtype && it.at >= g.at - 0.6 && it.at <= g.until + 0.6)
+          .sort((a, b) => Math.abs(a.at - it.at) - Math.abs(b.at - it.at));
+        const w = String(it.where); let m;
+        const pathOf = (g) => {
+          if (w === 'value' || w === 'old') return [w];
+          if ((m = /^(mục|điểm) (\d+)$/u.exec(w))) return [m[1] === 'mục' ? 'items' : 'points', +m[2], 'value'];
+          if ((m = /^dòng (\d+)(?: ([ab]))?$/u.exec(w))) return ['rows', +m[1], m[2] || 'value'];
+          if ((m = /^ý (\d+)$/u.exec(w))) return ['items', +m[1], 'text'];
+          return null;
+        };
+        for (const g of gs) {
+          const pth = pathOf(g); if (!pth) continue;
+          let o = g.data; for (const k of pth) { if (o == null) break; o = o[k]; }
+          if (typeof o === 'string' || typeof o === 'number') return { g, path: pth, cur: o };
+        }
+        return null;
+      },
+      /** Số nghe được (nghe lại riêng trước, rồi lời chép): "9 rưỡi" → 9,5. */
+      heardNums(it) {
+        const out = [];
+        for (const src of [it.relisten, it.heard]) {
+          const s0 = String(src || '').replace(/(\d+)\s+rư[ỡở]i/giu, (_, n) => `${n},5`);
+          for (const x of s0.match(/\d+(?:[.,]\d+)?/g) || []) out.push(x);
+          if (out.length) break;
+        }
+        return out;
+      },
+      /** Giá trị trả lại cho ô đồ hoạ: số nghe được đầu tiên khác số đang in. */
+      figRevertValue(it, tg) {
+        const nums = R.heardNums(it); const num = (x) => Number(String(x).replace(',', '.'));
+        if (typeof tg.cur === 'number') { const x = nums.map(num).find((v) => Number.isFinite(v) && v !== tg.cur); return x ?? null; }
+        // ô chữ ("22–23"): thay lần lượt từng số trong ô bằng số nghe được cùng vị trí (cửa sổ bắt đầu ở số trùng số đầu ô)
+        const curNums = String(tg.cur).match(/\d+(?:[.,]\d+)?/g) || [];
+        if (!curNums.length || !nums.length) return null;
+        let i0 = nums.indexOf(curNums[0]); if (i0 < 0 || i0 + curNums.length > nums.length) i0 = Math.max(0, nums.length - curNums.length);
+        let k = 0;
+        const v = String(tg.cur).replace(/\d+(?:[.,]\d+)?/g, (x) => nums[i0 + k++] ?? x);
+        return v === String(tg.cur) ? null : v;
+      },
       canRevert(it) {
+        if (it.kind === 'fig') { const tg = R.figTarget(it); return !!tg && R.figRevertValue(it, tg) != null; }
         if (!it.text || !it.heard) return false;
         const l = R.lineOf(it); return !!l && plain(l.text).toLowerCase().includes(it.text.toLowerCase());
       },
       revert(it) {
+        if (it.kind === 'fig') {
+          const tg = R.figTarget(it); if (!tg) return;
+          const v = R.figRevertValue(it, tg); if (v == null) return;
+          S.store.commit((d) => {
+            const g = d.gfx.find((x) => x.u === tg.g.u); if (!g) return;
+            let o = g.data; for (let k = 0; k < tg.path.length - 1; k++) o = o[tg.path[k]];
+            o[tg.path[tg.path.length - 1]] = v;
+          });
+          S.select({ kind: 'gfx', u: tg.g.u }, { quiet: true });
+          R.resolve(it, 'revert');
+          return;
+        }
         const l = R.lineOf(it); if (!l || !R.canRevert(it)) return;
         S.store.commit((d) => {
           const x = d.lines.find((y) => y.u === l.u); if (!x) return;
