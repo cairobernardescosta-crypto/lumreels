@@ -27,6 +27,7 @@ import { writeCaptionScene, writeGraphicScene, renderCaptionLayer, captionTop, L
 import { buildEditMix } from './audio.mjs';
 import { pickEncoder, videoArgs } from './encoder.mjs';
 import { applyPatch, applyManual } from './manual.mjs';
+import { scriptFixes } from './reel.mjs';
 
 export const EDITS = path.join(ROOT, 'edits');
 const wordKey = (w) => w.toLowerCase().normalize('NFC').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
@@ -89,16 +90,17 @@ export async function editVideo(video, opts = {}) {
       return { ...r.result, data: JSON.parse(fs.readFileSync(analysisFile, 'utf8')) };
     });
     log(`  ${an.words} chữ chắc + ${an.unsure} chữ không chắc · whisper ${an.seconds.words} s (${an.device || '?'}) · mặt ${an.seconds.face} s (thấy mặt ${Math.round(an.data.face.found_share * 100)}% khung)`);
-    if (!an.words) throw new Error('không nghe được lời nào trong video');
+    if (!an.words && !opts.keepAll) throw new Error('không nghe được lời nào trong video');
 
     const words = wordList(an.data);
     style.hesitations = new Set(an.data.hesitations || []);
     // độ dài: --target của người dùng, không có thì theo thẻ kiểu (style.target; nguồn đã ngắn thì bỏ qua như cũ)
     const target = Number(opts.target) > 0 ? Math.round(Number(opts.target)) : Number(style.target) > 0 ? Math.round(style.target) : null;
     if (!(Number(opts.target) > 0) && target) log(`  độ dài theo kiểu: ${target} s${style.maxSec ? ` (trần ${style.maxSec} s)` : ''}`);
-    const llmOn = (opts.llm || 'on') !== 'off';
+    const llmOn = (opts.llm || 'on') !== 'off' && !opts.keepAll;
     let selection = null;
-    const plan = await step('LLM lập EDL', async (pg) => {
+    // nhập từ reel (giữ nguyên): không LLM, không cắt; chữ whisper sửa theo lời đọc TTS của reel
+    const plan = opts.keepAll ? { proposal: { drop: [], highlights: [], zooms: [], sfx: [], fixes: scriptFixes(words, opts.script), notes: 'Nhập từ reel: giữ nguyên, không tự cắt, không tự thêm phụ đề' }, warnings: [], rounds: 0, graphics: [] } : await step('LLM lập EDL', async (pg) => {
       if (target && !llmOn) warnings.push('--target cần LLM: bỏ qua (LLM tắt)');
       else if (target && ing.source.duration < target * 1.15) log(`  nguồn ${ing.source.duration.toFixed(0)} s đã gần ${target} s: không chọn đoạn`);
       else if (target) {
@@ -138,6 +140,7 @@ export async function editVideo(video, opts = {}) {
       draft: !!opts.draft, llm: opts.llm || 'on', proposal: plan.proposal, overrides: {}, extraCuts: [], revisions: [],
       target, segments: selection?.segments || null, exclude: selection ? [...selection.exclude] : [], graphics: plan.graphics || [],
       figures: plan.figures || [], units: plan.units || [], cutRepairs: [],
+      ...(opts.keepAll ? { keepAll: true, reel: opts.reel || null, musicGainDb: Number.isFinite(opts.musicGainDb) ? opts.musicGainDb : null } : {}),
     };
     fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state, null, 1));
     let edl = await buildEdl({ id, dir, ing, analysis: an.data, words, style, state, checks, warnings, log });
@@ -166,6 +169,18 @@ export async function editVideo(video, opts = {}) {
   }
   fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(result, null, 2));
   return result;
+}
+
+/**
+ * Reel nhập vào (giữ nguyên): giữ trọn nguồn, không zoom/sfx/móc/trích dẫn tự động, phụ đề TẮT (chữ đã nằm trong cảnh;
+ * người dùng bật trong Studio), khung không cắt (reel đã 9:16), nhạc của reel ở đúng âm lượng cũ.
+ */
+function keepWhole(edl, ing, state) {
+  const d = ing.source.duration;
+  const e = { ...edl, keep: [{ start: 0, end: +d.toFixed(3) }], removed: [], zooms: [], sfx: [], hook: null, hookText: null, quote: null, graphics: [], reframe: { mode: 'center' } };
+  e.captions = { ...edl.captions, off: true };
+  if (e.music && Number.isFinite(state.musicGainDb)) e.music = { ...e.music, gainDb: state.musicGainDb };
+  return e;
 }
 
 /**
@@ -232,6 +247,7 @@ async function buildEdl({ id, dir, ing, analysis, words, style, state, checks, w
   let edl = compileEdl({ id, ingestRes: ing, analysis, words, proposal: state.proposal, style: st, music: state.music, draft: state.draft,
     exclude: state.exclude || [], graphics: state.graphics || [], restore: state.cutRepairs || [] });
   const gw = edl._warnings || []; delete edl._warnings;
+  if (state.keepAll) edl = keepWhole(edl, ing, state);
   const kept = gw.filter((w) => w.startsWith('không bỏ '));
   edl.notes = edlNotes(edl.notes, state) + (kept.length ? ` Code giữ lại (nói liền, cắt sẽ vào giữa từ): ${kept.map((w) => w.slice('không bỏ '.length)).join('; ')}.` : '');
   edl = applyExtraCuts(edl, state.extraCuts);
@@ -457,7 +473,8 @@ async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName, re
   // dùng lại chỉ khi chữ ký khớp đúng EDL hiện tại (lượt trước hỏng giữa chừng thì file cũ không khớp → dựng lại)
   const lSig = layerSig(edl, draft, comb); const mSig = mixSig(edl);
   const capEdl = comb ? edl : { ...edl, graphics: [] };
-  const hasLayer = () => (comb && (edl.graphics || []).length > 0) || (!draft && (edl.captions.words.length > 0 || !!edl.hookText || !!edl.quote));
+  const capsOn = !draft && !edl.captions.off;
+  const hasLayer = () => (comb && (edl.graphics || []).length > 0) || (capsOn && (edl.captions.words.length > 0 || !!edl.hookText || !!edl.quote));
   const capFresh = reuse.layer !== false && sigOk(dir, 'layer', lSig) && (!hasLayer() || fs.existsSync(layerFile));
   // lớp riêng từng đồ hoạ: chỉ khoảng nó hiện, chữ ký riêng (sửa 1 đồ hoạ không render lại phụ đề / đồ hoạ khác)
   const gl = comb ? [] : (edl.graphics || []).map((g) => {
@@ -475,7 +492,7 @@ async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName, re
     if (!capFresh) {
       if (!hasLayer()) { fs.rmSync(layerFile, { force: true, recursive: true }); overlay = null; saveSig(dir, 'layer', lSig); }
       else {
-        const sc = writeCaptionScene(capEdl, path.join(dir, 'captions'), { captions: !draft, accent, style });
+        const sc = writeCaptionScene(capEdl, path.join(dir, 'captions'), { captions: capsOn, accent, style });
         checks.captions = { cards: sc.cards, graphics: (edl.graphics || []).length, overlaps: 0, box: sc.box, safeZone: 'trong 120–960 px, đáy ≤ 80% khung', quote: sc.quote, hookText: sc.hookText, ticker: sc.ticker, layer: LAYER.name, gfxLayers: comb ? 0 : gl.length };
         const metaFile = path.join(dir, 'captions.meta.json');
         const prev = readJson(metaFile);
@@ -743,7 +760,7 @@ export async function manualEdit(id, patch, opts = {}) {
     const outName = `out-r${n}.mp4`;
     const r = await finishRender({ dir, edl, edlFile, base, rb, draft: state.draft, R, outName, reuse, qc: false });
     const next = {
-      ...state, manual: ap.manual, music: ap.music, out: outName,
+      ...state, manual: ap.manual, music: ap.music, out: outName, ...(ap.extraCuts?.length ? { extraCuts: [...(state.extraCuts || []), ...ap.extraCuts] } : {}),
       revisions: [...(state.revisions || []), { n, manual: true, instruction: ap.summary.join('; '), notes: ap.warnings.join('; '), at: new Date().toISOString(), previous: state.out || 'out.mp4', out: outName, seconds: R.timings.total }],
     };
     fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(next, null, 1));

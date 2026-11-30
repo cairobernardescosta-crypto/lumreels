@@ -206,3 +206,7 @@
 }
 @media (prefers-reduced-motion: reduce) { .ed-install-bar span { animation: none; width: 100%; opacity: .5; } .cr-bar i, .sty .pic, .btn { transition: none; } }
 .cr-back[hidden] { display: none; }
+
+/* tab Dựng từ mẫu: nút Sửa tiếp trong Studio + nháy thẻ khi quay về từ Studio */
+.job .links .to-studio { background: var(--accent-soft); color: var(--accent); border-color: rgba(255,107,44,.5); font-weight: 600; }
+.job.flash { box-shadow: 0 0 0 3px var(--accent); transition: box-shadow .3s; }

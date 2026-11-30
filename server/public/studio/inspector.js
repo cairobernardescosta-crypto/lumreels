@@ -36,6 +36,7 @@ export class Inspector {
     else if (mode === 'gfx') this.renderGfx();
     else if (mode === 'ai') this.renderAi();
     else if (mode === 'review') this.renderReview();
+    else if (mode === 'video') this.renderVideo();
     if (ro && mode !== 'ai') this.body.prepend(tx('p', 'st-note', 'st.readOnly'));
   }
   lightUpdate() {
@@ -163,6 +164,12 @@ export class Inspector {
     const cb = el('input', null, null, { type: 'checkbox', role: 'switch' }); cb.checked = st.doc.hi; cb.disabled = ro;
     cb.addEventListener('change', () => this.commit((d) => { d.hi = cb.checked; }));
     sw.append(cb, tx('span', null, 'man.hiShort'), tx('small', null, 'man.hiTip'));
+    // reel nhập vào: phụ đề tắt sẵn (chữ đã nằm trong cảnh), bật ở đây
+    const sh = el('label', 'st-switch');
+    const cs = el('input', null, null, { type: 'checkbox', role: 'switch' }); cs.checked = st.doc.show !== false; cs.disabled = ro;
+    cs.addEventListener('change', () => this.commit((d) => { d.show = cs.checked; }));
+    sh.append(cs, tx('span', null, 'st.showCaps'), tx('small', null, 'st.showCapsTip'));
+    wrap.append(sh);
     const grid = el('div', 'st-lookgrid', null, { role: 'radiogroup', 'aria-label': t('man.look') });
     for (const l of v.captions.looks) {
       const on = l.id === st.doc.look;
@@ -180,6 +187,39 @@ export class Inspector {
     }
     wrap.append(sw, grid);
     return wrap;
+  }
+
+  // ---- Track video: tách clip / cắt bỏ đoạn ----
+  renderVideo() {
+    const st = this.ctx.store; const s = this.ctx.getSel(); const ro = !!st.view.readOnly;
+    this.setHead('film', 'st.trVideo');
+    const kids = [tx('p', 'st-hint', 'st.videoHint')];
+    const card = el('div', 'st-card');
+    if (s?.kind === 'clip' || s?.kind === 'cut') {
+      const [a, b] = s.kind === 'clip' ? [s.a, s.b] : st.doc.cuts[s.i];
+      card.append(el('p', 'st-rwhat mono', `${fmtT(a)} → ${fmtT(b)} · ${(b - a).toFixed(2)} s`));
+      const act = el('button', 'btn ' + (s.kind === 'clip' ? 'warn' : 'ghost') + ' sm', null, { type: 'button' });
+      act.append(icon(s.kind === 'clip' ? 'cut' : 'rotate'), tx('span', null, s.kind === 'clip' ? 'st.cutThis' : 'st.restoreCut'));
+      act.disabled = ro; act.addEventListener('click', () => this.ctx.deleteSel());
+      card.append(act);
+    } else card.append(tx('p', 'st-hint', 'st.videoPick'));
+    const sp = el('button', 'btn ghost sm', null, { type: 'button' }); sp.append(icon('split'), tx('span', null, 'st.splitClip')); sp.disabled = ro;
+    sp.addEventListener('click', () => this.ctx.splitClip());
+    card.append(sp);
+    kids.push(card);
+    const cuts = st.doc.cuts || [];
+    if (cuts.length) {
+      kids.push(el('p', 'st-note warn', t('st.cutsPending', { n: cuts.length, s: cuts.reduce((x, [a, b]) => x + b - a, 0).toFixed(1) })));
+      const ul = el('ul', 'st-blist');
+      cuts.forEach(([a, b], i) => {
+        const btn = el('button', s?.kind === 'cut' && s.i === i ? 'on' : '', null, { type: 'button' });
+        btn.append(el('span', 'tm mono', fmtT(a)), el('span', 'lb', t('st.cutItem', { a: fmtT(a), b: fmtT(b) })));
+        btn.addEventListener('click', () => { this.ctx.select({ kind: 'cut', i }); this.ctx.seek(Math.max(0, a - 0.5)); });
+        const li = el('li'); li.append(btn); ul.append(li);
+      });
+      kids.push(ul);
+    }
+    this.body.replaceChildren(...kids);
   }
 
   // ---- Cần xem lại ----

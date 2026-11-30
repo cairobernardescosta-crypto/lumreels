@@ -69,6 +69,7 @@ export const EdlSchema = z.object({
     words: z.array(z.object({ i: z.number().int().nonnegative(), w: z.string().min(1), start: sec, end: sec }).strict()),
     highlights: z.array(z.number().int().nonnegative()).describe('chỉ số i của chữ nhấn'),
     hiOff: z.boolean().default(false).describe('tắt mọi chữ nhấn (chỉnh tay)'),
+    off: z.boolean().default(false).describe('không vẽ phụ đề (reel nhập vào: chữ đã nằm trong cảnh); vẫn giữ chữ để bật lại'),
     lines: z.array(z.object({
       start: sec, end: sec,
       words: z.array(z.object({ w: z.string().min(1).max(80), o: sec, hi: z.boolean() }).strict()).min(1).max(40),

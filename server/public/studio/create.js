@@ -32,7 +32,7 @@ document.addEventListener('keydown', (e) => {
 });
 window.addEventListener('hashchange', () => { if (location.hash === '#edit') show('edit'); });
 // đóng Studio → về màn tạo mới, tải lại danh sách (có thể vừa xuất bản mới)
-window.addEventListener('lumreels:studio', (e) => { if (!e.detail.open) { show('edit'); if (S.opts) loadList(); } });
+window.addEventListener('lumreels:studio', (e) => { if (!e.detail.open && !/^#reel\//.test(location.hash)) { show('edit'); if (S.opts) loadList(); } });
 
 // ---- nạp ----
 async function init() {

@@ -34,6 +34,7 @@ class Studio {
     this.bBack.addEventListener('click', () => this.leave());
     const ttl = el('div', 'st-title');
     this.tName = el('b'); this.tSub = el('span');
+    this.reelA = el('a', 'st-reel'); this.reelA.hidden = true;
     ttl.append(this.tName, this.tSub);
     this.vers = el('div', 'st-vers', null, { role: 'radiogroup' });
     this.vers.setAttribute('aria-label', t('st.versions')); this.vers.dataset.i18nAria = 'st.versions';
@@ -50,7 +51,7 @@ class Studio {
     this.bPub.addEventListener('click', () => this.publish());
     this.aDl = el('a', 'btn st-dl', null, { download: '' });
     this.aDl.append(icon('dl'), tx('span', null, 'ed.mp4'));
-    top.append(this.bBack, ttl, this.vers, mid, this.bReview, this.bReset, this.bPub, this.aDl);
+    top.append(this.bBack, ttl, this.reelA, this.vers, mid, this.bReview, this.bReset, this.bPub, this.aDl);
     this.prog = el('div', 'st-prog', null, { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }); this.prog.append(el('i')); this.prog.hidden = true;
     // giữa
     const main = el('div', 'st-main');
@@ -89,7 +90,7 @@ class Studio {
       select: (s, o) => this.select(s, o),
       getSel: () => this.sel,
       mode: () => this.mode,
-      focusKind: (k, quiet) => { if (k !== 'video') this.setMode(k, !quiet); },
+      focusKind: (k, quiet) => { this.vfocus = k === 'video'; if (k === 'video') this.timeline.setFocus('video'); else this.setMode(k, !quiet); },
       flagged: (u) => this.review.flagged(u),
       review: this.review,
       musicLabel: () => this.musicName(this.store.doc?.music.source),
@@ -97,6 +98,7 @@ class Studio {
       splitAtHead: (u) => this.splitAtHead(u),
       mergeSel: () => this.mergeSel(),
       deleteSel: () => this.deleteSel(),
+      splitClip: () => this.splitClip(),
       onZoomAdd: () => this.addZoom(),
       addZoom: () => this.addZoom(),
       setGfxTime: (u, f, x) => this.setGfxTime(u, f, x),
@@ -195,7 +197,11 @@ class Studio {
     const name = j?.sourceName || this.id || '';
     this.tName.textContent = name; this.tName.title = name;
     const style = j?.styleName || j?.style || '';
-    this.tSub.textContent = [style, v ? fmtDur(v.duration) : ''].filter(Boolean).join(' · ');
+    this.tSub.textContent = [v?.keepAll ? t('st.fromReel') : style, v ? fmtDur(v.duration) : ''].filter(Boolean).join(' · ');
+    // nguồn là reel (Sửa tiếp trong Studio): link quay về video đó ở tab Dựng từ mẫu
+    const reel = v?.reel || j?.reel;
+    this.reelA.hidden = !reel;
+    if (reel) { this.reelA.textContent = t('st.reelLink', { title: reel.title || reel.id }); this.reelA.href = `#reel/${encodeURIComponent(reel.id)}`; this.reelA.title = t('st.reelBack'); }
     // phiên bản
     const vs = v?.versions || [];
     this.vers.replaceChildren(...vs.filter((x) => x.out).map((x) => {
@@ -280,14 +286,18 @@ class Studio {
     if (s.kind === 'zoom') return d.zooms.find((x) => x.u === s.u);
     if (s.kind === 'gfx') return d.gfx.find((x) => x.u === s.u);
     if (s.kind === 'music') return d.music.source !== 'none' ? d.music : null;
+    if (s.kind === 'clip') return s.b - s.a >= 1 / 30 ? s : null;
+    if (s.kind === 'cut') return (d.cuts || [])[s.i] || null;
     return null;
   }
   select(s, { quiet } = {}) {
     this.sel = s && this.findSel(s) ? s : null;
     if (this.sel) {
-      this.mode = this.sel.kind;
+      const vid = this.sel.kind === 'clip' || this.sel.kind === 'cut';
+      this.vfocus = vid;
+      this.mode = vid ? 'video' : this.sel.kind;
       if (this.sel.kind === 'cap') this.insp.capTab = 'lines';
-      this.timeline.setFocus(this.sel.kind);
+      this.timeline.setFocus(vid ? 'video' : this.sel.kind);
     }
     this.timeline.renderBlocks();
     this.paintRail();
@@ -299,6 +309,7 @@ class Studio {
   // ---- thao tác ----
   splitAtHead(u) {
     const st = this.store; const tt = this.player.time;
+    if (!u && this.vfocus) { this.splitClip(); return; }
     let k = u ? st.doc.lines.findIndex((l) => l.u === u) : st.lineAt(tt);
     if (k < 0 && this.sel?.kind === 'cap') k = st.doc.lines.findIndex((l) => l.u === this.sel.u);
     if (k < 0) { this.toast(t('st.noLineHere')); return; }
@@ -319,7 +330,16 @@ class Studio {
     else if (s.kind === 'zoom') this.store.commit((d) => { d.zooms = d.zooms.filter((x) => x.u !== s.u); });
     else if (s.kind === 'gfx') this.store.commit((d) => { d.gfx = d.gfx.filter((x) => x.u !== s.u); });
     else if (s.kind === 'music') this.store.commit((d) => { d.music.source = 'none'; });
+    else if (s.kind === 'clip') { if (this.store.addCut(s.a, s.b)) this.toast(t('st.cutDone', { a: fmtT(s.a), b: fmtT(s.b) })); }
+    else if (s.kind === 'cut') this.store.commit((d) => { d.cuts = (d.cuts || []).filter((_, i) => i !== s.i); });
     this.sel = null; this.repaintAll();
+  }
+  /** S khi đang ở track video: tách clip tại đầu phát (chọn clip rồi Xoá = cắt bỏ). */
+  splitClip() {
+    const st = this.store; const tt = r2(this.player.time);
+    if (tt <= 0.05 || tt >= st.view.duration - 0.05 || st.cutAt(tt)) { this.toast(t('st.noSplitHere')); return; }
+    st.commit((d) => { d.vsplits = [...new Set([...(d.vsplits || []), tt])].sort((a, b) => a - b); });
+    const c = this.timeline.clipAt(tt + 0.01); if (c) this.select({ kind: 'clip', a: c[0], b: c[1] });
   }
   /** Zoom mới tại đầu phát: đẩy chậm 1,1× dài 1,5 s (ngắn lại nếu sát zoom sau / cuối video). */
   addZoom() {
@@ -360,6 +380,7 @@ class Studio {
   musicName(src) {
     const v = this.store.view; if (!src || src === 'none') return t('ed.noMusic');
     if (src === 'keep') src = v?.music.name || '';
+    if (src === 'reel') return t('st.reelMusic');
     if (src.startsWith('synth:')) { const s = src.slice(6); return s.charAt(0).toUpperCase() + s.slice(1); }
     if (src.startsWith('upload:')) return v?.music.uploads.find((u) => u.file === src.slice(7))?.name || src.slice(7);
     return src;

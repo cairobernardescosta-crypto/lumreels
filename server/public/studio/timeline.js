@@ -50,7 +50,7 @@ export class Timeline {
     this.ruler = el('div', 'tl-ruler');
     this.rows = {};
     for (const k of ROWS) { const r = el('div', `tl-row r-${k}`, null, { 'data-k': k }); this.rows[k] = r; }
-    this.vCanvas = el('canvas', 'tl-cv'); this.rows.video.append(this.vCanvas);
+    this.vCanvas = el('canvas', 'tl-cv'); this.vLayer = el('div', 'tl-vl'); this.rows.video.append(this.vCanvas, this.vLayer);
     this.mCanvas = el('canvas', 'tl-cv'); this.mLabel = el('span', 'tl-mlab');
     this.mBlock = el('div', 'blk mu', null, { 'data-u': 'music' }); this.mBlock.append(this.mLabel);
     this.rows.music.append(this.mCanvas, this.mBlock);
@@ -152,6 +152,7 @@ export class Timeline {
       }
       for (const [u, b] of map) if (!seen.has(u)) { b.remove(); map.delete(u); }
     }
+    this.paintVideoMarks();
     // nhạc: 1 khối suốt video
     const m = this.ctx.store.doc?.music;
     const on = m && m.source !== 'none';
@@ -283,6 +284,9 @@ export class Timeline {
       if (e.button !== 0) return;
       const b = e.target.closest('.blk');
       if (b && b.dataset.k) return this.down(e, b);
+      const vc = e.target.closest('.vcut');
+      if (vc) { this.ctx.select({ kind: 'cut', i: Number(vc.dataset.i) }); return; }
+      if (e.target.closest('.r-video')) return this.videoDown(e);
       if (b === this.mBlock) { this.ctx.select({ kind: 'music', u: 'music' }); return; }
       const row = e.target.closest('.tl-row');
       if (row) { this.ctx.player.pause(); this.ctx.seek(clamp(this.tAt(e.clientX), 0, this.dur)); this.ctx.select(null); this.ctx.focusKind?.(row.dataset.k, true); }
@@ -338,6 +342,56 @@ export class Timeline {
       else if (!st.pan) this.ctx.select({ kind, u });
     };
     b.addEventListener('pointermove', mv); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+  }
+  // ---- track video: tách clip (S), chọn vùng (kéo), xoá = cắt bỏ đoạn; chỗ đã cắt hiện gạch chéo, bấm để chọn (Xoá = trả lại) ----
+  /** Mốc chia clip: đầu/cuối, điểm tách, mép chỗ cắt. */
+  clipBounds() {
+    const d = this.ctx.store.doc;
+    return [...new Set([0, this.dur, ...(d?.vsplits || []), ...(d?.cuts || []).flat()].map((x) => Math.round(x * 1000) / 1000))].sort((a, b) => a - b);
+  }
+  /** Clip (giữa 2 mốc, không nằm trong chỗ cắt) chứa tt. */
+  clipAt(tt) {
+    const bs = this.clipBounds();
+    for (let k = 0; k + 1 < bs.length; k++) if (tt >= bs[k] && tt < bs[k + 1] && !this.ctx.store.cutAt((bs[k] + bs[k + 1]) / 2)) return [bs[k], bs[k + 1]];
+    return null;
+  }
+  paintVideoMarks() {
+    const d = this.ctx.store.doc; const sel = this.ctx.getSel?.();
+    const kids = [];
+    (d?.cuts || []).forEach(([a, b], i) => {
+      const c = el('div', 'vcut' + (sel?.kind === 'cut' && sel.i === i ? ' on' : ''), null, { 'data-i': String(i), title: `${fmtT(a)}–${fmtT(b)}` });
+      c.style.transform = `translateX(${this.x(a).toFixed(1)}px)`; c.style.width = `${Math.max(2, (b - a) * this.pps).toFixed(1)}px`;
+      kids.push(c);
+    });
+    for (const s of d?.vsplits || []) { const i = el('i', 'vsplit'); i.style.transform = `translateX(${(this.x(s) - 1).toFixed(1)}px)`; kids.push(i); }
+    if (sel?.kind === 'clip') {
+      const v = el('div', 'vsel'); v.style.transform = `translateX(${this.x(sel.a).toFixed(1)}px)`; v.style.width = `${Math.max(2, (sel.b - sel.a) * this.pps).toFixed(1)}px`;
+      kids.push(v);
+    }
+    this.vLayer.replaceChildren(...kids);
+  }
+  /** Bấm track video: tua + chọn clip chứa chỗ bấm; kéo: chọn vùng [a, b]. */
+  videoDown(e) {
+    this.ctx.player.pause();
+    const t0 = clamp(this.tAt(e.clientX), 0, this.dur);
+    const row = this.rows.video; row.setPointerCapture(e.pointerId);
+    let moved = false; let t1 = t0;
+    const mv = (ev) => {
+      t1 = clamp(this.tAt(ev.clientX), 0, this.dur);
+      if (!moved && Math.abs(ev.clientX - e.clientX) < 4) return;
+      moved = true;
+      this.ctx.select({ kind: 'clip', a: Math.min(t0, t1), b: Math.max(t0, t1) }, { quiet: true });
+      this.paintVideoMarks();
+    };
+    const up = () => {
+      row.removeEventListener('pointermove', mv); row.removeEventListener('pointerup', up); row.removeEventListener('pointercancel', up);
+      this.ctx.focusKind?.('video', true);
+      if (moved) { const a = Math.min(t0, t1); const b = Math.max(t0, t1); this.ctx.select(b - a >= 1 / 30 ? { kind: 'clip', a, b } : null); return; }
+      this.ctx.seek(t0);
+      const c = this.clipAt(t0);
+      this.ctx.select(c ? { kind: 'clip', a: c[0], b: c[1] } : null);
+    };
+    row.addEventListener('pointermove', mv); row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up);
   }
   /** 1 khung kéo: tính giờ mới (kẹp + hít), ghi tạm vào doc, chỉ đổi transform/width của khối đó. */
   dragTo(st, dx) {

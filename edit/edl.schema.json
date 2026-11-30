@@ -353,6 +353,11 @@
           "description": "tắt mọi chữ nhấn (chỉnh tay)",
           "type": "boolean"
         },
+        "off": {
+          "default": false,
+          "description": "không vẽ phụ đề (reel nhập vào: chữ đã nằm trong cảnh); vẫn giữ chữ để bật lại",
+          "type": "boolean"
+        },
         "lines": {
           "description": "dòng phụ đề chỉnh tay, GIÂY BẢN RA (thay cho nhóm chữ tự động; o: giây bản ra của từng chữ cho karaoke)",
           "maxItems": 600,

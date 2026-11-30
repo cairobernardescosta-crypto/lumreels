@@ -58,7 +58,7 @@ export function stripOf(dir, id, out) {
     const every = seconds / n;
     const tmp = jpg + '.part.jpg';
     // mỗi ô lấy khung ở giữa khoảng của nó; tile 1 hàng n cột
-    await ff(['-y', '-i', video, '-vf', `fps=1/${every.toFixed(4)}:start_time=${(every / 2).toFixed(4)},scale=${TILE_W}:${TILE_H}:force_original_aspect_ratio=increase,crop=${TILE_W}:${TILE_H},tile=${n}x1`, '-frames:v', '1', '-q:v', '5', tmp]);
+    await ff(['-y', '-i', video, '-vf', `tpad=stop_mode=clone:stop_duration=${(every + 0.5).toFixed(2)},fps=1/${every.toFixed(4)}:start_time=${(every / 2).toFixed(4)},scale=${TILE_W}:${TILE_H}:force_original_aspect_ratio=increase,crop=${TILE_W}:${TILE_H},tile=${n}x1`, '-frames:v', '1', '-q:v', '5', tmp]);
     fs.renameSync(tmp, jpg);
     const m = { n, every: +every.toFixed(4), tileW: TILE_W, tileH: TILE_H, seconds: +seconds.toFixed(3) };
     fs.writeFileSync(meta, JSON.stringify(m));

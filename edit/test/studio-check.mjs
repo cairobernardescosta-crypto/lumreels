@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseManual, applyPatch, applyManual, manualView, changedLines } from '../manual.mjs';
+import { scriptFixes, ReelImportSchema } from '../reel.mjs';
 import { baseSig, cleanSig, glassItems, gfxWindow, gfxSig, dirtyRanges } from '../pipeline.mjs';
 import { validateEdl } from '../edl.mjs';
 
@@ -125,6 +126,41 @@ fs.rmSync(tmp, { recursive: true, force: true });
   check(dirtyRanges(prev, many) === null, 'đổi > 55% thời lượng → render cả lớp');
 }
 
+// ---- mục 9: cắt bỏ đoạn trên track video, bật/tắt phụ đề, sửa chữ theo kịch bản reel ----
+{
+  const e9 = JSON.parse(JSON.stringify(edl));
+  // bản ra: [0.5–7] → 0–6.5, [8–13.5] → 6.5–12; dòng chỉnh tay để kiểm dời giờ
+  const v9 = manualView(e9, state);
+  const lines9 = v9.captions.lines.map((l) => ({ start: l.start, end: l.end, text: l.text }));
+  const base9 = applyPatch(e9, state, parseManual({ captions: { lines: lines9.map((l, k) => (k === 0 ? { ...l, text: l.text + ' a' } : l)) } }), { dir: os.tmpdir() }).edl;
+  const lv = manualView(base9, state).captions.lines;
+  const c = applyPatch(base9, state, parseManual({ cuts: { remove: [{ start: 2, end: 3 }] } }), { dir: os.tmpdir() });
+  const tl9 = c.edl.keep.map((k) => [k.start, k.end]);
+  check(JSON.stringify(tl9) === JSON.stringify([[0.5, 2.5], [3.5, 7], [8, 13.5]]), `cắt 2–3 s bản ra → keep ${JSON.stringify(tl9)}`);
+  check(c.redo.base && c.redo.layer && c.redo.mix && JSON.stringify(c.extraCuts) === JSON.stringify([{ start: 2.5, end: 3.5 }]), `cắt → dựng lại nền + chữ + tiếng; lưu khoảng nguồn ${JSON.stringify(c.extraCuts)}`);
+  const after = manualView(c.edl, state);
+  check(Math.abs(after.duration - 11) < 0.01, `bản ra 12 → ${after.duration} s`);
+  const l0 = lv.find((l) => l.start >= 3); const l1 = after.captions.lines.find((l) => l.text === l0.text);
+  check(!!l1 && Math.abs(l1.start - (l0.start - 1)) < 0.02, `dòng phụ đề sau chỗ cắt dời lên 1 s (${l0.start} → ${l1?.start})`);
+  const lc = lv[2]; const c2 = applyPatch(base9, state, parseManual({ cuts: { remove: [{ start: lc.start, end: lc.end }] } }), { dir: os.tmpdir() });
+  const after2 = manualView(c2.edl, state); const inside = 1;
+  check(!after2.captions.lines.some((l) => l.text === lc.text) && after2.captions.lines.length === lv.length - inside, `dòng nằm trọn trong chỗ cắt bị bỏ (${lv.length} → ${after2.captions.lines.length}, bỏ dòng \"${lc.text}\")`);
+  check(validateEdl(c.edl, { checkFiles: false }).ok, 'EDL sau cắt hợp lệ');
+  check(throws(() => applyPatch(e9, state, parseManual({ cuts: { remove: [{ start: 0, end: 11.5 }] } }), { dir: os.tmpdir() }), 400, /còn/), 'cắt gần hết (còn < 1 s) → 400');
+  check(throws(() => parseManual({ cuts: { remove: [] } }), 400), 'cuts rỗng → 400');
+  check(throws(() => parseManual({ cuts: { remove: [{ start: 1, end: 2, x: 1 }] } }), 400), 'cuts khoá lạ → 400');
+  const re = JSON.parse(JSON.stringify(edl)); applyManual(re, c.manual);
+  const off = applyPatch(e9, state, parseManual({ captions: { show: false } }), { dir: os.tmpdir() });
+  check(off.edl.captions.off === true && off.redo.layer && !off.redo.base && manualView(off.edl, state).captions.show === false, 'tắt phụ đề → captions.off, chỉ lớp chữ');
+  const on = applyPatch(off.edl, state, parseManual({ captions: { show: true } }), { dir: os.tmpdir() });
+  check(on.edl.captions.off === false && /bật phụ đề/.test(on.summary.join()), 'bật lại phụ đề');
+  const re2 = JSON.parse(JSON.stringify(edl)); applyManual(re2, off.manual);
+  check(re2.captions.off === true, 'dựng lại giữ trạng thái tắt phụ đề');
+  const fx = scriptFixes([{ i: 0, w: 'Go' }, { i: 1, w: 'chu.' }, { i: 2, w: 'Chọn' }, { i: 3, w: 'mẫu' }, { i: 4, w: 'reo' }, { i: 5, w: 'video.' }], 'Gõ chữ. Chọn mẫu. Ra video.');
+  check(JSON.stringify(fx) === JSON.stringify([{ word: 0, text: 'Gõ' }, { word: 1, text: 'chữ' }, { word: 4, text: 'Ra' }]), `sửa chữ whisper theo lời đọc reel: ${JSON.stringify(fx)}`);
+  check(ReelImportSchema.safeParse({ job: '../x' }).success === false && ReelImportSchema.safeParse({ job: 'abc-1', x: 1 }).success === false, 'nhập reel: id lạ / khoá lạ → từ chối');
+}
+
 // ---- REST ----
 const PORT = Number(process.argv[2]); const ID = process.argv[3];
 if (PORT) {
@@ -163,6 +199,10 @@ if (PORT) {
     r = await req({ method: 'HEAD', p: `/edits/${ID}/base.mp4` }); check(r.code === 200 || r.code === 404, `base.mp4 phục vụ được khi có (${r.code})`);
     r = await req({ method: 'POST', p: `/api/edits/${ID}/manual`, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zooms: { add: [{ at: 0.01, dur: 8, scale: 1.1, kind: 'push' }, { at: 0.02, dur: 8, scale: 1.1, kind: 'push' }] } }) });
     check(r.code === 400, `zoom thêm chồng nhau → 400 đồng bộ, không xếp hàng (${r.code})`);
+    r = await req({ method: 'POST', p: '/api/edits/from-reel', headers: { 'Content-Type': 'application/json' }, body: '{"job":"../../etc"}' }); check(r.code === 400, `nhập reel: id có ../ → 400 (${r.code})`);
+    r = await req({ method: 'POST', p: '/api/edits/from-reel', headers: { 'Content-Type': 'application/json' }, body: '{"job":"khong-co-video"}' }); check(r.code === 404, `nhập reel: video không có → 404 (${r.code})`);
+    r = await req({ method: 'POST', p: '/api/edits/from-reel', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{"job":"x"}' }); check(r.code === 403, `nhập reel từ Origin lạ → 403 (${r.code})`);
+    r = await req({ method: 'POST', p: `/api/edits/${ID}/manual`, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuts: { remove: [{ start: 0, end: 3600 }] } }) }); check(r.code === 400, `cắt hết video → 400 đồng bộ (${r.code})`);
     r = await req({ method: 'POST', p: `/api/edits/${ID}/manual`, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graphics: { set: [{ id: 'khong-co', end: 3 }] } }) });
     check(r.code === 400, `đồ hoạ không có → 400 (${r.code})`);
   }

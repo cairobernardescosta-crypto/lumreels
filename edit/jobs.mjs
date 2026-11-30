@@ -123,6 +123,7 @@ export async function createEdit(input) {
     source: video, sourceName: input.sourceName || path.basename(video), sourceSeconds: +info.duration.toFixed(2),
     style, music, musicName: input.musicName || (music ? path.basename(music) : null),
     content, names: parseNames(input.names), draft: !!input.draft, llm: input.llm === 'off' ? 'off' : 'on', target, noMusic: !music && !!input.noMusic,
+    ...(input.keepAll ? { keepAll: true, reel: input.reel || null, script: String(input.script || '').slice(0, 4000), musicGainDb: Number.isFinite(input.musicGainDb) ? input.musicGainDb : null } : {}),
     createdAt: new Date().toISOString(), error: null, out: null, pid: process.pid,
   });
 }
@@ -224,7 +225,7 @@ export async function runEditJob(id, { log = () => {} } = {}) {
     let r;
     try {
       r = await editVideo(job.source, {
-        id, style: job.style, music: job.music, noMusic: !!job.noMusic, content: job.content, names: job.names, draft: job.draft, llm: job.llm, target: job.target, log, progress: onProgress(id),
+        id, style: job.style, music: job.music, noMusic: !!job.noMusic, keepAll: !!job.keepAll, script: job.script, musicGainDb: job.musicGainDb, reel: job.reel, content: job.content, names: job.names, draft: job.draft, llm: job.llm, target: job.target, log, progress: onProgress(id),
       });
     } catch (e) { r = { ok: false, id, error: e.message }; }
     const freed = cleanupEdit(id);
@@ -299,6 +300,8 @@ export function manualState(id, rev = null) {
   const cleanOk = n === latest && has(CLEAN) && sig.clean === cleanSig(edl);
   const mf = edl.music?.file && path.dirname(path.resolve(edl.music.file)) === path.resolve(dir) && isMusicName(path.basename(edl.music.file)) ? path.basename(edl.music.file) : null;
   v.rev = n; v.latest = latest; v.readOnly = n !== latest;
+  const job = readEditJob(id);
+  v.reel = job?.reel || null; v.keepAll = !!job?.keepAll;
   v.media = {
     out: outOf(n) && has(outOf(n)) ? url(outOf(n)) : null, outName: outOf(n) || null,
     base: baseOk ? url('base.mp4') : null, clean: cleanOk ? url(CLEAN) : null, music: mf && has(mf) ? url(mf) : null, musicFile: mf && has(mf) ? mf : null,

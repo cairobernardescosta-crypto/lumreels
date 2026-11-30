@@ -159,12 +159,15 @@ export class Player {
   }
   /** Vẽ 1 khung theo t: giờ, zoom CSS, phụ đề, đồ hoạ (iframe), kính. */
   tick(at) {
-    const tt = at ?? this.time;
+    let tt = at ?? this.time;
+    // đang phát qua chỗ đã cắt (chưa xuất bản): nhảy qua như bản sau khi cắt
+    const cut = this.layerSrc && !this.video.paused ? this.ctx.store.cutAt(tt) : null;
+    if (cut) { this.video.currentTime = Math.min(cut[1] + 0.001, this.duration); tt = cut[1]; }
     this.tmNow.textContent = fmtT(tt); this.tmDur.textContent = fmtT(this.duration);
     this.ctx.onTime?.(tt);
     const src = this.layerSrc; const doc = this.ctx.store.doc;
     this.paintZoom(src, doc, tt);
-    this.paintCap(src && doc ? doc.lines.findIndex((l) => tt >= l.start && tt < l.end) : -1, tt);
+    this.paintCap(src && doc && doc.show !== false && !this.ctx.store.cutAt(tt) ? doc.lines.findIndex((l) => tt >= l.start && tt < l.end) : -1, tt);
     this.paintGfx(src && doc ? tt : null);
     this.paintSel();
   }
@@ -261,7 +264,7 @@ export class Player {
     const s = this.ctx.store; const L = s.doc?.lines || []; const line = L[idx]; const look = this.lookCss();
     const box = this.capText;
     if (!line || !look) { if (this.cap) { box.replaceChildren(); box.hidden = true; this.cap = null; } return; }
-    const key = `${line.u}|${line.text}|${line.start}|${line.end}|${s.doc.look}|${s.doc.hi}|${this.k}`;
+    const key = `${line.u}|${line.text}|${line.start}|${line.end}|${s.doc.look}|${s.doc.hi}|${this.k}|${s.doc.show}`;
     if (!this.cap || this.cap.key !== key) { this.cap = this.buildCap(line, look); this.cap.key = key; }
     box.hidden = false;
     const c = this.cap; const u = tt - line.start; const k = this.k || 0.25;

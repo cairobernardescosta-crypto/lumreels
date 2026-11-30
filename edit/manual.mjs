@@ -10,6 +10,7 @@ import { MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
 import { captionCards, cardOverlaps, LOOKS, captionTop } from './captions-hf.mjs';
 import { outputDuration, timelineOf, toOutputNearest, inKeep, hookDur, validateEdl, OUT } from './edl.mjs';
 import { outputToSource, layoutGraphics, MIN_GRAPHIC } from './graphics.mjs';
+import { applyExtraCuts, outputCutToSource } from './planner.mjs';
 
 export const LOOK_IDS = Object.keys(LOOKS);
 export const MAX_LINES = 600;
@@ -40,6 +41,7 @@ export const ManualSchema = z.object({
     lines: z.array(z.object({ start: sec, end: sec, text: z.string().trim().min(1).max(200) }).strict()).max(MAX_LINES).optional(),
     highlights: z.boolean().optional(),
     look: z.enum(LOOK_IDS).optional(),
+    show: z.boolean().optional(),
   }).strict().optional(),
   music: z.object({
     source: z.union([
@@ -53,6 +55,8 @@ export const ManualSchema = z.object({
     start: z.number().finite().min(0).max(600).optional(),
   }).strict().optional(),
   voice: z.object({ gainDb: z.number().finite().min(-12).max(12) }).strict().optional(),
+  // cắt bỏ đoạn trên track video: khoảng GIÂY BẢN RA của bản hiện tại (Studio: chọn vùng → Xoá, hoặc S tách clip rồi xoá)
+  cuts: z.object({ remove: z.array(z.object({ start: sec, end: sec }).strict()).min(1).max(50) }).strict().optional(),
   sfx: z.object({ on: z.boolean() }).strict().optional(),
   zooms: z.object({
     remove: z.array(z.number().int().min(0).max(999)).max(200).optional(),
@@ -192,13 +196,14 @@ export function manualView(edl, state, { lookNames = {}, uploads = {} } = {}) {
   const dur = r2(outputDuration(tl));
   const man = state.manual || {};
   const m = edl.music;
-  const musicName = !m ? null : man.musicName || (/music-([a-z0-9-]+)\.wav$/.test(m.file) ? `synth:${/music-([a-z0-9-]+)\.wav$/.exec(m.file)[1]}` : path.basename(m.file));
+  const syn = m && /music-([a-z0-9-]+)\.wav$/.exec(m.file);
+  const musicName = !m ? null : man.musicName || (/music-reel\.wav$/.test(m.file) ? 'reel' : syn && MUSIC_STYLES.includes(syn[1]) ? `synth:${syn[1]}` : path.basename(m.file));
   return {
     duration: dur, draft: !!state.draft, cuts: cutsOf(edl),
     captions: {
       // wo: giây bản ra của từng chữ (karaoke xem trước)
       lines: currentLines(edl).map((l) => ({ start: l.start, end: l.end, text: lineText(l.words), wo: l.words.map((w) => w.o) })),
-      edited: !!edl.captions.lines, highlights: !edl.captions.hiOff, look: edl.captions.style,
+      edited: !!edl.captions.lines, highlights: !edl.captions.hiOff, look: edl.captions.style, show: !edl.captions.off,
       looks: LOOK_IDS.map((id) => ({ id, name: lookNames[id]?.name || id, nameEn: lookNames[id]?.nameEn || lookNames[id]?.name || id, hi: LOOKS[id].hi, css: lookCss(LOOKS[id]) })),
     },
     music: {
@@ -373,6 +378,57 @@ export function previewGraphics(edl, body, { accent, graphicsScene }) {
   return { css: sc.css, html: sc.html, data: sc.data, ids: list.map((g) => g.id) };
 }
 
+// ---- cắt bỏ đoạn trên track video (giây bản ra) -----------------------------------------------------------------------
+/**
+ * Trừ các khoảng bản ra khỏi EDL: keep (giây nguồn, không bám chữ — người dùng chọn đúng chỗ), dòng phụ đề chỉnh tay dời
+ * theo (dòng nằm trọn trong chỗ cắt thì bỏ), zoom / sfx / đồ hoạ / trích dẫn rơi vào chỗ cắt thì bỏ. Trả các khoảng nguồn
+ * (để lưu state.extraCuts: sửa bằng lời / dựng lại vẫn giữ chỗ cắt).
+ */
+function applyCuts(edl, list, { man, redo, summary, warnings }) {
+  const tl = timelineOf(edl); const dur = outputDuration(tl); const hd = hookDur(tl);
+  const rs = [];
+  for (const [a, b] of list.map((c) => [Math.max(0, Math.min(c.start, c.end)), Math.min(dur, Math.max(c.start, c.end))]).filter(([a, b]) => b - a >= 1 / 30).sort((x, y) => x[0] - y[0])) {
+    const m = rs[rs.length - 1]; if (m && a <= m[1] + 1e-3) m[1] = Math.max(m[1], b); else rs.push([a, b]);
+  }
+  if (!rs.length) throw httpErr(400, 'khoảng cắt rỗng (ngắn hơn 1 khung)');
+  const total = rs.reduce((s, [a, b]) => s + b - a, 0);
+  if (dur - total < 1) throw httpErr(400, `cắt xong chỉ còn ${(dur - total).toFixed(2)} s (cần ≥ 1 s)`);
+  if (hd > 0 && rs.some(([a]) => a < hd - 1e-3)) throw httpErr(400, `chưa cắt được trong câu móc đầu video (0–${hd.toFixed(2)} s)`);
+  const src = rs.flatMap(([a, b]) => outputCutToSource(tl, a, b, []));
+  // dời giây bản ra: điểm nằm trong chỗ cắt dồn về mép trái chỗ cắt
+  const shift = (o) => { let s = 0; for (const [a, b] of rs) { if (o >= b) s += b - a; else if (o > a) return a - s; else break; } return o - s; };
+  const prevLines = edl.captions.lines ? currentLines(edl) : null;
+  const before = { zooms: edl.zooms.length, gfx: (edl.graphics || []).length };
+  const cut = applyExtraCuts(edl, src);
+  Object.assign(edl, cut);
+  const tl2 = timelineOf(edl); const dur2 = outputDuration(tl2);
+  const inK = (t) => inKeep(tl2, t);
+  if (prevLines) {
+    const lines = [];
+    for (const l of prevLines) {
+      const a = r2(shift(l.start)); const b = r2(Math.min(dur2, shift(l.end)));
+      if (b - a < 0.1) continue;
+      let p = a;
+      const words = l.words.map((w) => { const o = r2(Math.max(p, Math.min(b - 0.02, shift(w.o)))); p = o; return { ...w, o }; });
+      lines.push({ start: a, end: b, words });
+    }
+    edl.captions.lines = lines;
+    man.lines = { sig: cutSig(edl), lines };
+  }
+  const gone = (edl.graphics || []).filter((g) => !inK(g.data?.at ?? g.start) || toOutputNearest(tl2, g.end) - toOutputNearest(tl2, g.start) < MIN_GRAPHIC - 1e-3);
+  if (gone.length) {
+    edl.graphics = edl.graphics.filter((g) => !gone.includes(g));
+    man.graphicsRemoved = [...new Set([...(man.graphicsRemoved || []), ...gone.map((g) => g.id)])];
+  }
+  if (edl.quote && (!inK(edl.quote.start) || !inK(edl.quote.end))) edl.quote = null;
+  const lostZ = before.zooms - edl.zooms.length;
+  if (lostZ) warnings.push(`${lostZ} zoom nằm trong chỗ cắt, bỏ`);
+  if (gone.length) warnings.push(`${gone.length} đồ hoạ nằm trong chỗ cắt, bỏ (${gone.map((g) => g.type).join(', ')})`);
+  redo.base = true; redo.layer = true; redo.mix = true;
+  summary.push(`cắt bỏ ${rs.length} đoạn (${rs.map(([a, b]) => `${a.toFixed(1)}–${b.toFixed(1)} s`).join(', ')}; −${total.toFixed(1)} s)`);
+  return src.map((c) => ({ start: +c.start.toFixed(3), end: +c.end.toFixed(3) }));
+}
+
 // ---- áp bản vá -------------------------------------------------------------------------------------------------
 /**
  * Áp bản vá lên bản sao EDL. Trả {edl, manual (để lưu vào state), music (đường dẫn nhạc cho state), redo: {base, layer, mix},
@@ -414,6 +470,11 @@ export function applyPatch(edlIn, state, patch, { dir, style = null, uploads = {
     }
   }
 
+  if (patch.captions?.show !== undefined && !!edl.captions.off === patch.captions.show) {
+    if (draft) throw httpErr(409, 'bản nháp vẽ phụ đề thẳng vào nền: dựng lại bản chính rồi mới bật/tắt phụ đề');
+    edl.captions.off = !patch.captions.show; man.capsOff = edl.captions.off; redo.layer = true;
+    summary.push(patch.captions.show ? 'bật phụ đề' : 'tắt phụ đề');
+  }
   if (patch.graphics?.set?.length) applyGraphicsSet(edl, patch.graphics.set, { dur, dir, style, man, redo, summary, warnings });
   if (patch.graphics?.remove?.length) {
     const ids = new Set(patch.graphics.remove);
@@ -484,8 +545,10 @@ export function applyPatch(edlIn, state, patch, { dir, style = null, uploads = {
     edl.audio.sfxOff = !patch.sfx.on; man.sfxOff = !patch.sfx.on; redo.mix = true;
     summary.push(patch.sfx.on ? 'bật tiếng động' : 'tắt tiếng động');
   }
+  let extraCuts = null;
+  if (patch.cuts?.remove?.length) extraCuts = applyCuts(edl, patch.cuts.remove, { man, redo, summary, warnings });
   if (!summary.length) throw httpErr(400, 'không có gì khác bản hiện tại');
-  return { edl, manual: man, music, redo, summary, warnings };
+  return { edl, manual: man, music, redo, summary, warnings, extraCuts };
 }
 
 /**
@@ -496,6 +559,7 @@ export function applyManual(edl, man) {
   const warnings = [];
   if (!man) return warnings;
   if (man.look && LOOKS[man.look]) edl.captions.style = man.look;
+  if (man.capsOff !== undefined) edl.captions.off = !!man.capsOff;
   if (man.hiOff) edl.captions.hiOff = true;
   if (man.lines) {
     if (man.lines.sig === cutSig(edl)) edl.captions.lines = man.lines.lines;

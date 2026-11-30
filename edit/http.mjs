@@ -7,6 +7,7 @@
 //   POST   /api/edits                 → multipart (video ≤ 2 GB, music?, style, musicStyle?, content?, names?, draft?, target?)
 //                                        hoặc JSON {path, style, music?(đường dẫn|tên nhạc tổng hợp), content?, names?, draft?, target?}
 //   GET    /api/edits/:id             → trạng thái, tiến độ, log, chữ LLM đã sửa, các lần sửa
+//   POST   /api/edits/from-reel      → {job}: Sửa tiếp trong Studio 1 reel đã dựng (giữ nguyên, tách track giọng/nhạc nếu còn)
 //   POST   /api/edits/:id/revise      → {instruction}: LLM sửa EDL theo lời, render lại, không phân tích lại
 //   GET    /api/edits/:id/manual      → những gì chỉnh tay được: dòng phụ đề (giây bản ra), nhạc, giọng, sfx, zoom, đồ hoạ
 //   POST   /api/edits/:id/manual      → JSON bản vá (edit/manual.mjs ManualSchema, kiểm chặt): dựng lại phần cần thiết → out-r<n>.mp4
@@ -27,6 +28,7 @@ import {
 import { installStatus, startInstall } from './setup-run.mjs';
 import { stripOf, waveOf, musicFileFor, isMusicName } from './studio-media.mjs';
 import { previewGraphics } from './manual.mjs';
+import { prepareReel, ReelImportSchema } from './reel.mjs';
 import { graphicsScene, GFX_RUNTIME } from './graphics.mjs';
 import { loadStyle } from './planner.mjs';
 import { lookOf } from './captions-hf.mjs';
@@ -244,6 +246,28 @@ window.gfxRender = gfxRender;
       send(res, 202, editView(job.id));
     } catch (e) {
       try { fs.rmSync(editDir(id), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* bỏ qua */ }
+      send(res, Number.isInteger(e.code) ? e.code : 422, { error: e.message });
+    }
+    return true;
+  }
+  // ---- "Sửa tiếp trong Studio" từ 1 reel đã dựng (tab Dựng từ mẫu): edit giữ nguyên, tách track nếu reel còn tiếng riêng ----
+  if (p === '/api/edits/from-reel' && req.method === 'POST') {
+    const ready = editReady();
+    if (!ready.ready) { send(res, 503, { error: ready.note }); return true; }
+    let body;
+    try { body = await readBody(req, 4 * 1024); } catch { send(res, 400, { error: 'JSON không hợp lệ' }); return true; }
+    const r = ReelImportSchema.safeParse(body);
+    if (!r.success) { send(res, 400, { error: 'cần {job: "<id video>"}' }); return true; }
+    const id = newEditId(); const dir = editDir(id);
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const pr = await prepareReel(r.data.job, dir);
+      const job = await createEdit({ id, video: pr.video, sourceName: pr.sourceName, style: 'sach-gon', music: pr.music, musicName: pr.musicName, noMusic: !pr.music,
+        content: pr.reel.content, llm: 'off', keepAll: true, reel: { ...pr.reel, split: pr.split }, script: pr.script, musicGainDb: pr.musicGainDb });
+      runEditJob(job.id).catch((e) => console.error('[edit reel]', job.id, e.message));
+      send(res, 202, editView(job.id));
+    } catch (e) {
+      try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* bỏ qua */ }
       send(res, Number.isInteger(e.code) ? e.code : 422, { error: e.message });
     }
     return true;

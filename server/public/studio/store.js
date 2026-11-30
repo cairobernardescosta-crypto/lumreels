@@ -12,7 +12,8 @@ const nid = (p) => `${p}${++uid}`;
 function toDoc(v) {
   return {
     lines: v.captions.lines.map((l) => ({ u: nid('l'), start: l.start, end: l.end, text: l.text, ...(Array.isArray(l.wo) ? { wo: l.wo, wt: l.text, w0: l.start, w1: l.end } : {}) })),
-    look: v.captions.look, hi: !!v.captions.highlights,
+    look: v.captions.look, hi: !!v.captions.highlights, show: v.captions.show !== false,
+    cuts: [], vsplits: [],
     music: { source: v.music.on ? 'keep' : 'none', gainDb: v.music.gainDb, duck: !!v.music.duck, fadeOut: v.music.fadeOut, start: v.music.start || 0 },
     voice: { gainDb: v.voice.gainDb }, sfx: { on: !!v.sfx.on },
     zooms: v.zooms.map((z) => ({ u: nid('z'), n: z.n, at: z.at, dur: z.dur, scale: z.scale, kind: z.kind })),
@@ -94,6 +95,18 @@ export class Store {
   get changes() { return Object.keys(this.patch()).length ? this.undo.length || 1 : 0; }
 
   // ---- phụ đề ----
+  /** Chỗ cắt (giây bản ra hiện tại) chứa tt, hoặc null. */
+  cutAt(tt) { return (this.doc?.cuts || []).find(([a, b]) => tt >= a - 1e-3 && tt < b) || null; }
+  /** Cắt bỏ [a, b] trên track video (gộp với chỗ cắt chồng/kề). */
+  addCut(a, b) {
+    const dur = this.view?.duration || 0; a = Math.max(0, Math.min(a, b)); b = Math.min(dur, Math.max(a, b));
+    if (b - a < 1 / 30) return false;
+    return this.commit((d) => {
+      const all = [...(d.cuts || []), [r2(a), r2(b)]].sort((x, y) => x[0] - y[0]); const out = [];
+      for (const c of all) { const m = out[out.length - 1]; if (m && c[0] <= m[1] + 1e-3) m[1] = Math.max(m[1], c[1]); else out.push([...c]); }
+      d.cuts = out;
+    });
+  }
   lineAt(tt) { return this.doc.lines.findIndex((l) => tt >= l.start - 1e-3 && tt < l.end); }
   /** Tách dòng k tại giây tt (chữ chia theo tỉ lệ thời gian). Trả false nếu không tách được. */
   splitLine(k, tt) {
@@ -120,6 +133,7 @@ export class Store {
     if (ls(o.lines) !== ls(c.lines)) cap.lines = c.lines.map((l) => ({ start: r2(l.start), end: r2(l.end), text: l.text.trim() }));
     if (o.hi !== c.hi) cap.highlights = c.hi;
     if (o.look !== c.look) cap.look = c.look;
+    if ((o.show !== false) !== (c.show !== false)) cap.show = c.show !== false;
     if (Object.keys(cap).length) p.captions = cap;
     const mu = {}; const src0 = o.music.source; const src = c.music.source;
     if (src !== src0) mu.source = src;
@@ -152,6 +166,7 @@ export class Store {
       if (Object.keys(s).length > 1) gs.push(s);
     }
     if (gr.length || gs.length) p.graphics = { ...(gr.length ? { remove: gr } : {}), ...(gs.length ? { set: gs } : {}) };
+    if (c.cuts?.length) p.cuts = { remove: c.cuts.map(([a, b]) => ({ start: r2(a), end: r2(b) })) };
     return p;
   }
   /** Lỗi chặn xuất bản (dòng rỗng/ngắn/đè). Map uid → lý do. */
