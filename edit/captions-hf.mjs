@@ -186,7 +186,7 @@ export function writeCaptionScene(edl, sceneDir, { captions = true, accent, styl
   const stroke = look.box ? (look.box.stroke ?? 0) : (look.stroke ?? (look.upper ? 10 : 8));
   const shadow = look.shadow || (ticker ? 'none' : '0 6px 18px rgba(0,0,0,.55)');
 
-  const html = cards.map((c, ci) => {
+  const cardHtml = cards.map((c, ci) => {
     // dấu , . ; : cuối chữ không hiện trên phụ đề (giữ ? ! …)
     const text = c.words.map((wd) => { const t = wd.w.replace(/[,.;:]+$/u, '') || wd.w; return look.upper ? t.toUpperCase() : t; });
     let size;
@@ -202,7 +202,8 @@ export function writeCaptionScene(edl, sceneDir, { captions = true, accent, styl
     const inner = (t) => (look.enter === 'typewriter' ? [...t].map((ch) => `<i class="ch">${esc(ch)}</i>`).join('') : esc(t));
     const spans = c.words.map((wd, k) => `<span class="w${hi.has(wd.i, wd) ? ' hi' : ''}" id="c${ci}w${k}">${inner(text[k])}</span>`).join(' ');
     return `<div class="card${ticker ? ' tk' : ''}" id="c${ci}" style="font-size:${size}px">${spans}</div>`;
-  }).join('\n  ');
+  });
+  const html = cardHtml.join('\n  ');
 
   // thanh tin: mỗi câu (chuỗi thẻ liền nhau tới dấu kết câu / khoảng lặng > 0,5 s) là 1 lượt thanh trượt vào
   const runs = [];
@@ -358,7 +359,55 @@ ${gfx ? `<script src="./lib/runtime/scene.js"></script>
   fs.mkdirSync(sceneDir, { recursive: true });
   fs.writeFileSync(path.join(sceneDir, 'index.html'), doc);
   syncLib(sceneDir);
-  return { duration: dur, cards: cards.length, graphics: (edl.graphics || []).length, box: { x0, x1: x0 + w, cy, yMax }, quote: !!qs, hookText: !!hookHtml, ticker: !!ticker };
+  // để render lại từng đoạn (chỉ thẻ đổi): khoá mỗi thẻ = HTML + lệnh timeline của nó (bỏ id theo số thứ tự)
+  const noId = (x) => x.replace(/ id="c\d+(w\d+)?"/g, '').replace(/#c\d+(w\d+)?/g, '#c');
+  const cardsMeta = cards.map((c, ci) => ({ s: +c.start.toFixed(3), e: +c.end.toFixed(3), k: noId(cardHtml[ci]) + '|' + noId(timeline[ci] || '') }));
+  const global = JSON.stringify([edl.captions.style, look, quoteHtml, hookHtml, gfx ? gfx.html : null, gfx ? gfx.data : null, !!ticker, dur]);
+  return { duration: dur, cards: cards.length, graphics: (edl.graphics || []).length, box: { x0, x1: x0 + w, cy, yMax }, quote: !!qs, hookText: !!hookHtml, ticker: !!ticker, cardsMeta, global };
+}
+
+/**
+ * Cảnh HyperFrames của RIÊNG 1 đồ hoạ, chỉ dài đúng khoảng nó hiện [from, from + dur) giây bản ra (lớp đồ hoạ tách khỏi
+ * lớp phụ đề: sửa chữ/số/giờ 1 đồ hoạ chỉ render lại vài giây của nó). render(t) = gfxRender(from + t) — cùng HTML/CSS/
+ * runtime với cảnh gộp, nên hình giống hệt. Có gsap để scene.js đăng ký window.__timelines.main (thiếu thì HyperFrames chờ
+ * 45 s mới chụp).
+ */
+export function writeGraphicScene(edl, g, sceneDir, { accent, from, dur }) {
+  const look = lookOf(edl.captions.style);
+  const total = outputDuration(timelineOf(edl));
+  const gfx = graphicsScene({ ...edl, graphics: [JSON.parse(JSON.stringify(g))] }, { accent: accent || look.hi, stepTracker: false, dur: total });
+  const d = Math.max(1 / OUT.fps, Math.round(dur * OUT.fps) / OUT.fps);
+  const doc = `<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=${OUT.width}, height=${OUT.height}" />
+<link rel="stylesheet" href="./lib/fonts/fonts.css" />
+<script src="./lib/vendor/gsap.min.js"></script>
+<style>
+  html, body { margin:0; width:${OUT.width}px; height:${OUT.height}px; overflow:hidden; background:transparent; }
+  #root { position:relative; width:${OUT.width}px; height:${OUT.height}px; overflow:hidden; background:transparent; }${gfx.css}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="${d.toFixed(3)}" data-fps="${OUT.fps}" data-width="${OUT.width}" data-height="${OUT.height}">
+  ${gfx.html}
+</div>
+<script src="./lib/runtime/scene.js"></script>
+<script>
+  const G = ${JSON.stringify(gfx.data)};
+  const S = null;
+  ${GFX_RUNTIME}
+  VideoScene.define({ duration: ${d.toFixed(3)}, fps: ${OUT.fps}, width: ${OUT.width}, height: ${OUT.height},
+    render(t) { gfxRender(${from.toFixed(3)} + t, G); } });
+</script>
+</body>
+</html>
+`;
+  fs.mkdirSync(sceneDir, { recursive: true });
+  fs.writeFileSync(path.join(sceneDir, 'index.html'), doc);
+  syncLib(sceneDir);
+  return { duration: d };
 }
 
 // Định dạng lớp chữ trong suốt (HyperFrames → ffmpeg chồng lên nền). LUMREELS_CAPTION_LAYER=png|webm|webm-fast|mov.

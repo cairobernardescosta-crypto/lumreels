@@ -106,7 +106,7 @@ def load_edl(path: Path) -> dict:
     return edl
 
 
-def build(edl: dict, draft_captions: bool):
+def build(edl: dict, draft_captions: bool, glass_on: bool = True):
     from fx.core import framing as framing_mod
     from fx.core.clip import Clip
     from fx.core.timeline import Timeline
@@ -126,7 +126,8 @@ def build(edl: dict, draft_captions: bool):
     if (fr.out_w, fr.out_h) != (OUT_W, OUT_H):
         fr.out_w, fr.out_h = OUT_W, OUT_H
     zooms = Zooms(edl, tl, fr, clip)
-    glass = Glass(edl, tl) if edl.get("graphics") else None
+    # glass_on=False: kính mờ dưới đồ hoạ vẽ ở bước ghép (ffmpeg), dời giờ đồ hoạ không phải render lại nền
+    glass = Glass(edl, tl) if glass_on and edl.get("graphics") else None
     squeeze = Squeeze(edl, tl) if any(g.get("squeeze") for g in edl.get("graphics", [])) else None
     caps = DraftCaptions(edl, tl) if draft_captions and edl["captions"]["words"] else None
     quote = QuoteDim(edl, tl) if edl.get("quote") else None
@@ -516,16 +517,24 @@ class DraftCaptions:
 
 # ---- render / stills --------------------------------------------------------------------------------------------
 
-def cmd_render(edl_path: Path, out: Path, draft_captions: bool, check: bool) -> dict:
+def cmd_render(edl_path: Path, out: Path, draft_captions: bool, check: bool, glass_on: bool = True,
+               clean_out: Path | None = None) -> dict:
     from fx.core import render as rmod
+    from fx.core import video as vmod
 
     edl = load_edl(edl_path)
     t0 = time.time()
-    clip, tl, fr, draw = build(edl, draft_captions)
+    clip, tl, fr, draw = build(edl, draft_captions, glass_on)
     n = tl.output_frames(clip.info.rate)
     last = [0.0]
+    # clean_out: cùng lượt đọc, ghi thêm bản 540×960 TRƯỚC zoom/thu hình/kính/chữ nháp (Studio xem trước, zoom chạy bằng CSS)
+    clean = vmod.FrameWriter(clean_out, OUT_W // 2, OUT_H // 2, clip.info.fps, audio=None, crf=26, preset="veryfast") if clean_out else None
 
     def drawing(frame, j, t):
+        if clean is not None:
+            import cv2
+
+            clean.write(cv2.resize(frame, (OUT_W // 2, OUT_H // 2), interpolation=cv2.INTER_AREA))
         draw(frame, j, t)
         now = time.time()
         if now - last[0] > 2.0 or j == n - 1:
@@ -534,7 +543,14 @@ def cmd_render(edl_path: Path, out: Path, draft_captions: bool, check: bool) -> 
 
     out.parent.mkdir(parents=True, exist_ok=True)
     fade = float(edl["audio"]["crossfadeMs"]) / 1000.0
-    res = rmod.render(clip, tl, fr, drawing, out, fade=fade, crf=18)
+    try:
+        res = rmod.render(clip, tl, fr, drawing, out, fade=fade, crf=18)
+    except BaseException:
+        if clean is not None:
+            clean.abort()
+        raise
+    if clean is not None:
+        clean.close()
     t_render = time.time() - t0
     result = {"out": res["path"], "frames": res["frames"], "seconds_out": res["seconds_out"],
               "joins": len(tl.joins), "framing": fr.note, "seconds": {"render": round(t_render, 1)}}
@@ -675,6 +691,7 @@ def main(argv=None) -> int:
     a = sub.add_parser("analyze"); a.add_argument("proxy"); a.add_argument("--out", required=True)
     r = sub.add_parser("render"); r.add_argument("edl"); r.add_argument("--out", required=True)
     r.add_argument("--draft-captions", action="store_true"); r.add_argument("--no-check", action="store_true")
+    r.add_argument("--no-glass", action="store_true"); r.add_argument("--clean-out", default=None)
     s = sub.add_parser("stills"); s.add_argument("edl"); s.add_argument("--out", required=True)
     s.add_argument("--count", type=int, default=16); s.add_argument("--draft-captions", action="store_true")
     f = sub.add_parser("faces"); f.add_argument("edl"); f.add_argument("--out", required=True)
@@ -687,7 +704,8 @@ def main(argv=None) -> int:
         if args.cmd == "analyze":
             res = cmd_analyze(Path(args.proxy).resolve(), Path(args.out).resolve())
         elif args.cmd == "render":
-            res = cmd_render(Path(args.edl).resolve(), Path(args.out).resolve(), args.draft_captions, not args.no_check)
+            res = cmd_render(Path(args.edl).resolve(), Path(args.out).resolve(), args.draft_captions, not args.no_check,
+                             not args.no_glass, Path(args.clean_out).resolve() if args.clean_out else None)
         elif args.cmd == "stills":
             res = cmd_stills(Path(args.edl).resolve(), Path(args.out).resolve(), args.count, args.draft_captions)
         elif args.cmd == "hear":

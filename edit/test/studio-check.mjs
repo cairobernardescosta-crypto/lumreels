@@ -7,7 +7,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseManual, applyPatch, applyManual, manualView } from '../manual.mjs';
+import { parseManual, applyPatch, applyManual, manualView, changedLines } from '../manual.mjs';
+import { baseSig, cleanSig, glassItems, gfxWindow, gfxSig, dirtyRanges } from '../pipeline.mjs';
 import { validateEdl } from '../edl.mjs';
 
 let fails = 0;
@@ -79,6 +80,50 @@ check(rebuilt.zooms.length === 2 && rebuilt.zooms.some((z) => z.at === 8.5 && z.
 const rg = rebuilt.graphics.find((g) => g.id === 'g1');
 check(rg.start === 3.5 && rg.end === 6.5 && rg.data.title === 'Giá mới', 'dựng lại: giữ đồ hoạ đã dời + sửa chữ');
 fs.rmSync(tmp, { recursive: true, force: true });
+
+// ---- mục 6: đếm dòng đổi đúng (chữ AI sửa thành 2 từ, nhấn) ----
+{
+  const e6 = JSON.parse(JSON.stringify(edl));
+  e6.graphics = []; e6.zooms = [];
+  e6.captions.words = e6.captions.words.map((w) => (w.i === 1 ? { ...w, w: 'RTX 5060' } : w));
+  e6.captions.highlights = [1];
+  const v6 = manualView(e6, state);
+  check(v6.captions.lines.some((l) => l.text.includes('*RTX 5060*')), 'chữ AI sửa thành 2 từ hiện "*RTX 5060*" trong dòng');
+  const ls = v6.captions.lines.map((l) => ({ start: l.start, end: l.end, text: l.text }));
+  const k = ls.findIndex((l) => !l.text.includes('RTX'));
+  ls[k].text += ' nhé';
+  const r6 = applyPatch(e6, state, parseManual({ captions: { lines: ls } }), { dir: os.tmpdir() });
+  check(/phụ đề: 1 dòng đổi/.test(r6.summary.join('; ')), `sửa 1 dòng → lịch sử "${r6.summary[0]}" (trước đây đếm cả dòng *RTX 5060* thành đổi)`);
+  check(changedLines(['a', 'a', 'b'], ['a', 'b', 'b']) === 1 && changedLines(['a', 'b'], ['a']) === 1, 'đếm dòng đổi theo bội (dòng trùng chữ)');
+}
+
+// ---- mục 5: chữ ký nền chỉ băm phần vẽ trong nền; lớp phụ đề render lại từng đoạn ----
+{
+  const e5 = JSON.parse(JSON.stringify(edl));
+  const b0 = baseSig(e5, false);
+  const e5b = JSON.parse(JSON.stringify(e5)); e5b.graphics[0].data.title = 'khác'; e5b.graphics[0].start += 0.5; e5b.graphics[0].box.y += 10;
+  check(baseSig(e5b, false) === b0, 'sửa chữ / giờ / vị trí đồ hoạ: chữ ký nền KHÔNG đổi (không render lại nền)');
+  const e5c = JSON.parse(JSON.stringify(e5)); e5c.captions.lines = [{ start: 0, end: 1, words: [{ w: 'a', o: 0, hi: false }] }];
+  check(baseSig(e5c, false) === b0, 'sửa phụ đề: chữ ký nền không đổi');
+  const e5d = JSON.parse(JSON.stringify(e5)); e5d.zooms[0].scale = 1.3;
+  check(baseSig(e5d, false) !== b0, 'đổi zoom: chữ ký nền đổi');
+  const e5e = JSON.parse(JSON.stringify(e5)); e5e.graphics[0].squeeze = { scale: 0.8, anchorY: 900 };
+  check(baseSig(e5e, false) !== b0, 'đồ hoạ thu hình (squeeze): chữ ký nền đổi');
+  check(cleanSig(e5d) === cleanSig(e5), 'bản sạch xem trước không đổi khi chỉ đổi zoom');
+  const gi = glassItems(e5);
+  check(gi.length === 1 && gi[0].w === 840 && gi[0].t0 === 1.5 && gi[0].r === 38, `kính mờ vẽ lúc ghép: bảng có kính, tem giá không (${JSON.stringify(gi)})`);
+  const w1 = gfxWindow(e5, e5.graphics[0]);
+  check(w1.from === 1.5 && Math.abs(w1.dur - 3) < 0.05, `lớp đồ hoạ riêng chỉ render khoảng nó hiện (${JSON.stringify(w1)})`);
+  check(gfxSig(e5.graphics[0], '#fff', w1) !== gfxSig(e5b.graphics[0], '#fff', w1), 'sửa chữ đồ hoạ: chữ ký lớp đồ hoạ đổi');
+  const card = (s, e, k) => ({ s, e, k });
+  const prev = { global: 'G', duration: 30, cards: [card(1, 2, 'a'), card(2, 3, 'b'), card(10, 11, 'c')] };
+  const dr = dirtyRanges(prev, { global: 'G', duration: 30, cardsMeta: [card(1, 2, 'a'), card(2, 3, 'B'), card(10, 11, 'c')] });
+  check(dr.length === 1 && dr[0][0] <= 1.95 && dr[0][0] >= 1.9 && dr[0][1] >= 3.3 && dr[0][1] <= 3.4, `khoảng render lại quanh thẻ đổi: ${JSON.stringify(dr)}`);
+  check(dirtyRanges(prev, { global: 'G2', duration: 30, cardsMeta: prev.cards }) === null, 'đổi kiểu chữ (global) → render cả lớp');
+  check(JSON.stringify(dirtyRanges(prev, { global: 'G', duration: 30, cardsMeta: prev.cards })) === '[]', 'không thẻ nào đổi → không render gì');
+  const many = { global: 'G', duration: 30, cardsMeta: [card(0, 20, 'x')] };
+  check(dirtyRanges(prev, many) === null, 'đổi > 55% thời lượng → render cả lớp');
+}
 
 // ---- REST ----
 const PORT = Number(process.argv[2]); const ID = process.argv[3];

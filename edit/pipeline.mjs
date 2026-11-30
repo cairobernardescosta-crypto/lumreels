@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { run } from '../engine/lib.mjs';
+import { run, runHF } from '../engine/lib.mjs';
 import { SFX_NAMES } from '../engine/audio/sfx.mjs';
 import { measureLoudness } from '../engine/audio/mix.mjs';
 import { ROOT, runLumedit } from './env.mjs';
@@ -23,7 +23,7 @@ import {
 import { selectSegments, planGraphics, layoutGraphics, fillUnits, figureList, checkFigures, dropLowFigures } from './graphics.mjs';
 import { fmtVi } from './numbers.mjs';
 import { validateEdl, toOutputNearest, outputDuration, timelineOf, inKeep, OUT } from './edl.mjs';
-import { writeCaptionScene, renderCaptionLayer, captionTop, LAYER, layerInput } from './captions-hf.mjs';
+import { writeCaptionScene, writeGraphicScene, renderCaptionLayer, captionTop, LAYER, LAYERS, layerInput } from './captions-hf.mjs';
 import { buildEditMix } from './audio.mjs';
 import { pickEncoder, videoArgs } from './encoder.mjs';
 import { applyPatch, applyManual } from './manual.mjs';
@@ -315,8 +315,15 @@ async function renderEdl({ dir, edl, draft, R, outName = 'out.mp4', repair = nul
 async function renderBase({ edlFile, base, draft, R, check = true }) {
   const { log, timings, checks, step } = R;
   const enc = await pickEncoder();
+  const dir = path.dirname(base);
+  const edl = readJson(edlFile);
+  // bản sạch 540×960 cho Studio (trước zoom/thu hình/kính): chỉ ghi khi phần cắt/khung đổi (cùng lượt đọc, gần như miễn phí)
+  const cSig = cleanSig(edl);
+  const wantClean = !(sigOk(dir, 'clean', cSig) && fs.existsSync(path.join(dir, CLEAN)));
+  const cleanTmp = path.join(dir, 'preview-clean.v.mp4');
   const rb = await step('render nền', async (pg) => {
-    const go = (kind) => runLumedit(['render', edlFile, '--out', base, ...(draft ? ['--draft-captions'] : []), ...(check ? [] : ['--no-check'])], {
+    const go = (kind) => runLumedit(['render', edlFile, '--out', base, '--no-glass', ...(wantClean ? ['--clean-out', cleanTmp] : []),
+      ...(draft ? ['--draft-captions'] : []), ...(check ? [] : ['--no-check'])], {
       env: kind === 'gpu' ? { FX_VCODEC_ARGS: JSON.stringify(videoArgs('gpu', { quality: 18 })) } : {},
       onProgress: (p) => {
         if (p.step === 'render') { pg(Math.round(p.pct * 0.6), `${p.done}/${p.total} khung`); if (p.pct % 25 === 0) log(`  render ${p.pct}% (${p.done}/${p.total})`); }
@@ -332,12 +339,99 @@ async function renderBase({ edlFile, base, draft, R, check = true }) {
   if (rb.seconds.overcut_check !== undefined) timings['kiểm lẹm chữ (nghe lại)'] = rb.seconds.overcut_check;
   (checks.encoders ||= {}).base = rb.encoder === 'gpu' ? 'h264_nvenc' : 'libx264';
   if (check) { checks.overcut = rb.overcut; log(`  lẹm chữ: ${rb.overcut?.verdict}`); }
-  saveSig(path.dirname(base), 'base', baseSig(readJson(edlFile), draft));
-  saveSig(path.dirname(base), 'baseSeconds', rb.seconds_out);
+  saveSig(dir, 'base', baseSig(edl, draft));
+  saveSig(dir, 'baseSeconds', rb.seconds_out);
+  if (wantClean && fs.existsSync(cleanTmp)) {
+    // tiếng gốc của nền vào bản sạch (chép luồng, không mã hoá lại)
+    const tmp = path.join(dir, 'preview-clean.part.mp4');
+    const r = await run('ffmpeg', ['-hide_banner', '-y', '-i', cleanTmp, '-i', base, '-map', '0:v:0', '-map', '1:a:0?', '-c', 'copy', '-shortest', '-movflags', '+faststart', tmp]);
+    fs.rmSync(cleanTmp, { force: true });
+    try {
+      if (r.code !== 0) throw new Error(r.out.trim().split(/\r?\n/).pop());
+      fs.rmSync(path.join(dir, CLEAN), { force: true }); fs.renameSync(tmp, path.join(dir, CLEAN));
+      saveSig(dir, 'clean', cSig);
+    } catch (e) { log(`  bản sạch xem trước: không ghi được (${e.message})`); fs.rmSync(tmp, { force: true }); }
+  }
   return rb;
 }
 
+/** Bản xem trước không zoom/kính/thu hình (Studio vẽ zoom bằng CSS). */
+export const CLEAN = 'preview-clean.mp4';
+
+// ---- kính mờ dưới đồ hoạ: vẽ ở bước ghép bằng ffmpeg (như lumedit Glass: mờ ¼ cỡ σ6, bo góc 38·scale, mờ vào 0,15 s / ra 0,22 s) ----
+/** Vùng kính của từng đồ hoạ (giây bản ra, px). Tem giá / sticker / thẻ ghim không có kính. */
+export function glassItems(edl) {
+  const tl = timelineOf(edl); const out = [];
+  for (const g of edl.graphics || []) {
+    const b = g.box;
+    if (!b || ['price_tag', 'sticker'].includes(g.type) || g.data?.pin) continue;
+    const x0 = Math.max(0, Math.round(b.x)); const y0 = Math.max(0, Math.round(b.y));
+    const x1 = Math.min(OUT.width, Math.round(b.x + b.w)); const y1 = Math.min(OUT.height, Math.round(b.y + b.h));
+    if (x1 - x0 < 8 || y1 - y0 < 8) continue;
+    out.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0, r: Math.max(4, Math.trunc(38 * (b.scale ?? 1))), t0: +toOutputNearest(tl, g.start).toFixed(3), t1: +toOutputNearest(tl, g.end).toFixed(3) });
+  }
+  return out;
+}
+async function glassMask(dir, { w, h, r }) {
+  const f = path.join(dir, 'glass', `mask-${w}x${h}-${r}.png`);
+  if (fs.existsSync(f)) return f;
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const R = r;
+  const expr = `255*clip(${R}+0.5-hypot(max(max(${R}-X\\,X-(W-1-${R}))\\,0)\\,max(max(${R}-Y\\,Y-(H-1-${R}))\\,0))\\,0\\,1)`;
+  const q = await run('ffmpeg', ['-hide_banner', '-y', '-f', 'lavfi', '-i', `color=c=black:s=${w}x${h}:d=1:r=1,format=gray,geq=lum='${expr}'`, '-frames:v', '1', f]);
+  if (q.code !== 0) throw new Error('mặt nạ kính lỗi: ' + q.out.trim().split(/\r?\n/).pop());
+  return f;
+}
+
+/** Khoảng bản ra của 1 đồ hoạ, theo khung (lớp đồ hoạ riêng chỉ render đúng khoảng này). */
+export function gfxWindow(edl, g) {
+  const tl = timelineOf(edl); const dur = outputDuration(tl);
+  const a = Math.max(0, Math.floor(toOutputNearest(tl, g.start) * OUT.fps) / OUT.fps);
+  const b = Math.min(Math.ceil(dur * OUT.fps) / OUT.fps, Math.ceil(toOutputNearest(tl, g.end) * OUT.fps) / OUT.fps);
+  return { from: +a.toFixed(4), dur: +Math.max(1 / OUT.fps, b - a).toFixed(4) };
+}
 /**
+ * Khoảng (giây bản ra) phải render lại lớp phụ đề: thẻ có ở bản này mà không có y hệt ở bản trước, và ngược lại
+ * (+0,05 s trước, +0,35 s sau cho hiệu ứng vào/ra). null = render cả lớp (đổi kiểu chữ, trích dẫn, chữ móc, độ dài,
+ * hoặc khoảng đổi chiếm > 55% thời lượng).
+ */
+export function dirtyRanges(prev, sc) {
+  if (!prev || prev.global !== sc.global || Math.abs(prev.duration - sc.duration) > 1e-6 || !Array.isArray(prev.cards)) return null;
+  const key = (c) => `${c.s}|${c.e}|${c.k}`;
+  const left = new Map(); for (const c of prev.cards) left.set(key(c), (left.get(key(c)) || 0) + 1);
+  const spans = [];
+  for (const c of sc.cardsMeta) { const n = left.get(key(c)) || 0; if (n) left.set(key(c), n - 1); else spans.push([c.s, c.e]); }
+  for (const c of prev.cards) { const n = left.get(key(c)) || 0; if (n) { left.set(key(c), n - 1); spans.push([c.s, c.e]); } }
+  if (!spans.length) return [];
+  const d = sc.duration;
+  const rs = spans.map(([a, b]) => [Math.max(0, Math.floor((a - 0.05) * OUT.fps) / OUT.fps), Math.min(d, Math.ceil((b + 0.35) * OUT.fps) / OUT.fps)]).sort((x, y) => x[0] - y[0]);
+  const merged = [];
+  for (const r of rs) { const m = merged[merged.length - 1]; if (m && r[0] <= m[1] + 3) m[1] = Math.max(m[1], r[1]); else merged.push([...r]); }
+  // mỗi lượt HyperFrames tốn ~15 s khởi động: nhiều khoảng thì gộp thành 1
+  const out = merged.length > 2 ? [[merged[0][0], merged[merged.length - 1][1]]] : merged;
+  return out.reduce((s, [a, b]) => s + b - a, 0) > 0.55 * d ? null : out;
+}
+async function renderLayerRange(sceneDir, layerDir, a, b, { onPct } = {}) {
+  const tmp = layerDir + '.part';
+  fs.rmSync(tmp, { recursive: true, force: true });
+  const r = await runHF(['render', sceneDir, '-o', tmp, ...LAYERS.png.hf, '-f', String(OUT.fps), '-q', 'looks', '--quiet', '--start', a.toFixed(3), '--end', b.toFixed(3)], {
+    onLine: (l) => { const m = /^@hf-progress (.*)$/.exec(l); if (m) { try { onPct?.(JSON.parse(m[1]).pct); } catch { /* bỏ qua */ } } },
+  });
+  if (r.code !== 0 || !fs.existsSync(tmp)) throw new Error('HyperFrames render lại đoạn phụ đề lỗi: ' + r.out.trim().split(/\r?\n/).slice(-3).join(' | '));
+  const first = Math.round(a * OUT.fps); // khung k (từ 1) của đoạn = khung first + k của lớp đầy đủ
+  for (const f of fs.readdirSync(tmp)) {
+    const m = /^frame_(\d+)\.png$/.exec(f); if (!m) continue;
+    const dst = path.join(layerDir, `frame_${String(first + Number(m[1])).padStart(6, '0')}.png`);
+    if (fs.existsSync(dst)) fs.copyFileSync(path.join(tmp, f), dst);
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+/** Đồ hoạ vẽ chung lớp phụ đề (cũ) khi kiểu có thanh bước (stepTracker: cần thấy mọi đồ hoạ cùng lúc). */
+const gfxInCaptions = (style) => !!style?.graphics?.stepTracker;
+
+/**
+ * Tiếng động theo giây bản ra./**
  * Tiếng động theo giây bản ra. Câu móc lặp lại (repeat): tiếng nằm trong khoảng móc phát cả ở đầu clip lẫn chỗ cũ;
  * tiếng riêng của câu móc (hook.sfx, vd "boom") chỉ phát ở đầu clip.
  */
@@ -357,23 +451,65 @@ async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName, re
   const { log, timings, checks, warnings, step } = R;
   const layerFile = path.join(dir, LAYER.file);
   const mixFile = path.join(dir, 'audio', 'mix.wav');
+  let style = null; try { style = loadStyle(edl.style); } catch { /* kiểu đã bị xoá: màu mặc định */ }
+  const accent = style?.graphics?.accent;
+  const comb = gfxInCaptions(style);
   // dùng lại chỉ khi chữ ký khớp đúng EDL hiện tại (lượt trước hỏng giữa chừng thì file cũ không khớp → dựng lại)
-  const lSig = layerSig(edl, draft); const mSig = mixSig(edl);
-
-  let overlay = null;
-  const hasLayer = () => (edl.graphics || []).length > 0 || (!draft && edl.captions.words.length > 0);
-  if (reuse.layer !== false && sigOk(dir, 'layer', lSig) && (!hasLayer() || fs.existsSync(layerFile))) {
-    overlay = hasLayer() ? layerFile : null; log('  phụ đề: dùng lại lớp chữ lượt trước (không đổi)');
-  } else await step('phụ đề', async (pg) => {
-    fs.rmSync(layerFile, { force: true, recursive: true });
-    if (!hasLayer()) { pg(100, draft ? 'phụ đề nháp đã vẽ trong nền' : 'không có chữ'); saveSig(dir, 'layer', lSig); return; }
-    let accent; let style = null;
-    try { style = loadStyle(edl.style); accent = style.graphics?.accent; } catch { /* kiểu đã bị xoá: màu mặc định */ }
-    const sc = writeCaptionScene(edl, path.join(dir, 'captions'), { captions: !draft, accent, style });
-    checks.captions = { cards: sc.cards, graphics: sc.graphics, overlaps: 0, box: sc.box, safeZone: 'trong 120–960 px, đáy ≤ 80% khung', quote: sc.quote, hookText: sc.hookText, ticker: sc.ticker, layer: LAYER.name };
-    overlay = await renderCaptionLayer(path.join(dir, 'captions'), layerFile, { log, onPct: (p) => pg(p, 'HyperFrames'), format: LAYER.hf });
-    saveSig(dir, 'layer', lSig);
+  const lSig = layerSig(edl, draft, comb); const mSig = mixSig(edl);
+  const capEdl = comb ? edl : { ...edl, graphics: [] };
+  const hasLayer = () => (comb && (edl.graphics || []).length > 0) || (!draft && (edl.captions.words.length > 0 || !!edl.hookText || !!edl.quote));
+  const capFresh = reuse.layer !== false && sigOk(dir, 'layer', lSig) && (!hasLayer() || fs.existsSync(layerFile));
+  // lớp riêng từng đồ hoạ: chỉ khoảng nó hiện, chữ ký riêng (sửa 1 đồ hoạ không render lại phụ đề / đồ hoạ khác)
+  const gl = comb ? [] : (edl.graphics || []).map((g) => {
+    const w = gfxWindow(edl, g); const sig = gfxSig(g, accent, w);
+    return { g, ...w, sig, dir: path.join(dir, 'gfx-layers', sig.slice(0, 16)) };
   });
+  const gfxFresh = (x) => { try { return fs.readdirSync(x.dir).some((f) => /\.png$/i.test(f)); } catch { return false; } };
+  const todo = gl.filter((x) => !gfxFresh(x));
+  let overlay = capFresh ? (hasLayer() ? layerFile : null) : null;
+  if (capFresh) log('  phụ đề: dùng lại lớp chữ lượt trước (không đổi)');
+  if (gl.length && !todo.length) log(`  đồ hoạ: dùng lại ${gl.length} lớp đồ hoạ (không đổi)`);
+  if (!capFresh || todo.length) await step('phụ đề', async (pg) => {
+    const parts = (capFresh ? 0 : 1) + todo.length; let done = 0;
+    const sub = (p) => pg(Math.round(((done + p / 100) / Math.max(1, parts)) * 100), 'HyperFrames');
+    if (!capFresh) {
+      if (!hasLayer()) { fs.rmSync(layerFile, { force: true, recursive: true }); overlay = null; saveSig(dir, 'layer', lSig); }
+      else {
+        const sc = writeCaptionScene(capEdl, path.join(dir, 'captions'), { captions: !draft, accent, style });
+        checks.captions = { cards: sc.cards, graphics: (edl.graphics || []).length, overlaps: 0, box: sc.box, safeZone: 'trong 120–960 px, đáy ≤ 80% khung', quote: sc.quote, hookText: sc.hookText, ticker: sc.ticker, layer: LAYER.name, gfxLayers: comb ? 0 : gl.length };
+        const metaFile = path.join(dir, 'captions.meta.json');
+        const prev = readJson(metaFile);
+        const ranges = LAYER.name === 'png' && fs.existsSync(layerFile) && sigOk(dir, 'layerMeta', prev ? sha(prev) : '-') ? dirtyRanges(prev, sc) : null;
+        fs.rmSync(metaFile, { force: true });
+        if (ranges) {
+          // chỉ render lại khoảng có thẻ đổi (HyperFrames --start/--end), chép khung đè vào lớp cũ
+          const t = Date.now();
+          for (const [a, b] of ranges) await renderLayerRange(path.join(dir, 'captions'), layerFile, a, b, { onPct: sub });
+          log(`  phụ đề: render lại ${ranges.map(([a, b]) => `${a.toFixed(2)}–${b.toFixed(2)} s`).join(', ')} (${((Date.now() - t) / 1000).toFixed(1)} s), giữ phần còn lại`);
+          overlay = layerFile;
+        } else {
+          fs.rmSync(layerFile, { force: true, recursive: true });
+          overlay = await renderCaptionLayer(path.join(dir, 'captions'), layerFile, { log, onPct: sub, format: LAYER.hf });
+        }
+        const meta = { global: sc.global, cards: sc.cardsMeta, duration: sc.duration };
+        fs.writeFileSync(metaFile, JSON.stringify(meta));
+        saveSig(dir, 'layer', lSig); saveSig(dir, 'layerMeta', sha(meta));
+      }
+      done++;
+    }
+    for (const x of todo) {
+      const scene = path.join(dir, 'gfx-scene');
+      fs.rmSync(scene, { recursive: true, force: true }); fs.rmSync(x.dir, { recursive: true, force: true });
+      writeGraphicScene(edl, x.g, scene, { accent, from: x.from, dur: x.dur });
+      const t = Date.now();
+      await renderCaptionLayer(scene, x.dir, { log: () => {}, onPct: sub, format: LAYERS.png.hf });
+      log(`  đồ hoạ ${x.g.id} (${x.g.type}) ${x.from.toFixed(2)}–${(x.from + x.dur).toFixed(2)} s: ${((Date.now() - t) / 1000).toFixed(1)} s`);
+      done++;
+    }
+  });
+  // dọn lớp đồ hoạ không còn dùng
+  try { const keepDirs = new Set(gl.map((x) => path.basename(x.dir))); for (const f of fs.readdirSync(path.join(dir, 'gfx-layers'))) if (!keepDirs.has(f)) fs.rmSync(path.join(dir, 'gfx-layers', f), { recursive: true, force: true }); } catch { /* chưa có */ }
+  const glass = glassItems(edl);
 
   const duration = rb.seconds_out;
   let mix;
@@ -390,7 +526,10 @@ async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName, re
   const enc = await pickEncoder();
   // hình bản ra = nền + lớp chữ: cả hai không đổi so với bản trước (chỉ chỉnh tiếng) → chép luồng hình của bản trước, không mã hoá lại
   const sigs = readJson(sigFile(dir), {});
-  const vSig = sha([sigs.base || null, lSig, !!overlay]);
+  const vSig = sha([sigs.base || null, lSig, !!overlay, gl.map((x) => [x.sig, x.from]), glass]);
+  const masks = [];
+  for (const gi of glass) masks.push(await glassMask(dir, gi));
+  const fx = !!overlay || gl.length > 0 || glass.length > 0;
   const prevVideo = sigs.video === vSig && sigs.videoFile && sigs.videoFile !== outName && fs.existsSync(path.join(dir, sigs.videoFile)) ? path.join(dir, sigs.videoFile) : null;
   await step('ghép', async () => {
     const tmp = out.replace(/\.mp4$/, '.part.mp4');
@@ -400,18 +539,35 @@ async function finishRender({ dir, edl, edlFile, base, rb, draft, R, outName, re
           '-shortest', '-movflags', '+faststart', tmp], { timeoutMs: 60 * 60e3 });
       }
       const args = ['-hide_banner', '-y', '-i', base];
-      if (overlay) args.push(...layerInput(LAYER, overlay));
+      const D = (rb.seconds_out + 1).toFixed(2);
+      let n = 1; const fc = []; let cur = '[0:v]';
+      // kính mờ (vùng ¼ cỡ, gblur σ6, mặt nạ bo góc, alpha mờ vào/ra) — trên nền, dưới thẻ đồ hoạ
+      glass.forEach((gi, k) => {
+        args.push('-loop', '1', '-framerate', String(OUT.fps), '-t', D, '-i', masks[k]);
+        const m = n++; const t1o = Math.max(gi.t0, gi.t1 - 0.22);
+        fc.push(`${cur}split[gk${k}][gs${k}]`,
+          `[gs${k}]crop=${gi.w}:${gi.h}:${gi.x}:${gi.y},scale=${Math.max(1, Math.floor(gi.w / 4))}:${Math.max(1, Math.floor(gi.h / 4))}:flags=area,gblur=sigma=6,scale=${gi.w}:${gi.h}:flags=bilinear,format=yuva420p[gb${k}]`,
+          `[${m}:v]format=gray,scale=${gi.w}:${gi.h}[gm${k}]`,
+          `[gb${k}][gm${k}]alphamerge,fade=t=in:st=${gi.t0.toFixed(3)}:d=0.15:alpha=1,fade=t=out:st=${t1o.toFixed(3)}:d=0.22:alpha=1[ga${k}]`,
+          `[gk${k}][ga${k}]overlay=${gi.x}:${gi.y}:format=auto:enable='between(t,${gi.t0.toFixed(3)},${gi.t1.toFixed(3)})'[gv${k}]`);
+        cur = `[gv${k}]`;
+      });
+      gl.forEach((x, k) => {
+        args.push('-itsoffset', x.from.toFixed(4), ...layerInput(LAYERS.png, x.dir));
+        const i = n++; fc.push(`${cur}[${i}:v]overlay=0:0:format=auto:eof_action=pass[ov${k}]`); cur = `[ov${k}]`;
+      });
+      if (overlay) { args.push(...layerInput(LAYER, overlay)); const i = n++; fc.push(`${cur}[${i}:v]overlay=0:0:format=auto:eof_action=pass[oc]`); cur = '[oc]'; }
       args.push('-i', mix.wav);
-      const ai = overlay ? 2 : 1;
-      if (overlay) args.push('-filter_complex', '[0:v][1:v]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[v]', '-map', '[v]', ...videoArgs(kind, { quality: 18 }), '-pix_fmt', 'yuv420p', '-r', String(OUT.fps));
+      const ai = n;
+      if (fx) { fc.push(`${cur}format=yuv420p[v]`); args.push('-filter_complex', fc.join(';'), '-map', '[v]', ...videoArgs(kind, { quality: 18 }), '-pix_fmt', 'yuv420p', '-r', String(OUT.fps)); }
       else args.push('-map', '0:v:0', '-c:v', 'copy');
       args.push('-map', `${ai}:a:0`, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-shortest', '-movflags', '+faststart', tmp);
       return run('ffmpeg', args, { timeoutMs: 60 * 60e3 });
     };
-    let kind = prevVideo ? 'reuse' : overlay ? enc.kind : 'copy';
+    let kind = prevVideo ? 'reuse' : fx ? enc.kind : 'copy';
     if (prevVideo) log(`  ghép: hình không đổi, chép luồng hình của ${path.basename(prevVideo)} (không mã hoá lại)`);
     let r = await mux(kind);
-    if (r.code !== 0 && kind === 'reuse') { kind = overlay ? enc.kind : 'copy'; r = await mux(kind); }
+    if (r.code !== 0 && kind === 'reuse') { kind = fx ? enc.kind : 'copy'; r = await mux(kind); }
     if (r.code !== 0 && kind === 'gpu') { log(`  ghép bằng NVENC lỗi (${r.out.trim().split(/\r?\n/).pop()}), làm lại bằng libx264`); kind = 'cpu'; r = await mux('cpu'); }
     if (r.code !== 0) throw new Error('ghép lỗi: ' + r.out.trim().split(/\r?\n/).slice(-3).join(' | '));
     (checks.encoders ||= {}).mux = kind === 'gpu' ? 'h264_nvenc' : kind === 'cpu' ? 'libx264' : kind === 'reuse' ? 'chép hình bản trước' : 'copy';
@@ -509,10 +665,18 @@ export async function reviseEdit(id, instruction, opts = {}) {
 // cho script kiểm thử: dựng lại EDL + render từ state.json đã có (không gọi LLM, không phân tích lại)
 // ---- chữ ký từng lớp (render.sig.json): lớp nào chưa đổi so với EDL hiện tại thì chỉnh tay dùng lại được -------------
 const sha = (x) => crypto.createHash('sha1').update(JSON.stringify(x)).digest('hex');
-/** Nền: phần cắt, móc, zoom, khung, đồ hoạ (kính mờ + thu khung vẽ trong nền), trích dẫn, phụ đề nháp (vẽ PIL trong nền). */
-export const baseSig = (edl, draft) => sha([edl.proxy.file, edl.keep, edl.hook, edl.zooms, edl.reframe, edl.graphics || [], edl.quote, draft ? edl.captions : null, !!draft]);
-/** Lớp chữ: phụ đề + đồ hoạ + chữ móc + trích dẫn trên trục bản ra. */
-export const layerSig = (edl, draft) => sha([LAYER.name, edl.style, edl.keep, edl.hook, edl.captions, edl.graphics || [], edl.hookText, edl.quote, !!draft]);
+/**
+ * Nền: CHỈ những gì vẽ trong nền — phần cắt, móc, zoom, khung, thu hình của đồ hoạ (squeeze), trích dẫn, phụ đề nháp.
+ * Chữ/số/giờ đồ hoạ và kính mờ không ở đây (lớp đồ hoạ riêng + kính vẽ lúc ghép) → sửa đồ hoạ không render lại nền.
+ */
+const squeezes = (edl) => (edl.graphics || []).filter((g) => g.squeeze).map((g) => [g.start, g.end, g.squeeze]);
+export const baseSig = (edl, draft) => sha(['nền-v2', edl.proxy.file, edl.keep, edl.hook, edl.zooms, edl.reframe, squeezes(edl), edl.quote, draft ? edl.captions : null, !!draft]);
+/** Bản sạch xem trước: phần cắt + khung. */
+export const cleanSig = (edl) => sha(['sạch-v1', edl.proxy.file, edl.keep, edl.hook, edl.reframe]);
+/** Lớp phụ đề: phụ đề + chữ móc + trích dẫn (+ đồ hoạ khi kiểu có thanh bước). */
+export const layerSig = (edl, draft, comb = false) => sha([LAYER.name, 'chữ-v2', edl.style, edl.keep, edl.hook, edl.captions, comb ? edl.graphics || [] : null, edl.hookText, edl.quote, !!draft]);
+/** Lớp 1 đồ hoạ: chính đồ hoạ (chữ, số, mốc, vị trí) + màu nhấn + khoảng render. */
+export const gfxSig = (g, accent, w) => sha([LAYERS.png.name, 'đh-v1', g, accent || null, w.from, w.dur]);
 /** Tiếng: giọng gốc (theo phần cắt) + nhạc + sfx + giọng/sfx chỉnh tay + LUFS. */
 export const mixSig = (edl) => sha([edl.keep, edl.hook, edl.audio, edl.music, edl.audio?.sfxOff ? [] : outputSfx(edl), edl.output.lufs]);
 const sigFile = (dir) => path.join(dir, 'render.sig.json');
@@ -594,6 +758,21 @@ export async function manualEdit(id, patch, opts = {}) {
   const merged = result.ok ? { ...prevResult, out: result.out, edl: result.edl, checks: { ...prevResult.checks, ...checks }, lastManual: { timings: R.timings, warnings } } : prevResult;
   fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({ ...merged, lastRevise: { ok: result.ok, manual: true, error: result.error || null, at: new Date().toISOString() } }, null, 2));
   return result;
+}
+
+/** Bước đầu tiên chỉnh tay phải chạy (để thanh tiến độ bắt đầu đúng chỗ): nền → phụ đề → tiếng → ghép. */
+export function manualStartStep(dir, edl, draft) {
+  if (!fs.existsSync(path.join(dir, 'base.mp4')) || !sigOk(dir, 'base', baseSig(edl, draft))) return STEPS.indexOf('render nền');
+  let style = null; try { style = loadStyle(edl.style); } catch { /* bỏ qua */ }
+  const comb = gfxInCaptions(style);
+  const capOk = sigOk(dir, 'layer', layerSig(edl, draft, comb));
+  const gfxOk = comb || (edl.graphics || []).every((g) => {
+    const w = gfxWindow(edl, g); const d = path.join(dir, 'gfx-layers', gfxSig(g, style?.graphics?.accent, w).slice(0, 16));
+    try { return fs.readdirSync(d).some((f) => /\.png$/i.test(f)); } catch { return false; }
+  });
+  if (!capOk || !gfxOk) return STEPS.indexOf('phụ đề');
+  if (!sigOk(dir, 'mix', mixSig(edl))) return STEPS.indexOf('tiếng');
+  return STEPS.indexOf('ghép');
 }
 
 export const _internal = { buildEdl, renderEdl, runner };

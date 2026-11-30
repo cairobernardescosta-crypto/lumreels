@@ -148,6 +148,19 @@ export function buildLines(input, prevLines, dur) {
   return out;
 }
 
+/**
+ * Khoá so dòng: giờ + chữ đã chuẩn hoá qua lineTokens. Chữ AI sửa thành 2 từ ("RTX 5060" là 1 chữ trong EDL, nhấn) in ra
+ * "*RTX 5060*" nhưng tách lại thành "*RTX* *5060*" — không chuẩn hoá thì dòng không sửa cũng bị đếm là "đổi".
+ */
+export const lineKey = (l) => `${r2(l.start)}|${r2(l.end)}|${lineText(lineTokens(lineText(l.words)))}`;
+/** Số dòng đổi: dòng mới không có trong bản cũ (đếm theo bội) + số dòng bị bớt. */
+export function changedLines(before, after) {
+  const left = new Map(); for (const x of before) left.set(x, (left.get(x) || 0) + 1);
+  let n = 0;
+  for (const x of after) { const c = left.get(x) || 0; if (c) left.set(x, c - 1); else n++; }
+  return n + Math.max(0, before.length - after.length);
+}
+
 /** Chữ ký phần cắt (keep + móc): dòng phụ đề chỉnh tay (giây bản ra) chỉ còn đúng khi phần cắt không đổi. */
 export const cutSig = (edl) => JSON.stringify([edl.keep.map((k) => [r2(k.start), r2(k.end)]), edl.hook ? [r2(edl.hook.start), r2(edl.hook.end), !!edl.hook.repeat] : null]);
 
@@ -171,7 +184,7 @@ export function cutsOf(edl) {
   return out;
 }
 /** Thông số kiểu chữ cho lớp xem trước HTML của Studio (gần đúng với lớp chữ HyperFrames). */
-const lookCss = (l) => ({ font: l.font, weight: l.weight, size: l.size, upper: !!l.upper, color: l.color, hi: l.hi, cy: l.cy, karaoke: !!l.karaoke, stroke: l.stroke ?? null, shadow: l.shadow || null, box: l.box ? { bg: l.box.bg, tag: l.box.tag || null, tagBg: l.box.tagBg || null } : null });
+const lookCss = (l) => ({ font: l.font, weight: l.weight, size: l.size, upper: !!l.upper, color: l.color, hi: l.hi, cy: l.cy, karaoke: !!l.karaoke, enter: l.enter, stroke: l.stroke ?? null, shadow: l.shadow || null, box: l.box ? { bg: l.box.bg, tag: l.box.tag || null, tagBg: l.box.tagBg || null, stroke: l.box.stroke ?? null } : null });
 
 /** Mọi thứ chỉnh tay được của bản hiện tại (UI vẽ bảng từ đây). */
 export function manualView(edl, state, { lookNames = {}, uploads = {} } = {}) {
@@ -183,7 +196,8 @@ export function manualView(edl, state, { lookNames = {}, uploads = {} } = {}) {
   return {
     duration: dur, draft: !!state.draft, cuts: cutsOf(edl),
     captions: {
-      lines: currentLines(edl).map((l) => ({ start: l.start, end: l.end, text: lineText(l.words) })),
+      // wo: giây bản ra của từng chữ (karaoke xem trước)
+      lines: currentLines(edl).map((l) => ({ start: l.start, end: l.end, text: lineText(l.words), wo: l.words.map((w) => w.o) })),
       edited: !!edl.captions.lines, highlights: !edl.captions.hiOff, look: edl.captions.style,
       looks: LOOK_IDS.map((id) => ({ id, name: lookNames[id]?.name || id, nameEn: lookNames[id]?.nameEn || lookNames[id]?.name || id, hi: LOOKS[id].hi, css: lookCss(LOOKS[id]) })),
     },
@@ -267,7 +281,7 @@ function applyZooms(edl, p, { dur, man, redo, summary }) {
 }
 
 const REQUIRED_TEXT = { sticker: ['text'], title_card: ['title'] };
-function patchGfxData(g, d) {
+export function patchGfxData(g, d) {
   const cur = g.data; const changed = [];
   const put = (obj, k, v, where, required) => {
     if (!(k in obj)) throw httpErr(400, `đồ hoạ ${g.id} (${g.type}) không có ô ${where}`);
@@ -331,6 +345,34 @@ function applyGraphicsSet(edl, list, { dur, dir, style, man, redo, summary, warn
   } else warnings.push('không có khung mặt đã đo (faces-out.json): đồ hoạ giữ vị trí cũ');
 }
 
+/**
+ * Cảnh xem trước đồ hoạ cho Studio (POST /api/edits/:id/gfx-preview): đồ hoạ của bản hiện tại với giờ (giây bản ra) và ô
+ * chữ/số đang sửa ở máy. Kiểm như bản vá (GfxData, kiểu khớp). Không ghi gì. Trả {css, html, data} của graphicsScene.
+ */
+export const GfxPreviewSchema = z.object({
+  graphics: z.array(z.object({ id: z.string().min(1).max(80), at: sec, until: sec, data: GfxData.optional() }).strict()).max(60),
+}).strict();
+export function previewGraphics(edl, body, { accent, graphicsScene }) {
+  const r = GfxPreviewSchema.safeParse(body);
+  if (!r.success) throw httpErr(400, 'xem trước đồ hoạ không hợp lệ: ' + r.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+  const tl = timelineOf(edl); const dur = outputDuration(tl);
+  const list = r.data.graphics.map((x) => {
+    const g0 = (edl.graphics || []).find((g) => g.id === x.id);
+    if (!g0) throw httpErr(400, `không có đồ hoạ ${x.id}`);
+    const g = JSON.parse(JSON.stringify(g0));
+    if (x.data) patchGfxData(g, x.data);
+    // giờ mới: dời mốc nội bộ theo đầu đồ hoạ (như applyGraphicsSet)
+    const o0 = toOutputNearest(tl, g.start); const a = Math.min(x.at, dur); const b = Math.min(Math.max(x.until, a + 0.1), dur);
+    const move = (src) => +outputToSource(tl, Math.min(b - 0.2, Math.max(a, toOutputNearest(tl, src) + a - o0))).toFixed(3);
+    g.data.at = move(g.data.at ?? g.start);
+    for (const arr of [g.data.items, g.data.points, g.data.rows]) if (Array.isArray(arr)) for (const it of arr) if (Number.isFinite(it.at)) it.at = move(it.at);
+    g.start = +outputToSource(tl, a).toFixed(3); g.end = +outputToSource(tl, b).toFixed(3);
+    return g;
+  });
+  const sc = graphicsScene({ ...edl, graphics: list }, { accent, stepTracker: false, dur });
+  return { css: sc.css, html: sc.html, data: sc.data, ids: list.map((g) => g.id) };
+}
+
 // ---- áp bản vá -------------------------------------------------------------------------------------------------
 /**
  * Áp bản vá lên bản sao EDL. Trả {edl, manual (để lưu vào state), music (đường dẫn nhạc cho state), redo: {base, layer, mix},
@@ -351,9 +393,8 @@ export function applyPatch(edlIn, state, patch, { dir, style = null, uploads = {
     if (c.lines) {
       const prev = currentLines(edl);
       const lines = buildLines(c.lines, prev, dur);
-      const before = prev.map((l) => `${l.start}|${l.end}|${lineText(l.words)}`);
-      const after = lines.map((l) => `${l.start}|${l.end}|${lineText(l.words)}`);
-      const changed = after.filter((x) => !before.includes(x)).length + Math.max(0, before.length - after.length);
+      const before = prev.map(lineKey); const after = lines.map(lineKey);
+      const changed = changedLines(before, after);
       if (changed || before.length !== after.length) {
         edl.captions.lines = lines; man.lines = { sig: cutSig(edl), lines };
         redo.layer = true; summary.push(`phụ đề: ${changed} dòng đổi (${before.length} → ${after.length} dòng)`);

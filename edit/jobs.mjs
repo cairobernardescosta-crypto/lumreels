@@ -3,7 +3,7 @@
 // đã chết được gỡ dưới một khoá phụ cũng "wx" nên hai tiến trình không thể cùng gỡ/cùng giữ).
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDITS, editDir, newEditId, editVideo, reviseEdit, manualEdit, STEPS, baseSig } from './pipeline.mjs';
+import { EDITS, editDir, newEditId, editVideo, reviseEdit, manualEdit, STEPS, baseSig, cleanSig, CLEAN, manualStartStep } from './pipeline.mjs';
 import { parseManual, manualView, applyPatch } from './manual.mjs';
 import { isMusicName } from './studio-media.mjs';
 import { LAYER } from './captions-hf.mjs';
@@ -186,7 +186,7 @@ export function cleanupEdit(id) {
       fs.rmSync(f, { recursive: true, force: true });
     } catch { /* không có */ }
   };
-  for (const f of ['proxy.mov', 'base.words.json', 'base.face.json', path.join('captions', 'lib'), 'qc.jpg', 'proxy.mov.part']) rm(f);
+  for (const f of ['proxy.mov', 'base.words.json', 'base.face.json', path.join('captions', 'lib'), 'gfx-scene', 'qc.jpg', 'proxy.mov.part', 'preview-clean.v.mp4', 'preview-clean.part.mp4']) rm(f);
   for (const f of ['captions.webm', 'captions.mov', 'captions-png']) if (f !== LAYER.file) rm(f); // lớp chữ định dạng khác
   try { for (const f of fs.readdirSync(path.join(dir, 'audio'))) if (f !== 'mix.wav') rm(path.join('audio', f)); } catch { /* chưa có */ }
   try { for (const f of fs.readdirSync(dir)) if (/\.part\.mp4$|\.tmp$/.test(f)) rm(f); } catch { /* bỏ qua */ }
@@ -296,12 +296,16 @@ export function manualState(id, rev = null) {
   const outOf = (k) => (k === 0 ? 'out.mp4' : revs[k - 1]?.out);
   const sig = readJson(path.join(dir, 'render.sig.json'), {});
   const baseOk = n === latest && has('base.mp4') && sig.base === baseSig(edl, state.draft);
+  const cleanOk = n === latest && has(CLEAN) && sig.clean === cleanSig(edl);
   const mf = edl.music?.file && path.dirname(path.resolve(edl.music.file)) === path.resolve(dir) && isMusicName(path.basename(edl.music.file)) ? path.basename(edl.music.file) : null;
   v.rev = n; v.latest = latest; v.readOnly = n !== latest;
   v.media = {
     out: outOf(n) && has(outOf(n)) ? url(outOf(n)) : null, outName: outOf(n) || null,
-    base: baseOk ? url('base.mp4') : null, music: mf && has(mf) ? url(mf) : null, musicFile: mf && has(mf) ? mf : null,
+    base: baseOk ? url('base.mp4') : null, clean: cleanOk ? url(CLEAN) : null, music: mf && has(mf) ? url(mf) : null, musicFile: mf && has(mf) ? mf : null,
   };
+  // khung mặt bản ra (lumedit faces, mỗi 0,25 s): tâm zoom xem trước bằng CSS (như lumedit Zooms: tâm đầu lúc zoom bắt đầu)
+  const fo = readJson(path.join(dir, 'faces-out.json'));
+  v.faces = fo && Array.isArray(fo.boxes) ? { step: fo.step || 0.25, boxes: fo.boxes.map(([tt, b]) => [+Number(tt).toFixed(2), Array.isArray(b) ? b.map((x) => Math.round(x)) : null]) } : null;
   v.versions = [{ n: 0, out: has('out.mp4') ? 'out.mp4' : null }, ...revs.map((r) => ({ n: r.n, out: r.out && has(r.out) ? r.out : null, manual: !!r.manual, instruction: r.instruction || '', at: r.at || null }))];
   return v;
 }
@@ -320,10 +324,11 @@ export function manualEditJob(id, body, { log = () => {} } = {}) {
   const dir = editDir(id);
   const st = readJson(path.join(dir, 'state.json'), {});
   let style = null; try { style = loadStyle(st.style); } catch { /* kiểu đã xoá */ }
-  applyPatch(readJson(path.join(dir, 'edl.json')), st, patch, { dir, style, uploads: musicUploads(id) });
-  writeJob(id, { status: 'queued', action: 'manual', instruction: null, reviseError: null, pid: process.pid, stepFrom: patch.zooms || patch.graphics ? 4 : 5 });
+  const ap = applyPatch(readJson(path.join(dir, 'edl.json')), st, patch, { dir, style, uploads: musicUploads(id) });
+  const from = manualStartStep(dir, ap.edl, st.draft);
+  writeJob(id, { status: 'queued', action: 'manual', instruction: null, reviseError: null, pid: process.pid, stepFrom: from, stepIndex: from, step: STEPS[from], pct: 0 });
   return withLock(id, async () => {
-    writeJob(id, { status: 'running', startedAt: new Date().toISOString(), stepIndex: 4, pct: 0, pid: process.pid });
+    writeJob(id, { status: 'running', startedAt: new Date().toISOString(), stepIndex: from, step: STEPS[from], pct: 0, pid: process.pid });
     let r;
     try { r = await manualEdit(id, patch, { log, progress: onProgress(id), uploads: musicUploads(id) }); } catch (e) { r = { ok: false, id, error: e.message }; }
     const freed = cleanupEdit(id);

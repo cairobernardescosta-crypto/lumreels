@@ -26,6 +26,10 @@ import {
 } from './jobs.mjs';
 import { installStatus, startInstall } from './setup-run.mjs';
 import { stripOf, waveOf, musicFileFor, isMusicName } from './studio-media.mjs';
+import { previewGraphics } from './manual.mjs';
+import { graphicsScene, GFX_RUNTIME } from './graphics.mjs';
+import { loadStyle } from './planner.mjs';
+import { lookOf } from './captions-hf.mjs';
 
 export const MAX_UPLOAD = 2 * 1024 ** 3; // 2 GB
 const MAX_BODY = MAX_UPLOAD + 200 * 1024 ** 2; // + nhạc + trường chữ
@@ -153,6 +157,14 @@ const musicUploading = new Set(); // id đang nhận nhạc cho chỉnh tay
 /** Trả true nếu đã xử lý route. */
 export async function handleEditRoute(req, res, p, { send, readBody, serveFile, allowedHosts }) {
   // ảnh minh hoạ của thẻ kiểu edit (lưới chọn kiểu)
+  // hàm vẽ đồ hoạ (GFX_RUNTIME) cho khung xem trước của Studio: file JS tĩnh (CSP script-src 'self', không eval)
+  if (p === '/edit-runtime/gfx.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+    res.end(req.method === 'HEAD' ? undefined : `${GFX_RUNTIME}
+window.gfxRender = gfxRender;
+`);
+    return true;
+  }
   const th = /^\/edit-styles\/thumbs\/([a-z0-9-]{1,40}\.webp)$/.exec(p);
   if (th && (req.method === 'GET' || req.method === 'HEAD')) { serveFile(req, res, STYLE_THUMBS, th[1]); return true; }
   if (!p.startsWith('/api/edit') && !p.startsWith('/edits/')) return false;
@@ -322,6 +334,19 @@ export async function handleEditRoute(req, res, p, { send, readBody, serveFile, 
     } finally { musicUploading.delete(id); }
     return true;
   }
+  // ---- Studio: cảnh xem trước đồ hoạ (cùng HTML/CSS với lớp HyperFrames) ----
+  m = /^\/api\/edits\/([\w-]+)\/gfx-preview$/.exec(p);
+  if (m && req.method === 'POST') {
+    let body;
+    try { body = await readBody(req, 128 * 1024); } catch { sendAndClose(res, req, send, 400, { error: 'JSON không hợp lệ' }); return true; }
+    try {
+      if (!ID_RE.test(m[1]) || !readEditJob(m[1])) throw httpErr(404, 'không thấy edit');
+      const edl = JSON.parse(fs.readFileSync(path.join(editDir(m[1]), 'edl.json'), 'utf8'));
+      let accent; try { accent = loadStyle(edl.style).graphics?.accent; } catch { /* kiểu đã xoá */ }
+      send(res, 200, previewGraphics(edl, body, { accent: accent || lookOf(edl.captions.style).hi, graphicsScene }));
+    } catch (e) { send(res, Number.isInteger(e.code) ? e.code : 422, { error: e.message }); }
+    return true;
+  }
   // ---- Studio: dải ảnh khung + đỉnh sóng nhạc ----
   m = /^\/api\/edits\/([\w-]+)\/(strip|wave)$/.exec(p);
   if (m && req.method === 'GET') {
@@ -343,7 +368,7 @@ export async function handleEditRoute(req, res, p, { send, readBody, serveFile, 
   if (p.startsWith('/api/')) return false;
   // ---- file ----
   m = /^\/edits\/([\w-]+)\/(out(?:-r\d{1,4})?\.mp4|preview\.jpg|preview-final\.jpg|edl\.json|base\.mp4|strip-out(?:-r\d{1,4})?\.jpg|[\w.-]{1,60})$/.exec(p);
-  const fileOk = (f) => /^(out(-r\d{1,4})?\.mp4|preview\.jpg|preview-final\.jpg|edl\.json|base\.mp4|strip-out(-r\d{1,4})?\.jpg)$/.test(f) || isMusicName(f);
+  const fileOk = (f) => /^(out(-r\d{1,4})?\.mp4|preview\.jpg|preview-final\.jpg|edl\.json|base\.mp4|preview-clean\.mp4|strip-out(-r\d{1,4})?\.jpg)$/.test(f) || isMusicName(f);
   if (m && (req.method === 'GET' || req.method === 'HEAD') && ID_RE.test(m[1]) && fileOk(m[2])) { serveFile(req, res, editDir(m[1]), m[2]); return true; }
   send(res, 404, { error: 'không thấy file' });
   return true;

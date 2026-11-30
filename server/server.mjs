@@ -356,7 +356,8 @@ const server = http.createServer(async (req, res) => {
     if (m) return serveFile(req, res, path.join(JOBS, m[1]), m[2]);
     m = /^\/jobs\/([\w-]+)\/(out\.mp4|preview\.jpg|PROMPT\.md|brief\.json)$/.exec(p);
     if (m) return serveFile(req, res, path.join(JOBS, m[1]), m[2]);
-    if (p.startsWith('/fonts/')) return serveFile(req, res, path.join(ROOT, 'engine', 'fonts'), p.slice(7));
+    // font: khung xem trước đồ hoạ của Studio chạy sandbox (origin rỗng) → tải font cần CORS
+    if (p.startsWith('/fonts/')) { res.setHeader('Access-Control-Allow-Origin', '*'); return serveFile(req, res, path.join(ROOT, 'engine', 'fonts'), p.slice(7)); }
     return serveFile(req, res, PUBLIC, p === '/' ? 'index.html' : p.slice(1));
   } catch (e) {
     return send(res, 400, { error: e.message });
