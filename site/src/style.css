@@ -118,6 +118,19 @@ h1 em { font-style: normal; color: var(--accent); }
 h2 { font-size: clamp(30px, 6.4vw, 52px); line-height: 1.05; }
 .sec-lead { margin-top: 16px; color: var(--ink-2); font-size: 18px; max-width: 56ch; }
 
+/* ---------- mới cập nhật ---------- */
+.news { list-style: none; margin: 0 -16px; padding: 4px 16px 12px; display: grid; grid-auto-flow: column; grid-auto-columns: min(74vw, 280px); gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: thin; }
+@media (min-width: 768px) { .news { margin: 0 -32px; padding: 4px 32px 12px; scroll-padding: 0 32px; } }
+@media (min-width: 1100px) { .news { margin: 0; padding: 0; grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px; overflow: visible; } }
+.new { scroll-snap-align: start; display: grid; align-content: start; gap: 6px; min-width: 0; }
+.new-media { display: block; aspect-ratio: 4 / 5; border-radius: 14px; overflow: hidden; background: #171513; box-shadow: var(--shadow); margin-bottom: 8px; transition: transform .2s ease; }
+.new-media img { width: 100%; height: 100%; object-fit: cover; }
+.new-media:hover { transform: translateY(-3px); }
+@media (prefers-reduced-motion: reduce) { .new-media { transition: none; } .new-media:hover { transform: none; } }
+.new h3 { font-size: 19px; line-height: 1.2; letter-spacing: -.015em; }
+.new p { font-size: 15px; color: var(--ink-2); line-height: 1.5; }
+.new b { color: var(--ink); font-weight: 800; }
+
 /* ---------- filters + grid ---------- */
 .filters { display: grid; gap: 10px; margin-bottom: 24px; }
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 2px 16px; }
