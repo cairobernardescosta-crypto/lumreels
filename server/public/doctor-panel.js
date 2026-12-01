@@ -1,0 +1,226 @@
+// "Kiểm tra máy".
+// - Nút "Kiểm tra máy" trên thanh trên (chấm xanh/đỏ), mở hộp liệt kê từng mục: Đạt / Thiếu (bắt buộc) / Tuỳ chọn,
+//   1 câu giải thích, cách sửa (lệnh copy được hoặc link).
+// - Tự mở khi lần đầu vào app mà thiếu mục bắt buộc (nhớ theo bộ mục thiếu, đóng rồi thì không tự mở lại cho cùng bộ đó).
+// API: /api/doctor (server/doctor.mjs). Chuỗi từ server chỉ vào textContent.
+(() => {
+  const I = window.I18N;
+  I.extend({
+    'dr.btn': 'Kiểm tra máy',
+    'dr.title': 'Kiểm tra máy',
+    'dr.refresh': 'Kiểm lại',
+    'dr.close': 'Đóng',
+    'dr.loading': 'Đang kiểm máy…',
+    'dr.loadErr': 'Không gọi được LumReels. Tải lại trang, hoặc mở lại app.',
+    'dr.sumOk': 'Máy đủ để dựng video.',
+    'dr.sumMissing': (v) => `Còn ${v.n} mục bắt buộc chưa đạt. Sửa theo hướng dẫn bên dưới rồi bấm Kiểm lại.`,
+    'dr.req': 'Bắt buộc',
+    'dr.opt': 'Tuỳ chọn',
+    'dr.st.ok': 'Đạt', 'dr.st.missing': 'Thiếu', 'dr.st.warn': 'Lưu ý', 'dr.st.off': 'Tuỳ chọn', 'dr.st.bad': 'Sai khoá',
+    'dr.copy': 'Chép', 'dr.copied': 'Đã chép', 'dr.copyAria': 'Chép lệnh: {cmd}',
+    'dr.open': 'Mở trang tải',
+    'dr.runWin': 'Chạy trong PowerShell rồi mở lại app:',
+    'dr.runNix': 'Chạy trong Terminal rồi mở lại app:',
+    'dr.src.env': 'biến môi trường', 'dr.src.dotenv': 'file .env',
+    'dr.node.n': 'Node.js', 'dr.node.ok': 'Chạy LumReels. Cần bản {min} trở lên.', 'dr.node.missing': 'Bản đang dùng cũ quá, cần {min} trở lên. Cài bản LTS rồi mở lại app.',
+    'dr.ffmpeg.n': 'ffmpeg', 'dr.ffmpeg.ok': 'Ghép hình, nhạc và giọng thành MP4.', 'dr.ffmpeg.missing': 'Thiếu ffmpeg thì không xuất được MP4. Cài xong, tắt app rồi mở lại.',
+    'dr.chrome.n': 'Google Chrome', 'dr.chrome.ok': 'Mở cảnh trong Chrome ẩn để chụp từng khung hình.', 'dr.chrome.missing': 'Thiếu Chrome thì không dựng được khung hình. Cài Chrome, hoặc đặt biến CHROME_PATH.', 'dr.chrome.warn': 'Đang dùng Microsoft Edge thay Chrome. Thường vẫn chạy; khung hình lỗi thì cài Chrome.',
+    'dr.disk.n': 'Ổ đĩa trống', 'dr.disk.ok': 'Mỗi video cần khoảng 50–300 MB.', 'dr.disk.warn': 'Còn ít chỗ. Video dài có thể hết chỗ giữa chừng.', 'dr.disk.missing': 'Dưới {min} GB: dọn bớt file hoặc xoá video cũ trước khi dựng.',
+    'dr.ai.n': 'AI dựng cảnh', 'dr.ai.ok.api': 'Dùng khoá Anthropic để viết cảnh.', 'dr.ai.ok.claude': 'Dùng Claude Code trên máy để viết cảnh.',
+    'dr.ai.none': 'Cần một trong hai: khoá Anthropic (ANTHROPIC_API_KEY trong .env) hoặc Claude Code đã đăng nhập.',
+    'dr.ai.key_invalid': 'Khoá Anthropic bị từ chối và chưa có Claude Code đăng nhập. Sửa khoá trong .env rồi mở lại app.',
+    'dr.ai.claude_logged_out': 'Claude Code chưa đăng nhập. Chạy lệnh dưới, hoặc dán khoá Anthropic.',
+    'dr.apikey.n': 'Khoá Anthropic API', 'dr.apikey.off': 'Trả theo lượt dùng, dựng nhanh nhất. Không có khoá thì dùng Claude Code.',
+    'dr.apikey.ok': 'Khoá {hint} hợp lệ ({src}).', 'dr.apikey.bad': 'Khoá {hint} ({src}) bị từ chối: sai, hết hạn hoặc đã thu hồi.', 'dr.apikey.warn': 'Chưa kiểm được khoá {hint} ({src}): mất mạng hoặc máy chủ bận.',
+    'dr.claude.n': 'Claude Code', 'dr.claude.off': 'Dùng gói Claude Pro/Max thay khoá API. Cài xong chạy claude auth login.', 'dr.claude.ok': 'Đã cài, đã đăng nhập.', 'dr.claude.okNoAuth': 'Đã cài.', 'dr.claude.warn': 'Đã cài nhưng chưa đăng nhập.',
+    'dr.voice.n': 'Giọng đọc', 'dr.voice.ok': 'Có giọng đọc chạy trên máy ({list}).', 'dr.voice.warn': 'Chỉ có edge-tts (cần mạng). Cài VieNeu để đọc tiếng Việt ngay trên máy.', 'dr.voice.off': 'Chưa có giọng đọc. Video vẫn có nhạc và tiếng động.',
+    'dr.git.n': 'Git', 'dr.git.ok': 'Để app tự cập nhật bản mới.', 'dr.git.off': 'Không có Git thì app không tự cập nhật được.',
+    'dr.ollama.n': 'Ollama', 'dr.ollama.ok': 'Đang chạy. Dành cho chế độ dựng không cần Claude (sắp có).', 'dr.ollama.warn': 'Đã cài nhưng chưa chạy.', 'dr.ollama.off': 'Chưa cần. Dành cho chế độ dựng không cần Claude (sắp có).',
+  }, {
+    'dr.btn': 'System check',
+    'dr.title': 'System check',
+    'dr.refresh': 'Check again',
+    'dr.close': 'Close',
+    'dr.loading': 'Checking your computer…',
+    'dr.loadErr': 'Could not reach LumReels. Reload the page or reopen the app.',
+    'dr.sumOk': 'Your computer can build videos.',
+    'dr.sumMissing': (v) => `${v.n} required item${v.n === 1 ? ' is' : 's are'} not ready. Follow the steps below, then click Check again.`,
+    'dr.req': 'Required',
+    'dr.opt': 'Optional',
+    'dr.st.ok': 'OK', 'dr.st.missing': 'Missing', 'dr.st.warn': 'Check', 'dr.st.off': 'Optional', 'dr.st.bad': 'Invalid',
+    'dr.copy': 'Copy', 'dr.copied': 'Copied', 'dr.copyAria': 'Copy command: {cmd}',
+    'dr.open': 'Open download page',
+    'dr.runWin': 'Run in PowerShell, then reopen the app:',
+    'dr.runNix': 'Run in Terminal, then reopen the app:',
+    'dr.src.env': 'environment variable', 'dr.src.dotenv': '.env file',
+    'dr.node.n': 'Node.js', 'dr.node.ok': 'Runs LumReels. Needs version {min} or newer.', 'dr.node.missing': 'This version is too old, LumReels needs {min} or newer. Install the LTS build and reopen the app.',
+    'dr.ffmpeg.n': 'ffmpeg', 'dr.ffmpeg.ok': 'Joins picture, music and voice into an MP4.', 'dr.ffmpeg.missing': 'Without ffmpeg there is no MP4 export. Install it, then close and reopen the app.',
+    'dr.chrome.n': 'Google Chrome', 'dr.chrome.ok': 'Opens each scene in a hidden Chrome to capture every frame.', 'dr.chrome.missing': 'Without Chrome no frames can be rendered. Install Chrome or set CHROME_PATH.', 'dr.chrome.warn': 'Using Microsoft Edge instead of Chrome. Usually fine; install Chrome if frames break.',
+    'dr.disk.n': 'Free disk space', 'dr.disk.ok': 'Each video needs about 50–300 MB.', 'dr.disk.warn': 'Running low. Long videos may run out of space halfway.', 'dr.disk.missing': 'Under {min} GB: free up space or delete old videos before building.',
+    'dr.ai.n': 'AI scene writer', 'dr.ai.ok.api': 'Uses your Anthropic key to write scenes.', 'dr.ai.ok.claude': 'Uses Claude Code on this computer to write scenes.',
+    'dr.ai.none': 'You need one of these: an Anthropic key (ANTHROPIC_API_KEY in .env) or Claude Code signed in.',
+    'dr.ai.key_invalid': 'The Anthropic key was rejected and Claude Code is not signed in. Fix the key in .env and reopen the app.',
+    'dr.ai.claude_logged_out': 'Claude Code is not signed in. Run the command below, or paste an Anthropic key.',
+    'dr.apikey.n': 'Anthropic API key', 'dr.apikey.off': 'Pay per use, fastest builds. Without a key, Claude Code is used.',
+    'dr.apikey.ok': 'Key {hint} is valid ({src}).', 'dr.apikey.bad': 'Key {hint} ({src}) was rejected: wrong, expired or revoked.', 'dr.apikey.warn': 'Could not check key {hint} ({src}): offline or the server is busy.',
+    'dr.claude.n': 'Claude Code', 'dr.claude.off': 'Use a Claude Pro/Max plan instead of an API key. After installing, run claude auth login.', 'dr.claude.ok': 'Installed and signed in.', 'dr.claude.okNoAuth': 'Installed.', 'dr.claude.warn': 'Installed but not signed in.',
+    'dr.voice.n': 'Voice-over', 'dr.voice.ok': 'Local voices available ({list}).', 'dr.voice.warn': 'Only edge-tts (needs internet). Install VieNeu for offline Vietnamese voices.', 'dr.voice.off': 'No voices yet. Videos still get music and sound effects.',
+    'dr.git.n': 'Git', 'dr.git.ok': 'Lets the app update itself.', 'dr.git.off': 'Without Git the app cannot update itself.',
+    'dr.ollama.n': 'Ollama', 'dr.ollama.ok': 'Running. For the upcoming no-Claude build mode.', 'dr.ollama.warn': 'Installed but not running.', 'dr.ollama.off': 'Not needed yet. For the upcoming no-Claude build mode.',
+  });
+  const t = (k, v) => I.t(k, v);
+
+  const IC = {
+    check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>',
+    x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"/></svg>',
+    dot: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/></svg>',
+    pulse: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg>',
+    play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
+  };
+  const ST_ICON = { ok: IC.check, missing: IC.x, bad: IC.x, warn: IC.warn, off: IC.dot };
+
+  /** h('div.a.b', {attr}, ...con) — chuỗi con thành textNode. */
+  function h(tag, attrs = {}, ...kids) {
+    const [name, ...cls] = tag.split('.');
+    const el = document.createElement(name);
+    if (cls.length) el.className = cls.join(' ');
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'on') for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+      else if (k === 'icon') el.insertAdjacentHTML('afterbegin', v); // chỉ icon tĩnh trong file này
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return el;
+  }
+
+  let data = null; // kết quả /api/doctor
+  let loading = false;
+  const SEEN = 'lumreels.doctor.seen';
+  const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } } };
+
+  // ---------- nút trên thanh trên ----------
+  const btn = h('button.ghost.dr-open', { type: 'button', id: 'doctorOpen', 'aria-haspopup': 'dialog' },
+    h('span.dr-dot', { 'aria-hidden': 'true' }), h('span.dr-btn-t'));
+  const top = document.querySelector('.top');
+  top.insertBefore(btn, document.getElementById('packsOpen') || top.querySelector('.lang-sw'));
+  btn.addEventListener('click', () => open(true));
+  function paintBtn() {
+    btn.querySelector('.dr-btn-t').textContent = t('dr.btn');
+    const dot = btn.querySelector('.dr-dot');
+    dot.className = 'dr-dot ' + (!data ? 'wait' : data.requiredOk ? 'ok' : 'bad');
+    btn.setAttribute('aria-label', t('dr.btn') + (data ? ' · ' + (data.requiredOk ? t('dr.sumOk') : t('dr.sumMissing', { n: missingRequired().length })) : ''));
+  }
+
+  // ---------- hộp ----------
+  const dlg = h('dialog.pk-dlg.dr-dlg', { 'aria-labelledby': 'drTitle' });
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => { if (data && !data.requiredOk) store.set(SEEN, missingSig()); });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+
+  const missingRequired = () => (data?.items || []).filter((i) => i.level === 'required' && i.status === 'missing');
+  const missingSig = () => missingRequired().map((i) => i.id).sort().join(',');
+  const srcName = (s) => (s ? t('dr.src.' + s) : '');
+
+  function describe(it) {
+    const v = { min: it.min, hint: it.hint || '', src: srcName(it.source), list: it.value || '' };
+    switch (it.id) {
+      case 'ai': return it.status === 'ok' ? t('dr.ai.ok.' + it.value) : t('dr.ai.' + (it.reason || 'none'));
+      case 'claude': return it.status === 'off' ? t('dr.claude.off') : it.status === 'warn' ? t('dr.claude.warn') : it.loggedIn ? t('dr.claude.ok') : t('dr.claude.okNoAuth');
+      default: return t(`dr.${it.id}.${it.status}`, v);
+    }
+  }
+  function valueText(it) {
+    if (it.id === 'apikey') return it.present ? it.hint : '';
+    if (it.id === 'ai') return it.value === 'api' ? 'Claude API' : it.value === 'claude' ? 'Claude Code' : '';
+    return it.value || '';
+  }
+
+  function cmdBox(cmd) {
+    const b = h('button.dr-copy', { type: 'button', 'aria-label': t('dr.copyAria', { cmd }) }, t('dr.copy'));
+    b.addEventListener('click', async () => {
+      let ok = false;
+      try { await navigator.clipboard.writeText(cmd); ok = true; } catch { /* trình duyệt chặn */ }
+      if (!ok) { const r = document.createRange(); r.selectNodeContents(code); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+      b.textContent = ok ? t('dr.copied') : t('dr.copy');
+      b.classList.toggle('done', ok);
+      setTimeout(() => { b.textContent = t('dr.copy'); b.classList.remove('done'); }, 1600);
+    });
+    const code = h('code', {}, cmd);
+    return h('div.dr-cmd', {}, h('p.dr-cmd-h', {}, data?.platform === 'win32' ? t('dr.runWin') : t('dr.runNix')), h('div.dr-cmd-row', {}, code, b));
+  }
+
+  function row(it) {
+    const label = it.level === 'required' && it.status === 'missing' ? t('dr.st.missing') : t('dr.st.' + it.status);
+    const li = h('li.dr-row.st-' + it.status, { 'data-id': it.id },
+      h('span.dr-ic', { icon: ST_ICON[it.status] || IC.dot, 'aria-hidden': 'true' }),
+      h('div.dr-main', {},
+        h('div.dr-top', {}, h('b.dr-n', {}, t(`dr.${it.id}.n`)), valueText(it) ? h('span.dr-v', { title: valueText(it) }, valueText(it)) : null, h('span.dr-badge', {}, label)),
+        h('p.dr-d', {}, describe(it))));
+    const main = li.querySelector('.dr-main');
+    const fix = it.fix;
+    if (fix && it.status !== 'ok') {
+      if (fix.cmd && fix.action !== 'key') main.append(cmdBox(fix.cmd));
+      else if (fix.cmd && it.id === 'ai') main.append(cmdBox(fix.cmd));
+      if (fix.url && !fix.cmd) main.append(h('a.dr-link', { href: fix.url, target: '_blank', rel: 'noopener noreferrer' }, t('dr.open')));
+    }
+    return li;
+  }
+
+  function render() {
+    const firstFocus = document.activeElement?.id;
+    dlg.replaceChildren();
+    const refresh = h('button.mini.dr-refresh', { type: 'button', icon: IC.refresh, disabled: loading }, t('dr.refresh'));
+    refresh.addEventListener('click', () => load({ refresh: true }));
+    const close = h('button.x', { type: 'button', 'aria-label': t('dr.close') }, '×');
+    close.addEventListener('click', () => dlg.close());
+    dlg.append(h('div.pk-head', {}, h('h2.pk-h', { id: 'drTitle' }, t('dr.title')), h('div.dr-head-act', {}, refresh, close)));
+    const body = h('div.pk-body.dr-body');
+    if (!data) body.append(h('p.pk-load', {}, loading ? t('dr.loading') : t('dr.loadErr')));
+    else {
+      const miss = missingRequired().length;
+      body.append(h('p.dr-sum.' + (data.requiredOk ? 'ok' : 'bad'), { role: 'status', icon: data.requiredOk ? IC.check : IC.x }, data.requiredOk ? t('dr.sumOk') : t('dr.sumMissing', { n: miss })));
+      const req = data.items.filter((i) => i.level === 'required');
+      const opt = data.items.filter((i) => i.level !== 'required');
+      body.append(h('h3.dr-h', {}, t('dr.req')), h('ul.dr-list', {}, req.map(row)));
+      body.append(h('h3.dr-h', {}, t('dr.opt')), h('ul.dr-list', {}, opt.map(row)));
+    }
+    dlg.append(body);
+    const foot = h('div.dr-foot');
+    const done = h('button.mini', { type: 'button' }, t('dr.done'));
+    done.addEventListener('click', () => dlg.close());
+    foot.append(done);
+    dlg.append(foot);
+    if (firstFocus && document.getElementById(firstFocus)) document.getElementById(firstFocus).focus();
+  }
+
+  async function load({ refresh = false, quiet = false } = {}) {
+    loading = true;
+    if (!quiet) { render(); paintBtn(); }
+    try {
+      const r = await fetch('/api/doctor' + (refresh ? '?refresh=1' : ''));
+      if (!r.ok) throw new Error(String(r.status));
+      data = await r.json();
+    } catch { if (!quiet) data = null; }
+    loading = false;
+    if (dlg.open) render();
+    paintBtn();
+    return data;
+  }
+
+  function open(user) {
+    if (!dlg.open) dlg.showModal();
+    render();
+    if (user) load();
+  }
+
+  window.addEventListener('lumreels:lang', () => { paintBtn(); if (dlg.open) render(); });
+
+  // ---------- lần đầu ----------
+  paintBtn();
+  load({ quiet: true }).then((d) => {
+    if (d && !d.requiredOk && store.get(SEEN) !== missingSig()) open(false);
+  });
+})();

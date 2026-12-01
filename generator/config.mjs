@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { keyHint } from './user-key.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -19,7 +20,14 @@ function loadEnvFile() {
     if (process.env[k] === undefined) process.env[k] = v;
   }
 }
+const keyFromEnv = !!process.env.ANTHROPIC_API_KEY;
 loadEnvFile();
+const keySource = process.env.ANTHROPIC_API_KEY ? (keyFromEnv ? 'env' : 'dotenv') : null;
+/** { present, source: env|dotenv|null, hint: '…abcd' } — không bao giờ có khoá đầy đủ. */
+export function keyInfo() {
+  const k = process.env.ANTHROPIC_API_KEY;
+  return { present: !!k, source: k ? keySource : null, hint: keyHint(k) };
+}
 
 export const config = {
   root: ROOT,

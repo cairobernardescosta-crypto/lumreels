@@ -1682,8 +1682,14 @@
     if (changed) window.dispatchEvent(new CustomEvent('lumreels:lang', { detail: { lang } }));
   }
 
+  /** Panel tự chứa thêm bảng chữ riêng: I18N.extend({ 'k': 'vi' }, { 'k': 'en' }). Khoá có sẵn không bị ghi đè. */
+  function extend(moreVi = {}, moreEn = {}) {
+    for (const [k, v] of Object.entries(moreVi)) if (!(k in vi)) vi[k] = v;
+    for (const [k, v] of Object.entries(moreEn)) if (!(k in en)) en[k] = v;
+  }
+
   window.I18N = {
-    t, srv, set, apply,
+    t, srv, set, apply, extend,
     get lang() { return lang; },
     /** Locale cho toLocaleString. */
     get locale() { return lang === 'vi' ? 'vi-VN' : 'en-GB'; },

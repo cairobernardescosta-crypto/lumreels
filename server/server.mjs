@@ -24,6 +24,7 @@ import { isCloneVoice, cloneRef } from '../engine/audio/voice-store.mjs';
 import { handleDraftRoute, initDrafts } from '../packs/drafts-http.mjs';
 import { handleLogRoute, installLogCapture, redact } from './logs.mjs';
 import { readEditJob, EDITS } from '../edit/jobs.mjs';
+import { handleDoctorRoute } from './doctor.mjs';
 
 installLogCapture(ROOT); // log server vào ring buffer (GET /api/logs/server)
 
@@ -256,6 +257,8 @@ const server = http.createServer(async (req, res) => {
     if (await handleVoiceRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS })) return;
     // ---- Tạo mẫu từ video (packs/drafts-http.mjs): job dựng thử đi qua hàng đợi chung ----
     if (await handleDraftRoute(req, res, p, { send, readBody, serveFile, allowedHosts: ALLOWED_HOSTS, runTest: draftTestRunner })) return;
+    // ---- Kiểm tra máy + khoá Anthropic (server/doctor.mjs) ----
+    if (await handleDoctorRoute(req, res, p, url, { send, readBody })) return;
     // ---- API ----
     if (p === '/api/templates' && req.method === 'GET') return send(res, 200, templateList());
     if (p === '/api/version' && req.method === 'GET') return send(res, 200, { version: PKG_VERSION, update: updateState });
