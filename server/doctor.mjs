@@ -1,5 +1,5 @@
 // Màn "Kiểm tra máy": GET /api/doctor + nhập/kiểm khoá Anthropic.
-//   GET    /api/doctor             → { requiredOk, items[], key, jobsCount }   (?refresh=1: dò lại giọng đọc)
+//   GET    /api/doctor             → { requiredOk, items[], key, jobsCount, firstVideo }   (?refresh=1: dò lại giọng đọc)
 //   POST   /api/doctor/key         { key }  → lưu khoá vào ~/.lumreels/credentials.json rồi kiểm ngay
 //   POST   /api/doctor/key/test             → kiểm khoá đang dùng (GET /v1/models, không tốn token)
 //   DELETE /api/doctor/key                  → xoá khoá đã nhập trong app (quay về biến môi trường / .env nếu có)
@@ -20,6 +20,17 @@ export const MIN_NODE = 22;
 export const MIN_FREE_GB = 2; // dưới mức này: thiếu (bắt buộc); dưới 5 GB: cảnh báo
 const WIN = process.platform === 'win32';
 const MAC = process.platform === 'darwin';
+
+/** Video đầu tiên: 1 mẫu 2D nhẹ (009, độ khó 2, SVG/DOM), nội dung mẫu ngắn tiếng Việt, dọc 9:16, 10 giây. */
+export const FIRST_VIDEO = {
+  templateId: '009',
+  durationS: 10,
+  aspect: '9:16',
+  content: {
+    vi: 'Mỗi tháng để dành 2 triệu, lãi giả định 6%/năm, gộp lãi hằng tháng. Sau 10 năm có khoảng 328 triệu, trong đó tiền tự bỏ vào là 240 triệu, phần lãi khoảng 88 triệu. Kênh: LumReels. CTA: Theo dõi để xem thêm mẹo tiền.',
+    en: 'Save $200 a month at an assumed 6% a year, compounded monthly. After 10 years you have about $32,800: $24,000 you put in and about $8,800 of interest. Channel: LumReels. CTA: Follow for more money tips.',
+  },
+};
 
 const FIX = {
   node: WIN ? { cmd: 'winget install --id OpenJS.NodeJS.LTS -e', url: 'https://nodejs.org' } : MAC ? { cmd: 'brew install node', url: 'https://nodejs.org' } : { url: 'https://nodejs.org' },
@@ -151,6 +162,7 @@ export async function doctor({ refresh = false, deep = true } = {}) {
     items,
     key: { ...keyInfo(), check: apikey.check || null },
     jobsCount,
+    firstVideo: FIRST_VIDEO,
     checkedAt: new Date().toISOString(),
   };
 }

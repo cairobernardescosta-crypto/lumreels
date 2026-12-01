@@ -81,9 +81,21 @@ Chọn mẫu → gõ nội dung → chọn thời lượng, nhạc, giọng → 
 
 **AI nào dựng cảnh?** LumReels tự chọn theo thứ tự:
 
-1. `api`: có `ANTHROPIC_API_KEY` trong `.env`.
-2. `claude`: máy có [Claude Code](https://claude.com/claude-code).
+1. `api`: có khoá Anthropic (xem dưới).
+2. `claude`: máy có [Claude Code](https://claude.com/claude-code) đã đăng nhập (`claude auth login`).
 3. `agent`: không có cả hai thì job dừng chờ, agent bên ngoài viết cảnh qua MCP/REST rồi render.
+
+Khoá Anthropic sai hoặc bị thu hồi (lỗi 401/403) mà máy có Claude Code thì job ở chế độ *Tự động* tự chuyển sang Claude Code; không có thì job báo lỗi kèm cách sửa.
+
+**Khoá Anthropic.** Dán khoá trong app: nút **Kiểm tra máy** → ô *Dán khoá Anthropic* → **Lưu và kiểm tra** (app gọi `GET /v1/models`, không tốn token, báo khoá hợp lệ hay không). Khoá lưu ở `~/.lumreels/credentials.json` (đổi thư mục bằng `LUMREELS_HOME`), chỉ tài khoản của bạn đọc được (Windows: `icacls`, macOS/Linux: `chmod 600`), không ghi vào `.env` của repo, không hiện ra log hay giao diện (chỉ 4 ký tự cuối). Khi có nhiều nguồn, LumReels dùng theo thứ tự:
+
+1. khoá nhập trong app (`~/.lumreels/credentials.json`);
+2. biến môi trường `ANTHROPIC_API_KEY` của tiến trình;
+3. `ANTHROPIC_API_KEY` trong file `.env` ở thư mục LumReels.
+
+Bấm **Xoá khoá trong app** thì quay về khoá ở mục 2 hoặc 3 (nếu có). Đổi khoá trong app có hiệu lực ngay, không cần khởi động lại.
+
+**Kiểm tra máy** (`GET /api/doctor`) liệt kê Node, ffmpeg, Chrome, ổ đĩa trống, AI dựng cảnh (bắt buộc) và khoá API, Claude Code, giọng đọc, Git, Ollama (tuỳ chọn), mỗi mục có cách sửa. Lần đầu mở app mà thiếu mục bắt buộc thì màn này tự hiện; đủ rồi mà chưa có video nào thì app hiện thẻ **Làm video đầu tiên** (mẫu 009, dọc 9:16, 10 giây, nội dung mẫu sẵn), bấm một nút là dựng.
 
 **Giọng đọc** là tuỳ chọn: `pip install vieneu` (tiếng Việt), `pip install kokoro soundfile` (tiếng Anh), đều chạy trên máy; `pip install edge-tts` để dự phòng qua mạng. Nhạc và tiếng động không cần cài gì thêm.
 

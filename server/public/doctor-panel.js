@@ -1,7 +1,8 @@
-// "Kiểm tra máy".
+// "Kiểm tra máy" + thẻ "Làm video đầu tiên".
 // - Nút "Kiểm tra máy" trên thanh trên (chấm xanh/đỏ), mở hộp liệt kê từng mục: Đạt / Thiếu (bắt buộc) / Tuỳ chọn,
 //   1 câu giải thích, cách sửa (lệnh copy được, link, hoặc ô nhập khoá Anthropic).
 // - Tự mở khi lần đầu vào app mà thiếu mục bắt buộc (nhớ theo bộ mục thiếu, đóng rồi thì không tự mở lại cho cùng bộ đó).
+// - Đủ mục bắt buộc mà chưa có video nào → thẻ "Làm video đầu tiên" trên danh sách video: 1 nút là dựng.
 // API: /api/doctor, /api/doctor/key, /api/doctor/key/test (server/doctor.mjs). Chuỗi từ server chỉ vào textContent.
 (() => {
   const I = window.I18N;
@@ -48,6 +49,13 @@
     'dr.key.server': 'Máy chủ Anthropic đang lỗi. Khoá {hint} đã lưu, kiểm lại sau.',
     'dr.key.unknown': 'Chưa rõ kết quả (mã {status}).', 'dr.key.missing': 'Chưa có khoá nào.',
     'dr.key.removed': 'Đã xoá khoá trong app.', 'dr.key.nowUsing': ' Đang dùng khoá {hint} từ {src}.',
+    'dr.first': 'Làm video đầu tiên', 'dr.done': 'Xong',
+    'fv.badge': 'Bắt đầu ở đây', 'fv.h': 'Làm video đầu tiên',
+    'fv.sub': 'Một nút bấm: mẫu nhẹ, nội dung có sẵn, video dọc {n} giây. Khoảng 3–6 phút là xong.',
+    'fv.tplName': 'Bảng terminal xanh lãi kép', 'fv.tpl': 'Mẫu {id} · {name}', 'fv.ratio': 'Dọc 9:16', 'fv.dur': '{n} giây',
+    'fv.contentH': 'Nội dung mẫu', 'fv.go': 'Dựng video đầu tiên', 'fv.edit': 'Sửa nội dung trước', 'fv.sending': 'Đang gửi…',
+    'fv.started': 'Đã bắt đầu dựng. Video hiện ở danh sách bên dưới, khoảng 3–6 phút nữa xong.',
+    'fv.err': 'Chưa dựng được: {msg}', 'fv.hide': 'Ẩn thẻ này',
   }, {
     'dr.btn': 'System check',
     'dr.title': 'System check',
@@ -91,6 +99,13 @@
     'dr.key.server': 'Anthropic servers are having trouble. Key {hint} is saved; check again later.',
     'dr.key.unknown': 'Unclear result (code {status}).', 'dr.key.missing': 'No key yet.',
     'dr.key.removed': 'Key removed from the app.', 'dr.key.nowUsing': ' Now using key {hint} from the {src}.',
+    'dr.first': 'Make your first video', 'dr.done': 'Done',
+    'fv.badge': 'Start here', 'fv.h': 'Make your first video',
+    'fv.sub': 'One click: a light template, ready-made text, a {n}-second vertical video. Done in about 3–6 minutes.',
+    'fv.tplName': 'Green terminal compound-interest board', 'fv.tpl': 'Template {id} · {name}', 'fv.ratio': 'Vertical 9:16', 'fv.dur': '{n} seconds',
+    'fv.contentH': 'Sample text', 'fv.go': 'Build my first video', 'fv.edit': 'Edit the text first', 'fv.sending': 'Sending…',
+    'fv.started': 'Building now. The video appears in the list below in about 3–6 minutes.',
+    'fv.err': 'Could not start: {msg}', 'fv.hide': 'Hide this card',
   });
   const t = (k, v) => I.t(k, v);
 
@@ -123,8 +138,11 @@
   let data = null; // kết quả /api/doctor
   let loading = false;
   let keyMsg = null; // { cls, text }
+  let fvState = { hidden: false, sending: false, started: false, err: '', forced: false };
   const SEEN = 'lumreels.doctor.seen';
+  const FV_HIDE = 'lumreels.firstVideo.hidden';
   const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } } };
+  fvState.hidden = store.get(FV_HIDE) === '1';
 
   // ---------- nút trên thanh trên ----------
   const btn = h('button.ghost.dr-open', { type: 'button', id: 'doctorOpen', 'aria-haspopup': 'dialog' },
@@ -273,6 +291,11 @@
     }
     dlg.append(body);
     const foot = h('div.dr-foot');
+    if (data?.requiredOk) {
+      const first = h('button.dr-pri', { type: 'button', icon: IC.play }, t('dr.first'));
+      first.addEventListener('click', () => { dlg.close(); fvState = { ...fvState, hidden: false, forced: true, started: false, err: '' }; store.set(FV_HIDE, '0'); renderCard(); document.getElementById('firstVideo')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); document.querySelector('#firstVideo .fv-go')?.focus({ preventScroll: true }); });
+      foot.append(first);
+    }
     const done = h('button.mini', { type: 'button' }, t('dr.done'));
     done.addEventListener('click', () => dlg.close());
     foot.append(done);
@@ -291,6 +314,7 @@
     loading = false;
     if (dlg.open) render();
     paintBtn();
+    renderCard();
     return data;
   }
 
@@ -300,7 +324,59 @@
     if (user) load();
   }
 
-  window.addEventListener('lumreels:lang', () => { paintBtn(); if (dlg.open) render(); });
+  // ---------- thẻ "Làm video đầu tiên" ----------
+  const slot = document.getElementById('firstVideo');
+  function fvContent() { return data?.firstVideo?.content?.[I.lang] || data?.firstVideo?.content?.vi || ''; }
+  function renderCard() {
+    if (!slot) return;
+    const fv = data?.firstVideo;
+    const show = !!fv && data.requiredOk && !fvState.hidden && (fvState.forced || fvState.started || data.jobsCount === 0);
+    slot.hidden = !show;
+    if (!show) { slot.replaceChildren(); return; }
+    const hide = h('button.x.fv-x', { type: 'button', 'aria-label': t('fv.hide') }, '×');
+    hide.addEventListener('click', () => { fvState.hidden = true; store.set(FV_HIDE, '1'); renderCard(); });
+    const go = h('button.go.fv-go', { type: 'button', icon: IC.play, disabled: fvState.sending || fvState.started }, h('span', {}, fvState.sending ? t('fv.sending') : t('fv.go')));
+    go.addEventListener('click', startFirst);
+    const edit = h('button.mini.fv-edit', { type: 'button' }, t('fv.edit'));
+    edit.addEventListener('click', () => window.dispatchEvent(new CustomEvent('lumreels:prefill', { detail: { templateId: fv.templateId, content: fvContent(), durationS: fv.durationS, ratio: fv.aspect } })));
+    const thumb = h('img', { src: `/thumbs/${fv.templateId}.webp`, alt: '', width: '90', height: '160', loading: 'lazy' });
+    thumb.addEventListener('error', () => { if (!thumb.dataset.f) { thumb.dataset.f = '1'; thumb.src = `/poster/${fv.templateId}.svg`; } }, { once: false });
+    const card = h('article.fv', { 'aria-labelledby': 'fvH' },
+      h('div.fv-thumb', {}, thumb, h('span.fv-ratio', {}, '9:16')),
+      h('div.fv-body', {},
+        h('span.fv-badge', {}, t('fv.badge')),
+        h('h3.fv-h', { id: 'fvH' }, t('fv.h')),
+        h('p.fv-sub', {}, t('fv.sub', { n: fv.durationS })),
+        h('ul.fv-meta', {}, h('li', {}, t('fv.tpl', { id: fv.templateId, name: t('fv.tplName') })), h('li', {}, t('fv.ratio')), h('li', {}, t('fv.dur', { n: fv.durationS }))),
+        h('figure.fv-q', {}, h('figcaption', {}, t('fv.contentH')), h('blockquote', {}, fvContent())),
+        fvState.started ? h('p.fv-ok', { role: 'status', icon: IC.check }, t('fv.started')) : null,
+        fvState.err ? h('p.fv-err', { role: 'alert' }, t('fv.err', { msg: fvState.err })) : null,
+        h('div.fv-act', {}, go, fvState.started ? null : edit)),
+      hide);
+    slot.replaceChildren(card);
+  }
+  async function startFirst() {
+    const fv = data?.firstVideo;
+    if (!fv || fvState.sending) return;
+    fvState = { ...fvState, sending: true, err: '' };
+    renderCard();
+    try {
+      const r = await fetch('/api/jobs', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateId: fv.templateId, content: fvContent(), durationS: fv.durationS, aspect: fv.aspect, mode: 'auto', model: 'auto', source: 'first-video', audio: { music: 'auto', voice: 'auto', sfx: true } }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(I.srv(j.error) || String(r.status));
+      fvState = { ...fvState, sending: false, started: true };
+      window.dispatchEvent(new Event('lumreels:jobs-reload'));
+    } catch (e) {
+      fvState = { ...fvState, sending: false, err: e.message };
+    }
+    renderCard();
+    slot.querySelector('.fv-ok, .fv-err')?.focus?.();
+  }
+
+  window.addEventListener('lumreels:lang', () => { paintBtn(); if (dlg.open) render(); renderCard(); });
 
   // ---------- lần đầu ----------
   paintBtn();

@@ -90,6 +90,7 @@ try {
   ok((j.items || []).every((i) => ['required', 'optional'].includes(i.level) && ['ok', 'missing', 'warn', 'off', 'bad'].includes(i.status) && (i.fix === null || typeof i.fix === 'object')), 'mỗi mục có level/status/fix đúng dạng');
   ok(['node', 'ffmpeg', 'chrome', 'disk', 'ai'].every((id) => j.items.find((i) => i.id === id)?.level === 'required'), 'node/ffmpeg/chrome/disk/ai là bắt buộc');
   ok(typeof j.requiredOk === 'boolean' && typeof j.jobsCount === 'number' && typeof j.platform === 'string', 'requiredOk/jobsCount/platform');
+  ok(j.firstVideo?.templateId === '009' && j.firstVideo.aspect === '9:16' && j.firstVideo.durationS >= 8 && j.firstVideo.durationS <= 15 && /[ạảãàáâậầấẩẫăắằặẳẵ]/.test(j.firstVideo.content?.vi || ''), 'firstVideo: mẫu 009, 9:16, 8–15 s, nội dung tiếng Việt');
   const ai1 = j.items.find((i) => i.id === 'ai');
   ok(j.key?.present === false && ai1.status === 'missing' && j.requiredOk === false, 'không khoá + không Claude Code → AI dựng cảnh thiếu, requiredOk=false', JSON.stringify({ key: j.key, ai: ai1 }));
   ok(j.items.find((i) => i.id === 'claude')?.status === 'off' && j.items.find((i) => i.id === 'claude').fix?.cmd, 'Claude Code chưa cài → có lệnh cài');

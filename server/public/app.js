@@ -582,8 +582,20 @@
     }).catch(() => {});
   }
   loadConfig(true);
-  // doctor-panel.js: khoá vừa lưu/xoá → bật/tắt lại ô "Claude API"
+  // doctor-panel.js: khoá vừa lưu/xoá → bật/tắt lại ô "Claude API"; vừa tạo job "Video đầu tiên" → nạp lại danh sách
   window.addEventListener('lumreels:config', () => loadConfig(false));
+  window.addEventListener('lumreels:jobs-reload', () => loadJobs());
+  // "Sửa nội dung trước" của thẻ Video đầu tiên: điền sẵn form (mẫu, nội dung, thời lượng, khung)
+  window.addEventListener('lumreels:prefill', (e) => {
+    const d = e.detail || {};
+    if (multi) setMulti(false);
+    if (d.templateId && !picks.some((x) => x.id === d.templateId)) pick(d.templateId);
+    if (typeof d.content === 'string') { $('#content').value = d.content; $('#content').dispatchEvent(new Event('input', { bubbles: true })); }
+    if (d.durationS) { $('#duration').value = String(d.durationS); $('#duration').dispatchEvent(new Event('input', { bubbles: true })); }
+    if (d.ratio) setRatio(d.ratio);
+    $('#content').focus();
+    $('#content').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
 
   // Đổi VI/EN: vẽ lại mọi chữ do JS sinh (chữ tĩnh trong HTML đã được i18n.js đổi).
   window.addEventListener('lumreels:lang', () => {

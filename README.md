@@ -81,9 +81,21 @@ Pick a style, type your content, choose length, music and voice, then hit **Crea
 
 **Which AI writes the scenes?** LumReels picks the first one available:
 
-1. `api`: an `ANTHROPIC_API_KEY` in `.env`.
-2. `claude`: [Claude Code](https://claude.com/claude-code) installed on the machine.
+1. `api`: an Anthropic key (see below).
+2. `claude`: [Claude Code](https://claude.com/claude-code) installed and signed in (`claude auth login`).
 3. `agent`: neither, so the job waits for an outside agent to submit the scene over MCP/REST, then renders it.
+
+If the Anthropic key is wrong or revoked (401/403) and Claude Code is available, an *Auto* job switches to Claude Code; otherwise the job fails with a plain message on how to fix it.
+
+**Anthropic key.** Paste it in the app: **System check** → *Paste your Anthropic key* → **Save and check** (the app calls `GET /v1/models`, which costs no tokens, and tells you whether the key works). The key is stored in `~/.lumreels/credentials.json` (move it with `LUMREELS_HOME`), readable only by your account (Windows `icacls`, macOS/Linux `chmod 600`), never written to the repo's `.env`, and never shown in logs or the UI beyond its last 4 characters. When several sources exist, LumReels uses:
+
+1. the key set in the app (`~/.lumreels/credentials.json`);
+2. the process environment variable `ANTHROPIC_API_KEY`;
+3. `ANTHROPIC_API_KEY` in the `.env` file in the LumReels folder.
+
+**Remove key from app** falls back to 2 or 3 if present. Changing the key in the app takes effect immediately, no restart.
+
+**System check** (`GET /api/doctor`) lists Node, ffmpeg, Chrome, free disk space, an AI scene writer (required) and the API key, Claude Code, voices, Git, Ollama (optional), each with a fix. It opens by itself on first launch when something required is missing; once everything required is there and you have no videos yet, a **Make your first video** card appears (template 009, vertical 9:16, 10 seconds, sample text included) that builds with one click.
 
 **Voice-over** is optional. Music and sound effects need nothing extra.
 
