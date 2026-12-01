@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { config, resolveModel } from './config.mjs';
 import { buildPrompt } from './prompt.mjs';
 import { runClaude, findClaude } from './claude.mjs';
-import { runApi } from './api.mjs';
+import { runApi, authMessage } from './api.mjs';
 import { preview } from '../engine/preview.mjs';
 import { render } from '../engine/render.mjs';
 import { lintScene, syncLib } from '../engine/lib.mjs';
@@ -273,9 +273,17 @@ export async function runJob(id, { force = false } = {}) {
     job = setStatus(job, 'generating', { engine, restricted });
     const log = logTo(job);
     const prompt = fs.readFileSync(path.join(jobDir(id), 'PROMPT.md'), 'utf8');
-    const r = engine === 'api'
-      ? await runApi(job, jobDir(id), prompt, log, (usage) => update(id, { usage }))
-      : await runClaude(jobDir(id), prompt, log, { timeoutMs: claudeTimeoutMs(job.durationS), model: job.model?.alias || job.model?.id, restricted }); // Claude Code nhận alias (opus/sonnet/haiku = bản mới nhất)
+    const viaClaude = () => runClaude(jobDir(id), prompt, log, { timeoutMs: claudeTimeoutMs(job.durationS), model: job.model?.alias || job.model?.id, restricted }); // Claude Code nhận alias (opus/sonnet/haiku = bản mới nhất)
+    let r = engine === 'api' ? await runApi(job, jobDir(id), prompt, log, (usage) => update(id, { usage })) : await viaClaude();
+    if (!r.ok && r.authError) {
+      // Khoá sai/thu hồi (401/403): chế độ Tự động + máy có Claude Code → dựng bằng Claude Code (giống rewrite.mjs)
+      const claudeOk = !!findClaude();
+      if (job.mode === 'auto' && claudeOk) {
+        log(`api lỗi ${r.status} (khoá Anthropic không hợp lệ) → chuyển sang Claude Code`);
+        job = setStatus(readJob(id), 'generating', { engine: 'claude', fallbackFrom: `api lỗi ${r.status}` });
+        r = await viaClaude();
+      } else r = { ...r, error: authMessage(r.status, { claudeAvailable: claudeOk }) };
+    }
     if (!r.ok) return setStatus(job, 'error', { error: r.error });
     return await renderJob(id, { claimed: true });
   } finally {

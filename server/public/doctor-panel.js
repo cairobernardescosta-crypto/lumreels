@@ -1,8 +1,8 @@
 // "Kiểm tra máy".
 // - Nút "Kiểm tra máy" trên thanh trên (chấm xanh/đỏ), mở hộp liệt kê từng mục: Đạt / Thiếu (bắt buộc) / Tuỳ chọn,
-//   1 câu giải thích, cách sửa (lệnh copy được hoặc link).
+//   1 câu giải thích, cách sửa (lệnh copy được, link, hoặc ô nhập khoá Anthropic).
 // - Tự mở khi lần đầu vào app mà thiếu mục bắt buộc (nhớ theo bộ mục thiếu, đóng rồi thì không tự mở lại cho cùng bộ đó).
-// API: /api/doctor (server/doctor.mjs). Chuỗi từ server chỉ vào textContent.
+// API: /api/doctor, /api/doctor/key, /api/doctor/key/test (server/doctor.mjs). Chuỗi từ server chỉ vào textContent.
 (() => {
   const I = window.I18N;
   I.extend({
@@ -21,14 +21,14 @@
     'dr.open': 'Mở trang tải',
     'dr.runWin': 'Chạy trong PowerShell rồi mở lại app:',
     'dr.runNix': 'Chạy trong Terminal rồi mở lại app:',
-    'dr.src.env': 'biến môi trường', 'dr.src.dotenv': 'file .env',
+    'dr.src.app': 'nhập trong app', 'dr.src.env': 'biến môi trường', 'dr.src.dotenv': 'file .env',
     'dr.node.n': 'Node.js', 'dr.node.ok': 'Chạy LumReels. Cần bản {min} trở lên.', 'dr.node.missing': 'Bản đang dùng cũ quá, cần {min} trở lên. Cài bản LTS rồi mở lại app.',
     'dr.ffmpeg.n': 'ffmpeg', 'dr.ffmpeg.ok': 'Ghép hình, nhạc và giọng thành MP4.', 'dr.ffmpeg.missing': 'Thiếu ffmpeg thì không xuất được MP4. Cài xong, tắt app rồi mở lại.',
     'dr.chrome.n': 'Google Chrome', 'dr.chrome.ok': 'Mở cảnh trong Chrome ẩn để chụp từng khung hình.', 'dr.chrome.missing': 'Thiếu Chrome thì không dựng được khung hình. Cài Chrome, hoặc đặt biến CHROME_PATH.', 'dr.chrome.warn': 'Đang dùng Microsoft Edge thay Chrome. Thường vẫn chạy; khung hình lỗi thì cài Chrome.',
     'dr.disk.n': 'Ổ đĩa trống', 'dr.disk.ok': 'Mỗi video cần khoảng 50–300 MB.', 'dr.disk.warn': 'Còn ít chỗ. Video dài có thể hết chỗ giữa chừng.', 'dr.disk.missing': 'Dưới {min} GB: dọn bớt file hoặc xoá video cũ trước khi dựng.',
     'dr.ai.n': 'AI dựng cảnh', 'dr.ai.ok.api': 'Dùng khoá Anthropic để viết cảnh.', 'dr.ai.ok.claude': 'Dùng Claude Code trên máy để viết cảnh.',
-    'dr.ai.none': 'Cần một trong hai: khoá Anthropic (ANTHROPIC_API_KEY trong .env) hoặc Claude Code đã đăng nhập.',
-    'dr.ai.key_invalid': 'Khoá Anthropic bị từ chối và chưa có Claude Code đăng nhập. Sửa khoá trong .env rồi mở lại app.',
+    'dr.ai.none': 'Cần một trong hai: khoá Anthropic (dán ở mục dưới) hoặc Claude Code đã đăng nhập.',
+    'dr.ai.key_invalid': 'Khoá Anthropic bị từ chối và chưa có Claude Code đăng nhập. Dán khoá mới ở mục dưới.',
     'dr.ai.claude_logged_out': 'Claude Code chưa đăng nhập. Chạy lệnh dưới, hoặc dán khoá Anthropic.',
     'dr.apikey.n': 'Khoá Anthropic API', 'dr.apikey.off': 'Trả theo lượt dùng, dựng nhanh nhất. Không có khoá thì dùng Claude Code.',
     'dr.apikey.ok': 'Khoá {hint} hợp lệ ({src}).', 'dr.apikey.bad': 'Khoá {hint} ({src}) bị từ chối: sai, hết hạn hoặc đã thu hồi.', 'dr.apikey.warn': 'Chưa kiểm được khoá {hint} ({src}): mất mạng hoặc máy chủ bận.',
@@ -36,6 +36,18 @@
     'dr.voice.n': 'Giọng đọc', 'dr.voice.ok': 'Có giọng đọc chạy trên máy ({list}).', 'dr.voice.warn': 'Chỉ có edge-tts (cần mạng). Cài VieNeu để đọc tiếng Việt ngay trên máy.', 'dr.voice.off': 'Chưa có giọng đọc. Video vẫn có nhạc và tiếng động.',
     'dr.git.n': 'Git', 'dr.git.ok': 'Để app tự cập nhật bản mới.', 'dr.git.off': 'Không có Git thì app không tự cập nhật được.',
     'dr.ollama.n': 'Ollama', 'dr.ollama.ok': 'Đang chạy. Dành cho chế độ dựng không cần Claude (sắp có).', 'dr.ollama.warn': 'Đã cài nhưng chưa chạy.', 'dr.ollama.off': 'Chưa cần. Dành cho chế độ dựng không cần Claude (sắp có).',
+    'dr.key.label': 'Dán khoá Anthropic', 'dr.key.ph': 'sk-ant-…', 'dr.key.save': 'Lưu và kiểm tra', 'dr.key.test': 'Kiểm tra khoá đang dùng', 'dr.key.remove': 'Xoá khoá trong app',
+    'dr.key.where': 'Lấy khoá ở console.anthropic.com',
+    'dr.key.note': 'Khoá chỉ lưu trên máy này (~/.lumreels/credentials.json, chỉ tài khoản của bạn đọc được) và chỉ gửi tới Anthropic. Khoá nhập ở đây được ưu tiên hơn khoá trong biến môi trường hoặc .env.',
+    'dr.key.checking': 'Đang kiểm…', 'dr.key.empty': 'Dán khoá vào ô trước đã.',
+    'dr.key.valid': 'Khoá {hint} hợp lệ, đã lưu.', 'dr.key.validTest': 'Khoá {hint} hợp lệ.',
+    'dr.key.invalid': 'Khoá {hint} bị từ chối (401): sai hoặc đã thu hồi. Kiểm tra lại rồi dán lại.',
+    'dr.key.forbidden': 'Khoá {hint} không có quyền (403). Kiểm tra quyền của khoá trên console.anthropic.com.',
+    'dr.key.rate_limited': 'Khoá {hint} đúng nhưng đang bị giới hạn lượt gọi (429). Vẫn dùng được, thử lại sau ít phút.',
+    'dr.key.network': 'Không kết nối được Anthropic. Khoá {hint} đã lưu, kiểm lại khi có mạng.',
+    'dr.key.server': 'Máy chủ Anthropic đang lỗi. Khoá {hint} đã lưu, kiểm lại sau.',
+    'dr.key.unknown': 'Chưa rõ kết quả (mã {status}).', 'dr.key.missing': 'Chưa có khoá nào.',
+    'dr.key.removed': 'Đã xoá khoá trong app.', 'dr.key.nowUsing': ' Đang dùng khoá {hint} từ {src}.',
   }, {
     'dr.btn': 'System check',
     'dr.title': 'System check',
@@ -52,14 +64,14 @@
     'dr.open': 'Open download page',
     'dr.runWin': 'Run in PowerShell, then reopen the app:',
     'dr.runNix': 'Run in Terminal, then reopen the app:',
-    'dr.src.env': 'environment variable', 'dr.src.dotenv': '.env file',
+    'dr.src.app': 'set in the app', 'dr.src.env': 'environment variable', 'dr.src.dotenv': '.env file',
     'dr.node.n': 'Node.js', 'dr.node.ok': 'Runs LumReels. Needs version {min} or newer.', 'dr.node.missing': 'This version is too old, LumReels needs {min} or newer. Install the LTS build and reopen the app.',
     'dr.ffmpeg.n': 'ffmpeg', 'dr.ffmpeg.ok': 'Joins picture, music and voice into an MP4.', 'dr.ffmpeg.missing': 'Without ffmpeg there is no MP4 export. Install it, then close and reopen the app.',
     'dr.chrome.n': 'Google Chrome', 'dr.chrome.ok': 'Opens each scene in a hidden Chrome to capture every frame.', 'dr.chrome.missing': 'Without Chrome no frames can be rendered. Install Chrome or set CHROME_PATH.', 'dr.chrome.warn': 'Using Microsoft Edge instead of Chrome. Usually fine; install Chrome if frames break.',
     'dr.disk.n': 'Free disk space', 'dr.disk.ok': 'Each video needs about 50–300 MB.', 'dr.disk.warn': 'Running low. Long videos may run out of space halfway.', 'dr.disk.missing': 'Under {min} GB: free up space or delete old videos before building.',
     'dr.ai.n': 'AI scene writer', 'dr.ai.ok.api': 'Uses your Anthropic key to write scenes.', 'dr.ai.ok.claude': 'Uses Claude Code on this computer to write scenes.',
-    'dr.ai.none': 'You need one of these: an Anthropic key (ANTHROPIC_API_KEY in .env) or Claude Code signed in.',
-    'dr.ai.key_invalid': 'The Anthropic key was rejected and Claude Code is not signed in. Fix the key in .env and reopen the app.',
+    'dr.ai.none': 'You need one of these: an Anthropic key (paste it below) or Claude Code signed in.',
+    'dr.ai.key_invalid': 'The Anthropic key was rejected and Claude Code is not signed in. Paste a new key below.',
     'dr.ai.claude_logged_out': 'Claude Code is not signed in. Run the command below, or paste an Anthropic key.',
     'dr.apikey.n': 'Anthropic API key', 'dr.apikey.off': 'Pay per use, fastest builds. Without a key, Claude Code is used.',
     'dr.apikey.ok': 'Key {hint} is valid ({src}).', 'dr.apikey.bad': 'Key {hint} ({src}) was rejected: wrong, expired or revoked.', 'dr.apikey.warn': 'Could not check key {hint} ({src}): offline or the server is busy.',
@@ -67,6 +79,18 @@
     'dr.voice.n': 'Voice-over', 'dr.voice.ok': 'Local voices available ({list}).', 'dr.voice.warn': 'Only edge-tts (needs internet). Install VieNeu for offline Vietnamese voices.', 'dr.voice.off': 'No voices yet. Videos still get music and sound effects.',
     'dr.git.n': 'Git', 'dr.git.ok': 'Lets the app update itself.', 'dr.git.off': 'Without Git the app cannot update itself.',
     'dr.ollama.n': 'Ollama', 'dr.ollama.ok': 'Running. For the upcoming no-Claude build mode.', 'dr.ollama.warn': 'Installed but not running.', 'dr.ollama.off': 'Not needed yet. For the upcoming no-Claude build mode.',
+    'dr.key.label': 'Paste your Anthropic key', 'dr.key.ph': 'sk-ant-…', 'dr.key.save': 'Save and check', 'dr.key.test': 'Check current key', 'dr.key.remove': 'Remove key from app',
+    'dr.key.where': 'Get a key at console.anthropic.com',
+    'dr.key.note': 'The key stays on this computer (~/.lumreels/credentials.json, readable only by your account) and is only sent to Anthropic. A key set here wins over one in an environment variable or .env.',
+    'dr.key.checking': 'Checking…', 'dr.key.empty': 'Paste a key into the box first.',
+    'dr.key.valid': 'Key {hint} is valid and saved.', 'dr.key.validTest': 'Key {hint} is valid.',
+    'dr.key.invalid': 'Key {hint} was rejected (401): wrong or revoked. Check it and paste again.',
+    'dr.key.forbidden': 'Key {hint} lacks permission (403). Check the key on console.anthropic.com.',
+    'dr.key.rate_limited': 'Key {hint} is fine but rate-limited right now (429). It still works; try again in a few minutes.',
+    'dr.key.network': 'Could not reach Anthropic. Key {hint} is saved; check again when online.',
+    'dr.key.server': 'Anthropic servers are having trouble. Key {hint} is saved; check again later.',
+    'dr.key.unknown': 'Unclear result (code {status}).', 'dr.key.missing': 'No key yet.',
+    'dr.key.removed': 'Key removed from the app.', 'dr.key.nowUsing': ' Now using key {hint} from the {src}.',
   });
   const t = (k, v) => I.t(k, v);
 
@@ -98,6 +122,7 @@
 
   let data = null; // kết quả /api/doctor
   let loading = false;
+  let keyMsg = null; // { cls, text }
   const SEEN = 'lumreels.doctor.seen';
   const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } } };
 
@@ -152,6 +177,64 @@
     return h('div.dr-cmd', {}, h('p.dr-cmd-h', {}, data?.platform === 'win32' ? t('dr.runWin') : t('dr.runNix')), h('div.dr-cmd-row', {}, code, b));
   }
 
+  function keyForm() {
+    const k = data.key || {};
+    const input = h('input.dr-key-in', { id: 'drKey', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: t('dr.key.ph'), 'aria-describedby': 'drKeyNote drKeyMsg' });
+    const save = h('button.dr-pri', { type: 'button' }, t('dr.key.save'));
+    const msg = h('p.dr-key-msg', { id: 'drKeyMsg', role: 'status', 'aria-live': 'polite' });
+    if (keyMsg) { msg.textContent = keyMsg.text; msg.className = 'dr-key-msg ' + keyMsg.cls; }
+    const busy = (on, b) => { [save, ...acts.querySelectorAll('button')].forEach((x) => { x.disabled = on; }); if (on) { msg.className = 'dr-key-msg'; msg.textContent = t('dr.key.checking'); } b?.classList.toggle('busy', on); };
+    const report = (r, savedNow) => {
+      const c = r.check || {};
+      const hint = r.key?.hint || '';
+      const okCode = c.valid === true && c.code === 'ok';
+      const text = okCode ? t(savedNow ? 'dr.key.valid' : 'dr.key.validTest', { hint }) : t('dr.key.' + (c.code || 'unknown'), { hint, status: c.status ?? '?' });
+      keyMsg = { cls: c.valid === true ? 'ok' : c.valid === false ? 'bad' : 'warn', text };
+    };
+    save.addEventListener('click', async () => {
+      const key = input.value.trim();
+      if (!key) { keyMsg = { cls: 'bad', text: t('dr.key.empty') }; msg.textContent = keyMsg.text; msg.className = 'dr-key-msg bad'; input.focus(); return; }
+      busy(true, save);
+      try {
+        const r = await fetch('/api/doctor/key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
+        const j = await r.json();
+        if (!r.ok) keyMsg = { cls: 'bad', text: I.srv(j.error) || t('dr.key.unknown', { status: r.status }) };
+        else { input.value = ''; report(j, true); window.dispatchEvent(new Event('lumreels:config')); }
+      } catch { keyMsg = { cls: 'bad', text: t('dr.loadErr') }; }
+      await load({ quiet: true });
+      document.getElementById('drKey')?.focus();
+    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); });
+    const acts = h('div.dr-key-act');
+    if (k.present) {
+      const test = h('button.mini', { type: 'button' }, t('dr.key.test'));
+      test.addEventListener('click', async () => {
+        busy(true, test);
+        try { const r = await fetch('/api/doctor/key/test', { method: 'POST' }); const j = await r.json(); if (r.ok) report(j, false); else keyMsg = { cls: 'bad', text: I.srv(j.error) }; } catch { keyMsg = { cls: 'bad', text: t('dr.loadErr') }; }
+        await load({ quiet: true });
+      });
+      acts.append(test);
+    }
+    if (k.source === 'app') {
+      const rm = h('button.mini', { type: 'button' }, t('dr.key.remove'));
+      rm.addEventListener('click', async () => {
+        busy(true, rm);
+        try {
+          const r = await fetch('/api/doctor/key', { method: 'DELETE' }); const j = await r.json();
+          keyMsg = r.ok ? { cls: 'ok', text: t('dr.key.removed') + (j.key?.present ? t('dr.key.nowUsing', { hint: j.key.hint, src: srcName(j.key.source) }) : '') } : { cls: 'bad', text: I.srv(j.error) };
+          window.dispatchEvent(new Event('lumreels:config'));
+        } catch { keyMsg = { cls: 'bad', text: t('dr.loadErr') }; }
+        await load({ quiet: true });
+      });
+      acts.append(rm);
+    }
+    return h('div.dr-key', {},
+      h('label.dr-key-l', { for: 'drKey' }, t('dr.key.label')),
+      h('div.dr-key-row', {}, input, save),
+      msg, acts,
+      h('p.dr-key-note', { id: 'drKeyNote' }, t('dr.key.note'), ' ', h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank', rel: 'noopener noreferrer' }, t('dr.key.where'))));
+  }
+
   function row(it) {
     const label = it.level === 'required' && it.status === 'missing' ? t('dr.st.missing') : t('dr.st.' + it.status);
     const li = h('li.dr-row.st-' + it.status, { 'data-id': it.id },
@@ -161,7 +244,8 @@
         h('p.dr-d', {}, describe(it))));
     const main = li.querySelector('.dr-main');
     const fix = it.fix;
-    if (fix && it.status !== 'ok') {
+    if (it.id === 'apikey') main.append(keyForm());
+    else if (fix && it.status !== 'ok') {
       if (fix.cmd && fix.action !== 'key') main.append(cmdBox(fix.cmd));
       else if (fix.cmd && it.id === 'ai') main.append(cmdBox(fix.cmd));
       if (fix.url && !fix.cmd) main.append(h('a.dr-link', { href: fix.url, target: '_blank', rel: 'noopener noreferrer' }, t('dr.open')));

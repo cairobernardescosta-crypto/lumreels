@@ -1,8 +1,11 @@
 // Đọc .env ở gốc (không ghi đè biến môi trường đã có). KHÔNG bao giờ in/log giá trị khoá.
+// Khoá Anthropic, thứ tự ưu tiên: 1. khoá nhập trong app (~/.lumreels/credentials.json, xem user-key.mjs)
+//   2. ANTHROPIC_API_KEY của môi trường  3. ANTHROPIC_API_KEY trong .env. Khoá thắng được đặt vào process.env.ANTHROPIC_API_KEY
+//   để mọi chỗ gọi API (dựng cảnh, viết lại kịch bản, lời đọc) dùng chung.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { keyHint } from './user-key.mjs';
+import { readUserKey, keyHint } from './user-key.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -22,12 +25,25 @@ function loadEnvFile() {
 }
 const keyFromEnv = !!process.env.ANTHROPIC_API_KEY;
 loadEnvFile();
-const keySource = process.env.ANTHROPIC_API_KEY ? (keyFromEnv ? 'env' : 'dotenv') : null;
-/** { present, source: env|dotenv|null, hint: '…abcd' } — không bao giờ có khoá đầy đủ. */
+// khoá của môi trường/.env (giữ trong bộ nhớ để xoá khoá app thì quay về đúng khoá này)
+const BASE_KEY = process.env.ANTHROPIC_API_KEY || '';
+const BASE_SOURCE = BASE_KEY ? (keyFromEnv ? 'env' : 'dotenv') : null;
+let keySource = BASE_SOURCE;
+
+/** Áp lại thứ tự ưu tiên khoá (gọi sau khi lưu/xoá khoá trong app). */
+export function applyKeyPriority() {
+  const user = readUserKey();
+  if (user) { process.env.ANTHROPIC_API_KEY = user; keySource = 'app'; }
+  else if (BASE_KEY) { process.env.ANTHROPIC_API_KEY = BASE_KEY; keySource = BASE_SOURCE; }
+  else { delete process.env.ANTHROPIC_API_KEY; keySource = null; }
+  return keyInfo();
+}
+/** { present, source: app|env|dotenv|null, hint: '…abcd' } — không bao giờ có khoá đầy đủ. */
 export function keyInfo() {
   const k = process.env.ANTHROPIC_API_KEY;
-  return { present: !!k, source: k ? keySource : null, hint: keyHint(k) };
+  return { present: !!k, source: k ? keySource : null, hint: keyHint(k), envAlso: !!BASE_KEY && keySource === 'app' };
 }
+applyKeyPriority();
 
 export const config = {
   root: ROOT,

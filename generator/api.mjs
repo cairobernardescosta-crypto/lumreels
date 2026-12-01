@@ -2,11 +2,13 @@
 //  1) GEN_MODEL (mặc định claude-haiku-5-5) viết brief.json + scene/index.html từ PROMPT.md + ảnh lưới mẫu gốc.
 //  2) Engine preview → REVIEW_MODEL (mặc định claude-opus-5-5) nhìn preview.jpg cạnh ref-sheet.jpg, đối chiếu §12 Tự kiểm,
 //     trả "OK" hoặc bản HTML sửa. Tối đa 2 vòng.
-// Khoá lấy từ ANTHROPIC_API_KEY (.env). Không bao giờ ghi khoá ra log/file.
+// Khoá lấy từ ANTHROPIC_API_KEY (khoá nhập trong app > biến môi trường > .env, xem config.mjs). Không bao giờ ghi khoá ra log/file.
+// Khoá bị từ chối (401/403) → trả { authError: true } để jobs.mjs chuyển sang Claude Code nếu máy có (giống rewrite.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { config, costOf } from './config.mjs';
+import { markKeyRejected } from './user-key.mjs';
 import { preview } from '../engine/preview.mjs';
 import { lintScene, syncLib } from '../engine/lib.mjs';
 
@@ -39,8 +41,19 @@ function block(text, lang) {
   return null;
 }
 
+/** Câu báo lỗi khoá dễ hiểu (không chứa khoá). */
+export function authMessage(status, { claudeAvailable = false } = {}) {
+  const what = status === 403
+    ? 'Khoá Anthropic không có quyền dùng model này (lỗi 403).'
+    : 'Khoá Anthropic không hợp lệ hoặc đã bị thu hồi (lỗi 401).';
+  const fix = claudeAvailable
+    ? ' Máy có Claude Code: chọn "Ai dựng cảnh: Claude Code" rồi dựng lại, hoặc mở "Kiểm tra máy" để dán khoá mới.'
+    : ' Mở "Kiểm tra máy" để dán khoá mới (lấy ở console.anthropic.com), hoặc cài Claude Code để dựng không cần khoá.';
+  return what + fix;
+}
+
 export async function runApi(job, dir, prompt, log, saveUsage = () => {}) {
-  if (!config.hasApiKey()) return { ok: false, error: 'Thiếu ANTHROPIC_API_KEY trong .env' };
+  if (!config.hasApiKey()) return { ok: false, error: 'Chưa có khoá Anthropic. Mở "Kiểm tra máy" để dán khoá, hoặc chọn Ai dựng cảnh: Claude Code.' };
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 2 });
   const usage = { calls: [], inputTokens: 0, outputTokens: 0, costUSD: 0 };
   const record = (model, purpose, u) => {
@@ -134,6 +147,10 @@ So ẢNH 1 với ẢNH 2 và guidance. Trả lời từng câu §12 "Tự kiểm
     }
     return { ok: true, usage };
   } catch (e) {
+    if (e instanceof Anthropic.APIError && (e.status === 401 || e.status === 403)) {
+      markKeyRejected(process.env.ANTHROPIC_API_KEY, e.status);
+      return { ok: false, authError: true, status: e.status, error: authMessage(e.status), usage };
+    }
     const msg = e instanceof Anthropic.APIError ? `API ${e.status ?? ''} ${e.name}: ${String(e.message).slice(0, 300)}` : e.message;
     return { ok: false, error: msg, usage };
   }

@@ -1,5 +1,8 @@
-// Màn "Kiểm tra máy": GET /api/doctor.
+// Màn "Kiểm tra máy": GET /api/doctor + nhập/kiểm khoá Anthropic.
 //   GET    /api/doctor             → { requiredOk, items[], key, jobsCount }   (?refresh=1: dò lại giọng đọc)
+//   POST   /api/doctor/key         { key }  → lưu khoá vào ~/.lumreels/credentials.json rồi kiểm ngay
+//   POST   /api/doctor/key/test             → kiểm khoá đang dùng (GET /v1/models, không tốn token)
+//   DELETE /api/doctor/key                  → xoá khoá đã nhập trong app (quay về biến môi trường / .env nếu có)
 // Mỗi mục: { id, level: required|optional, status: ok|missing|warn|off|bad (khoá sai), value, fix: { cmd | url | action } }.
 // Chữ hiển thị (tên mục, giải thích, cách sửa) nằm ở client (i18n), server chỉ trả dữ liệu + lệnh copy được.
 // KHÔNG trả khoá: chỉ 4 ký tự cuối. Không đọc file token của Claude Code: chỉ chạy `claude --version` và `claude auth status`.
@@ -7,8 +10,8 @@ import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import { ROOT, listJobs } from '../generator/jobs.mjs';
 import { findClaude, spawnClaude } from '../generator/claude.mjs';
-import { keyInfo } from '../generator/config.mjs';
-import { checkKey, cachedCheck } from '../generator/user-key.mjs';
+import { applyKeyPriority, keyInfo } from '../generator/config.mjs';
+import { saveUserKey, removeUserKey, checkKey, cachedCheck, keyShapeOk } from '../generator/user-key.mjs';
 import { ttsAvailable } from '../engine/audio/prefs.mjs';
 import { findChrome } from '../engine/fontcheck.mjs';
 import { stripSecrets } from '../engine/sandbox.mjs';
@@ -152,11 +155,41 @@ export async function doctor({ refresh = false, deep = true } = {}) {
   };
 }
 
+let lastKeyOp = 0;
 /** Router. Trả true nếu đã xử lý. */
-export async function handleDoctorRoute(req, res, p, url, { send }) {
+export async function handleDoctorRoute(req, res, p, url, { send, readBody }) {
   if (!p.startsWith('/api/doctor')) return false;
   if (p === '/api/doctor' && req.method === 'GET') {
     send(res, 200, await doctor({ refresh: url.searchParams.get('refresh') === '1', deep: url.searchParams.get('deep') !== '0' }));
+    return true;
+  }
+  if (p === '/api/doctor/key' || p === '/api/doctor/key/test') {
+    if (!['POST', 'DELETE'].includes(req.method) || (p.endsWith('/test') && req.method !== 'POST')) { send(res, 405, { error: 'method' }); return true; }
+    if (Date.now() - lastKeyOp < 1500) { send(res, 429, { error: 'Bấm chậm lại chút (cách nhau 2 giây)' }); return true; }
+    lastKeyOp = Date.now();
+    if (p === '/api/doctor/key' && req.method === 'DELETE') {
+      const removed = removeUserKey();
+      const info = applyKeyPriority();
+      console.log(`[doctor] xoá khoá trong app (${removed ? 'đã xoá' : 'không có'}); đang dùng: ${info.source || 'không có khoá'}`);
+      send(res, 200, { removed, key: info });
+      return true;
+    }
+    if (p === '/api/doctor/key') {
+      const body = await readBody(req, 4096);
+      const k = String(body.key || '').trim();
+      if (!keyShapeOk(k)) { send(res, 400, { error: 'Khoá không đúng dạng: dán nguyên khoá bắt đầu bằng sk-ant-, không có dấu cách.', code: 'shape' }); return true; }
+      const saved = saveUserKey(k);
+      const info = applyKeyPriority();
+      const check = await checkKey(k, { fresh: true });
+      console.log(`[doctor] lưu khoá trong app ${saved.hint} (siết quyền file: ${saved.restricted ? 'có' : 'không'}), kiểm: ${check.code}`);
+      send(res, 200, { saved: true, restricted: saved.restricted, key: info, check });
+      return true;
+    }
+    const info = keyInfo();
+    if (!info.present) { send(res, 200, { key: info, check: { valid: false, status: null, code: 'missing' } }); return true; }
+    const check = await checkKey(process.env.ANTHROPIC_API_KEY, { fresh: true });
+    console.log(`[doctor] kiểm khoá ${info.hint} (${info.source}): ${check.code}`);
+    send(res, 200, { key: info, check });
     return true;
   }
   send(res, 404, { error: 'không có API này' });

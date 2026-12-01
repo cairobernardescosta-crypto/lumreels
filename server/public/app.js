@@ -571,13 +571,19 @@
   $('#model').addEventListener('change', modelHint);
   window.addEventListener('lumreels:picked', modelHint);
   modelHint();
-  fetch('/api/config').then((r) => r.json()).then((c) => {
-    cfg = c;
-    $('#mode').value = c.defaultMode;
-    if (!c.claudeAvailable) $('#mode').querySelector('[value=claude]').disabled = true;
-    if (!c.apiAvailable) $('#mode').querySelector('[value=api]').disabled = true;
-    modeHint();
-  }).catch(() => {});
+  function loadConfig(first) {
+    return fetch('/api/config').then((r) => r.json()).then((c) => {
+      cfg = c;
+      if (first) $('#mode').value = c.defaultMode;
+      $('#mode').querySelector('[value=claude]').disabled = !c.claudeAvailable;
+      $('#mode').querySelector('[value=api]').disabled = !c.apiAvailable;
+      if ($('#mode').selectedOptions[0]?.disabled) $('#mode').value = 'auto';
+      modeHint();
+    }).catch(() => {});
+  }
+  loadConfig(true);
+  // doctor-panel.js: khoá vừa lưu/xoá → bật/tắt lại ô "Claude API"
+  window.addEventListener('lumreels:config', () => loadConfig(false));
 
   // Đổi VI/EN: vẽ lại mọi chữ do JS sinh (chữ tĩnh trong HTML đã được i18n.js đổi).
   window.addEventListener('lumreels:lang', () => {

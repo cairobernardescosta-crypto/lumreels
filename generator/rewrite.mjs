@@ -92,7 +92,7 @@ export function resolveRewriteEngine(engine = process.env.REWRITE_ENGINE || 'aut
   return null;
 }
 
-const NO_AI = 'Chưa cấu hình AI: đặt ANTHROPIC_API_KEY trong .env hoặc cài Claude Code (lệnh claude / CLAUDE_BIN). Xem README mục "Viết lại kịch bản".';
+const NO_AI = 'Chưa cấu hình AI: mở "Kiểm tra máy" để dán khoá Anthropic, hoặc cài Claude Code (lệnh claude / CLAUDE_BIN).';
 
 async function viaApi(prompt) {
   const model = process.env.REWRITE_MODEL || 'claude-haiku-5-5';
@@ -162,7 +162,7 @@ export async function rewriteScript(input) {
   } catch (e) {
     const auth = e instanceof Anthropic.APIError && (e.status === 401 || e.status === 403);
     if (engine === 'api' && want === 'auto' && auth && findClaude()) {
-      fallbackFrom = `api lỗi ${e.status} (khoá ANTHROPIC_API_KEY không hợp lệ)`;
+      fallbackFrom = `api lỗi ${e.status} (khoá Anthropic không hợp lệ)`;
       used = 'claude';
       r = await viaClaude(prompt);
     } else if (e instanceof Anthropic.APIError) {
