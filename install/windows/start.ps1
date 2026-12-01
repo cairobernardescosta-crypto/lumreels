@@ -55,6 +55,8 @@ if (-not (Test-LumReels)) {
   $deadline = (Get-Date).AddSeconds(90)
   while (-not (Test-LumReels)) {
     if ((Get-Date) -gt $deadline) {
+      try { Stop-Process -Id $proc.Id -Force } catch { }
+      Remove-Item -LiteralPath (Join-Path $BaseDir 'server.pid') -ErrorAction SilentlyContinue
       Show-Error "LumReels chưa bật được sau 90 giây.`nXem lỗi trong:`n$err"
       exit 1
     }

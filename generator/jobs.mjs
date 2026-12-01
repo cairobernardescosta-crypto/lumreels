@@ -8,6 +8,7 @@ import { config, resolveModel } from './config.mjs';
 import { buildPrompt } from './prompt.mjs';
 import { runClaude, findClaude } from './claude.mjs';
 import { runApi, authMessage } from './api.mjs';
+import { cachedCheck } from './user-key.mjs';
 import { preview } from '../engine/preview.mjs';
 import { render } from '../engine/render.mjs';
 import { lintScene, syncLib } from '../engine/lib.mjs';
@@ -222,7 +223,8 @@ export function jobRestricted(job) {
 /** auto → api (có ANTHROPIC_API_KEY) → claude (có lệnh claude) → manual. */
 export function resolveMode(mode) {
   if (mode !== 'auto') return mode;
-  if (config.hasApiKey()) return 'api';
+  // khoá đã biết là sai (401/403 gần đây) mà máy có Claude Code → đi thẳng Claude Code, khỏi gọi API ăn 401 trước
+  if (config.hasApiKey() && !(cachedCheck(process.env.ANTHROPIC_API_KEY)?.valid === false && findClaude())) return 'api';
   if (findClaude()) return 'claude';
   return 'manual';
 }

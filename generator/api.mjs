@@ -54,7 +54,8 @@ export function authMessage(status, { claudeAvailable = false } = {}) {
 
 export async function runApi(job, dir, prompt, log, saveUsage = () => {}) {
   if (!config.hasApiKey()) return { ok: false, error: 'Chưa có khoá Anthropic. Mở "Kiểm tra máy" để dán khoá, hoặc chọn Ai dựng cảnh: Claude Code.' };
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 2 });
+  const apiKey = process.env.ANTHROPIC_API_KEY; // giữ khoá của lượt này (đổi khoá giữa job không đánh dấu nhầm khoá mới)
+  const client = new Anthropic({ apiKey, maxRetries: 2 });
   const usage = { calls: [], inputTokens: 0, outputTokens: 0, costUSD: 0 };
   const record = (model, purpose, u) => {
     const c = costOf(model, u);
@@ -148,7 +149,7 @@ So ẢNH 1 với ẢNH 2 và guidance. Trả lời từng câu §12 "Tự kiểm
     return { ok: true, usage };
   } catch (e) {
     if (e instanceof Anthropic.APIError && (e.status === 401 || e.status === 403)) {
-      markKeyRejected(process.env.ANTHROPIC_API_KEY, e.status);
+      markKeyRejected(apiKey, e.status);
       return { ok: false, authError: true, status: e.status, error: authMessage(e.status), usage };
     }
     const msg = e instanceof Anthropic.APIError ? `API ${e.status ?? ''} ${e.name}: ${String(e.message).slice(0, 300)}` : e.message;

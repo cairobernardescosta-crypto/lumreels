@@ -33,6 +33,19 @@ function restrict(file) {
   return r.status === 0;
 }
 
+/** File khoá có đang chỉ người dùng đọc được không: true | false | null (không có file / không kiểm được). */
+export function credFileRestricted() {
+  const file = credFile();
+  if (!fs.existsSync(file)) return null;
+  if (process.platform !== 'win32') { try { return (fs.statSync(file).mode & 0o077) === 0; } catch { return null; } }
+  const r = spawnSync('icacls', [file], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
+  if (r.status !== 0) return null;
+  const out = String(r.stdout || '');
+  // còn quyền kế thừa (I) hoặc cấp cho nhóm rộng → chưa siết
+  if (/\(I\)/.test(out) || /Everyone|\\Users:|Authenticated Users|BUILTIN\\/i.test(out) || /\*S-1-1-0|\*S-1-5-11|\*S-1-5-32-545/.test(out)) return false;
+  return true;
+}
+
 /** Khoá đã lưu trong app, hoặc null. */
 export function readUserKey() {
   const k = readCred().anthropicApiKey;

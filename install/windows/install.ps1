@@ -4,7 +4,9 @@
 #     powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/install.ps1 | iex"
 # Làm gì: kiểm rồi cài thiếu (qua winget) Node 22+, ffmpeg, Google Chrome, Git → clone/cập nhật mã vào
 #   %LOCALAPPDATA%\LumReels\app → npm install → shortcut "LumReels" ở Desktop + Start Menu → mở app.
-# Chạy lại an toàn: thứ đã có thì bỏ qua, mã đã clone thì git pull.
+# Chạy lại an toàn: thứ đã có thì bỏ qua, mã đã clone thì chỉ cập nhật.
+# -Ref: tag/commit/nhánh cần cài. Mặc định: tag phát hành mới nhất (v*) trên GitHub; repo chưa có tag nào thì
+#   dùng nhánh mặc định (main) và in cảnh báo. Ghim tag thì app không tự báo bản mới (cài lại để lên tag mới).
 # -DryRun: chỉ kiểm và in việc sẽ làm, không cài, không tải, không tạo gì (trừ file log).
 # Log: %LOCALAPPDATA%\LumReels\install.log
 # File này phải lưu UTF-8 có BOM (Windows PowerShell 5.1 mới đọc đúng chữ có dấu).
@@ -14,9 +16,12 @@ param(
   [switch]$NoShortcut,
   [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'LumReels\app'),
   [string]$Repo = 'https://github.com/lumtekvn/lumreels.git',
-  [string]$Branch = ''
+  [string]$Ref = ''
 )
 
+# chạy qua `irm | iex` thì các biến này nằm trong phiên của người dùng: nhớ để trả lại ở cuối
+$savedEAP = $ErrorActionPreference; $savedPP = $ProgressPreference; $savedOE = $OutputEncoding
+$savedCOE = $null; try { $savedCOE = [Console]::OutputEncoding } catch { }
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try {
@@ -48,6 +53,31 @@ function Say([string]$kind, [string]$msg, [string]$hint = '') {
   }
   if ($hint) { Write-Host ('      Cách sửa: ' + $hint) -ForegroundColor DarkGray }
   Write-Log ("[{0}] {1}{2}" -f $kind, $msg, $(if ($hint) { ' | Cách sửa: ' + $hint } else { '' }))
+}
+
+# Chạy lệnh ngoài (winget/git/npm). PowerShell 5.1 với ErrorActionPreference=Stop biến MỌI dòng stderr (vd "npm warn",
+# "From https://github.com/…" của git) thành lỗi dừng khi có 2>&1 → đặt Continue cục bộ, chỉ tin exit code.
+# Ghi từng dòng vào log với tiền tố $tag. Trả @{ code; out }.
+function Invoke-Native([string]$tag, [string]$exe, [string[]]$argv) {
+  $ErrorActionPreference = 'Continue'
+  $lines = New-Object System.Collections.Generic.List[string]
+  $code = $null
+  try {
+    & $exe @argv 2>&1 | ForEach-Object { $l = [string]$_; $lines.Add($l); Write-Log ("  ${tag}: " + $l) }
+    $code = $LASTEXITCODE
+  } catch {
+    $lines.Add($_.Exception.Message); Write-Log ("  ${tag}: " + $_.Exception.Message); $code = 1
+  }
+  if ($null -eq $code) { $code = 0 }
+  return @{ code = [int]$code; out = $lines }
+}
+
+# Tag phát hành mới nhất (v*) trên GitHub, hoặc '' nếu chưa có tag nào / không đọc được.
+function Get-LatestTag {
+  $r = Invoke-Native 'git' 'git' @('ls-remote', '--tags', '--refs', '--sort=-v:refname', $Repo, 'v*')
+  if ($r.code -ne 0) { return '' }
+  foreach ($l in $r.out) { if ($l -match 'refs/tags/(v\S+)$') { return $Matches[1] } }
+  return ''
 }
 
 function Update-SessionPath {
@@ -91,13 +121,11 @@ function Install-WingetPackage([string]$id, [string]$label) {
   $common = @('install', '--id', $id, '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
   Say 'info' ("Đang cài $label qua winget ($id)…")
   Write-Log ("winget " + ($common -join ' ') + ' --scope user')
-  & winget @common --scope user 2>&1 | ForEach-Object { Write-Log ("  winget: " + $_) }
-  $code = $LASTEXITCODE
+  $code = (Invoke-Native 'winget' 'winget' ($common + @('--scope', 'user'))).code
   if ($code -ne 0) {
     Write-Log ("winget --scope user thoát mã $code, thử cài cho cả máy")
     Say 'info' ("Bản cho riêng người dùng không có, cài cho cả máy (Windows có thể hỏi quyền admin, bấm Yes)…")
-    & winget @common 2>&1 | ForEach-Object { Write-Log ("  winget: " + $_) }
-    $code = $LASTEXITCODE
+    $code = (Invoke-Native 'winget' 'winget' $common).code
   }
   Update-SessionPath
   return $code
@@ -156,7 +184,7 @@ function Invoke-Main {
   Say 'ok' ("PowerShell $($PSVersionTable.PSVersion)")
   if (-not [Environment]::Is64BitOperatingSystem) { Say 'fail' 'Windows 32-bit' 'LumReels cần Windows 64-bit.' }
 
-  $drive = (Split-Path -Qualifier $BaseDir)
+  $drive = (Split-Path -Qualifier ([System.IO.Path]::GetFullPath($InstallDir)))
   try {
     $disk = Get-CimInstance -ClassName Win32_LogicalDisk -Filter ("DeviceID='{0}'" -f $drive)
     $freeGB = [math]::Round($disk.FreeSpace / 1GB, 1)
@@ -211,36 +239,44 @@ function Invoke-Main {
     else { Say 'fail' ("$($d.label): cài không xong (winget mã $code)") ("Đóng cửa sổ này, mở lại LumReels-Setup.cmd (PATH mới chỉ có ở cửa sổ mới). Vẫn lỗi thì cài tay: " + $d.manual) }
   }
 
-  $needCore = (-not (Find-Exe 'git')) -or (-not (Get-NodeMajor))
+  $n = Get-NodeMajor
+  $needCore = (-not (Find-Exe 'git')) -or (-not $n) -or ($n.major -lt $MIN_NODE)
   if ($needCore -and -not $DryRun) {
     Say 'head' 'Dừng lại'
-    Say 'fail' 'Thiếu Node hoặc Git nên chưa lấy mã được' 'Sửa các mục ✗ ở trên rồi chạy lại bộ cài (chạy lại an toàn).'
+    Say 'fail' "Thiếu Git hoặc Node $MIN_NODE+ nên chưa lấy mã được" 'Sửa các mục ✗ ở trên rồi chạy lại bộ cài (chạy lại an toàn).'
     return 1
   }
 
   # ---- 3. Mã LumReels ----
   Say 'head' '3. Mã LumReels'
+  $want = $Ref
+  if (-not $want) {
+    if (Find-Exe 'git') { $want = Get-LatestTag }
+    if ($want) { Say 'ok' "Bản phát hành mới nhất: $want" }
+    else { Say 'warn' 'Repo chưa có tag phát hành (v*): dùng nhánh main, là mã mới nhất chưa qua phát hành' 'Muốn ghim bản cố định: install.ps1 -Ref <tag hoặc commit>' }
+  } else { Say 'info' "Cài theo -Ref $want" }
   $isGit = Test-Path -LiteralPath (Join-Path $InstallDir '.git')
   $isEmpty = -not (Test-Path -LiteralPath $InstallDir) -or -not (Get-ChildItem -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue | Select-Object -First 1)
   if ($isGit) {
-    if ($DryRun) { Say 'plan' "Đã có ở $InstallDir → sẽ cập nhật: git pull --ff-only" }
+    if ($DryRun) { Say 'plan' ("Đã có ở $InstallDir → sẽ cập nhật " + $(if ($want) { "về $want (git fetch + checkout)" } else { '(git pull --ff-only)' })) }
     else {
-      $out = & git -C $InstallDir pull --ff-only 2>&1
-      $out | ForEach-Object { Write-Log ("  git: " + $_) }
-      if ($LASTEXITCODE -eq 0) { Say 'ok' "Đã cập nhật mã ở $InstallDir" }
+      if ($want) {
+        $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'fetch', '--quiet', '--tags', 'origin')
+        if ($c.code -eq 0) { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'checkout', '--quiet', $want) }
+        # -Ref là tên nhánh: checkout xong thì kéo bản mới của nhánh đó
+        if ($c.code -eq 0 -and (Invoke-Native 'git' 'git' @('-C', $InstallDir, 'symbolic-ref', '-q', 'HEAD')).code -eq 0) { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'pull', '--ff-only', '--quiet') }
+      } else { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'pull', '--ff-only') }
+      if ($c.code -eq 0) { Say 'ok' ("Đã cập nhật mã ở $InstallDir" + $(if ($want) { " ($want)" } else { '' })) }
       else { Say 'warn' 'Không cập nhật được (máy có sửa tay hoặc mất mạng), dùng bản đang có' "Tự gộp: cd `"$InstallDir`"; git stash; git pull; git stash pop" }
     }
   } elseif ($isEmpty) {
-    if ($DryRun) { Say 'plan' "Sẽ tải mã: git clone $Repo `"$InstallDir`"" }
+    if ($DryRun) { Say 'plan' ("Sẽ tải mã: git clone $Repo `"$InstallDir`"" + $(if ($want) { " rồi checkout $want" } else { '' })) }
     else {
       New-Item -ItemType Directory -Force -Path (Split-Path -Parent $InstallDir) | Out-Null
-      $args2 = @('clone', '--quiet')
-      if ($Branch) { $args2 += @('--branch', $Branch) }
-      $args2 += @($Repo, $InstallDir)
-      $out = & git @args2 2>&1
-      $out | ForEach-Object { Write-Log ("  git: " + $_) }
-      if ($LASTEXITCODE -eq 0) { Say 'ok' "Đã tải mã vào $InstallDir" }
-      else { Say 'fail' 'Tải mã từ GitHub lỗi' 'Kiểm tra mạng rồi chạy lại. Xem chi tiết trong install.log.'; return 1 }
+      $r = Invoke-Native 'git' 'git' @('clone', '--quiet', $Repo, $InstallDir)
+      if ($r.code -eq 0 -and $want) { $r = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'checkout', '--quiet', $want) }
+      if ($r.code -eq 0) { Say 'ok' ("Đã tải mã vào $InstallDir" + $(if ($want) { " ($want)" } else { '' })) }
+      else { Say 'fail' 'Tải mã từ GitHub lỗi' 'Kiểm tra mạng (và -Ref có tồn tại không) rồi chạy lại. Xem chi tiết trong install.log.'; return 1 }
     }
   } else {
     Say 'fail' "Thư mục $InstallDir đã có file nhưng không phải bản clone git" 'Đổi tên/xoá thư mục đó, hoặc cài chỗ khác: install.ps1 -InstallDir <thư mục trống>'
@@ -256,9 +292,7 @@ function Invoke-Main {
     Push-Location $InstallDir
     try {
       Say 'info' 'Đang chạy npm install (lần đầu mất 2–5 phút)…'
-      $out = & npm.cmd install --no-audit --no-fund 2>&1
-      $code = $LASTEXITCODE
-      $out | ForEach-Object { Write-Log ("  npm: " + $_) }
+      $code = (Invoke-Native 'npm' 'npm.cmd' @('install', '--no-audit', '--no-fund')).code
       if ($code -eq 0) { Say 'ok' 'Đã cài thư viện + font tiếng Việt' }
       else { Say 'fail' "npm install lỗi (mã $code)" "Xem install.log. Thử lại: cd `"$InstallDir`"; npm install" ; return 1 }
     } finally { Pop-Location }
@@ -325,4 +359,6 @@ catch {
 }
 Write-Log ("Kết thúc, mã $code")
 # chạy qua `irm | iex` thì không exit (sẽ đóng luôn cửa sổ PowerShell của người dùng)
+$ErrorActionPreference = $savedEAP; $ProgressPreference = $savedPP; $OutputEncoding = $savedOE
+if ($savedCOE) { try { [Console]::OutputEncoding = $savedCOE } catch { } }
 if ($PSCommandPath) { exit $code }

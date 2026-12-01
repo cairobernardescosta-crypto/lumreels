@@ -58,9 +58,13 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lum
 ```
 
 - No admin rights needed when a package has a per-user build (`winget --scope user`); Node and Chrome may ask for admin once.
-- Safe to re-run: an existing install only does `git pull` + `npm install`. Check only, install nothing: `LumReels-Setup.cmd -DryRun`.
+- The installer takes the **latest release tag** (`v*`); with no tag yet it uses `main` and prints a warning. Pin another version with `-Ref v0.2.0` (tag, commit or branch).
+- Safe to re-run: an existing install only moves to that `-Ref` and runs `npm install`. Check only, install nothing: `LumReels-Setup.cmd -DryRun`.
 - Log: `%LOCALAPPDATA%\LumReels\install.log`. No `winget` on the machine: install **App Installer** from the Microsoft Store and run it again.
 - Uninstall: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Rendered videos move to `~/.lumreels/backup-…`; keys and voices in `~/.lumreels` stay unless you add `-Purge`.
+
+**For maintainers:** the installer only sees a new version once a `v*` tag exists on GitHub. To release: bump `version` in `package.json`, commit to `main`, then
+`git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Use `vX.Y.Z` (the installer sorts by version, so `v0.10.0` beats `v0.9.0`).
 
 ### Manual install (macOS, Linux, or by hand on Windows)
 

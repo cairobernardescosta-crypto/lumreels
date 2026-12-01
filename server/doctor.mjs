@@ -1,5 +1,6 @@
 // Màn "Kiểm tra máy": GET /api/doctor + nhập/kiểm khoá Anthropic.
-//   GET    /api/doctor             → { requiredOk, items[], key, jobsCount, firstVideo }   (?refresh=1: dò lại giọng đọc)
+//   GET    /api/doctor             → { requiredOk, items[], key, jobsCount, videosCount, firstVideo }   (?refresh=1: dò lại giọng đọc)
+//          chỉ nhận từ chính app (Origin / Sec-Fetch-Site), kết quả cache 30 s + gộp các lượt gọi trùng.
 //   POST   /api/doctor/key         { key }  → lưu khoá vào ~/.lumreels/credentials.json rồi kiểm ngay
 //   POST   /api/doctor/key/test             → kiểm khoá đang dùng (GET /v1/models, không tốn token)
 //   DELETE /api/doctor/key                  → xoá khoá đã nhập trong app (quay về biến môi trường / .env nếu có)
@@ -8,10 +9,11 @@
 // KHÔNG trả khoá: chỉ 4 ký tự cuối. Không đọc file token của Claude Code: chỉ chạy `claude --version` và `claude auth status`.
 import fs from 'node:fs';
 import { execFile } from 'node:child_process';
-import { ROOT, listJobs } from '../generator/jobs.mjs';
+import path from 'node:path';
+import { ROOT, JOBS, listJobs } from '../generator/jobs.mjs';
 import { findClaude, spawnClaude } from '../generator/claude.mjs';
 import { applyKeyPriority, keyInfo } from '../generator/config.mjs';
-import { saveUserKey, removeUserKey, checkKey, cachedCheck, keyShapeOk } from '../generator/user-key.mjs';
+import { saveUserKey, removeUserKey, checkKey, cachedCheck, keyShapeOk, readUserKey, credFileRestricted } from '../generator/user-key.mjs';
 import { ttsAvailable } from '../engine/audio/prefs.mjs';
 import { findChrome } from '../engine/fontcheck.mjs';
 import { stripSecrets } from '../engine/sandbox.mjs';
@@ -101,9 +103,10 @@ async function checkClaude() {
   const [ver, st] = await Promise.all([run(['--version']), run(['auth', 'status', '--json'])]);
   const version = (/(\d+\.\d+\.\d+)/.exec(ver.out) || [])[1] || null;
   let loggedIn = null; let authMethod = null;
-  try { const j = JSON.parse(st.out.trim()); loggedIn = !!j.loggedIn; authMethod = typeof j.authMethod === 'string' ? j.authMethod.slice(0, 40) : null; } catch { /* bản cũ không có `auth status` */ }
-  const status = loggedIn === false ? 'warn' : 'ok';
-  return { id: 'claude', level: 'optional', status, installed: true, loggedIn, authMethod, value: version, fix: loggedIn === false ? FIX.claudeLogin : null };
+  try { const j = JSON.parse(st.out.trim()); if (typeof j.loggedIn === 'boolean') loggedIn = j.loggedIn; authMethod = typeof j.authMethod === 'string' ? j.authMethod.slice(0, 40) : null; } catch { /* bản cũ không có `auth status` */ }
+  // không đọc được trạng thái (bản cũ / lỗi) → "Chưa rõ", KHÔNG coi là đã đăng nhập
+  const status = loggedIn === true ? 'ok' : 'warn';
+  return { id: 'claude', level: 'optional', status, installed: true, loggedIn, authMethod, value: version, fix: loggedIn === true ? null : FIX.claudeLogin };
 }
 
 async function checkKeyItem({ deep = true } = {}) {
@@ -111,8 +114,11 @@ async function checkKeyItem({ deep = true } = {}) {
   if (!info.present) return { id: 'apikey', level: 'optional', status: 'off', ...info, check: null, fix: { action: 'key', url: 'https://console.anthropic.com/settings/keys' } };
   const key = process.env.ANTHROPIC_API_KEY;
   const check = deep ? await checkKey(key) : cachedCheck(key);
-  const status = check?.valid === false ? 'bad' : check?.valid === true ? 'ok' : 'warn';
-  return { id: 'apikey', level: 'optional', status, ...info, check, fix: check?.valid === true ? null : { action: 'key', url: 'https://console.anthropic.com/settings/keys' } };
+  // khoá nhập trong app mà file không siết được quyền (người khác trên máy đọc được) → cảnh báo
+  const fileRestricted = info.source === 'app' ? credFileRestricted() : null;
+  let status = check?.valid === false ? 'bad' : check?.valid === true ? 'ok' : 'warn';
+  if (status === 'ok' && fileRestricted === false) status = 'warn';
+  return { id: 'apikey', level: 'optional', status, ...info, check, fileRestricted, fix: check?.valid === true ? null : { action: 'key', url: 'https://console.anthropic.com/settings/keys' } };
 }
 
 function checkVoice(refresh) {
@@ -145,34 +151,64 @@ export async function doctor({ refresh = false, deep = true } = {}) {
   const node = checkNode(); const chrome = checkChrome(); const disk = checkDisk(); const voice = checkVoice(refresh);
   // AI dựng cảnh (bắt buộc): khoá hợp lệ (hoặc chưa kiểm được) hoặc Claude Code đã đăng nhập
   const keyUsable = apikey.present && apikey.check?.valid !== false;
-  const claudeUsable = claude.installed && claude.loggedIn !== false;
+  const claudeUsable = claude.installed && claude.loggedIn === true;
   const ai = {
     id: 'ai', level: 'required', status: keyUsable || claudeUsable ? 'ok' : 'missing',
     value: keyUsable ? 'api' : claudeUsable ? 'claude' : null,
     via: [keyUsable && 'api', claudeUsable && 'claude'].filter(Boolean),
-    reason: !keyUsable && !claudeUsable ? (apikey.present ? 'key_invalid' : claude.installed ? 'claude_logged_out' : 'none') : null,
+    reason: !keyUsable && !claudeUsable ? (apikey.present ? 'key_invalid' : claude.installed ? (claude.loggedIn === null ? 'claude_unknown' : 'claude_logged_out') : 'none') : null,
     fix: keyUsable || claudeUsable ? null : { action: 'key', ...(claude.installed ? FIX.claudeLogin : FIX.claudeInstall) },
   };
   const items = [node, ffmpeg, chrome, disk, ai, apikey, claude, voice, git, ollama];
-  let jobsCount = 0;
-  try { jobsCount = listJobs().length; } catch { /* bỏ qua */ }
+  let jobsCount = 0; let videosCount = 0;
+  try {
+    const jobs = listJobs();
+    jobsCount = jobs.length;
+    videosCount = jobs.filter((j) => j.status === 'done' && fs.existsSync(path.join(JOBS, j.id, 'out.mp4'))).length;
+  } catch { /* bỏ qua */ }
   return {
     platform: process.platform,
     requiredOk: items.filter((i) => i.level === 'required').every((i) => i.status !== 'missing'),
     items,
     key: { ...keyInfo(), check: apikey.check || null },
     jobsCount,
+    videosCount,
     firstVideo: FIRST_VIDEO,
     checkedAt: new Date().toISOString(),
   };
 }
 
 let lastKeyOp = 0;
+const CACHE_MS = 30_000;
+let cached = null; // { at, opts, data }
+let inflight = null; // { key, promise }
+/** Bỏ cache (khoá vừa đổi). */
+export function invalidateDoctor() { cached = null; }
+/** /api/doctor có cache 30 s và gộp các lượt gọi đang chạy dở (mỗi lượt spawn claude/ffmpeg/git/python). */
+async function doctorCached({ refresh, deep }) {
+  const key = `${refresh ? 1 : 0}${deep ? 1 : 0}`;
+  if (!refresh && cached && cached.key === key && Date.now() - cached.at < CACHE_MS) return cached.data;
+  if (inflight && (inflight.key === key || !refresh)) return inflight.promise;
+  const promise = doctor({ refresh, deep }).then((data) => { cached = { at: Date.now(), key: `0${deep ? 1 : 0}`, data }; return data; }).finally(() => { inflight = null; });
+  inflight = { key, promise };
+  return promise;
+}
+/**
+ * GET từ trang lạ cũng chạy được (img / fetch no-cors) → chỉ nhận khi là chính app: Origin (nếu có) phải hợp lệ,
+ * Sec-Fetch-Site (nếu có) phải same-origin/none. Không có cả hai = curl/agent cục bộ → cho qua.
+ */
+function sameApp(req, originOk) {
+  const site = String(req.headers['sec-fetch-site'] || '');
+  if (site && !['same-origin', 'none'].includes(site)) return false;
+  if (req.headers.origin !== undefined && !originOk(req)) return false;
+  return true;
+}
 /** Router. Trả true nếu đã xử lý. */
-export async function handleDoctorRoute(req, res, p, url, { send, readBody }) {
+export async function handleDoctorRoute(req, res, p, url, { send, readBody, originOk }) {
   if (!p.startsWith('/api/doctor')) return false;
+  if (originOk && !sameApp(req, originOk)) { send(res, 403, { error: 'origin không hợp lệ' }); return true; }
   if (p === '/api/doctor' && req.method === 'GET') {
-    send(res, 200, await doctor({ refresh: url.searchParams.get('refresh') === '1', deep: url.searchParams.get('deep') !== '0' }));
+    send(res, 200, await doctorCached({ refresh: url.searchParams.get('refresh') === '1', deep: url.searchParams.get('deep') !== '0' }));
     return true;
   }
   if (p === '/api/doctor/key' || p === '/api/doctor/key/test') {
@@ -182,16 +218,18 @@ export async function handleDoctorRoute(req, res, p, url, { send, readBody }) {
     if (p === '/api/doctor/key' && req.method === 'DELETE') {
       const removed = removeUserKey();
       const info = applyKeyPriority();
+      invalidateDoctor();
       console.log(`[doctor] xoá khoá trong app (${removed ? 'đã xoá' : 'không có'}); đang dùng: ${info.source || 'không có khoá'}`);
       send(res, 200, { removed, key: info });
       return true;
     }
     if (p === '/api/doctor/key') {
       const body = await readBody(req, 4096);
-      const k = String(body.key || '').trim();
-      if (!keyShapeOk(k)) { send(res, 400, { error: 'Khoá không đúng dạng: dán nguyên khoá bắt đầu bằng sk-ant-, không có dấu cách.', code: 'shape' }); return true; }
+      const k = typeof body.key === 'string' ? body.key.trim() : '';
+      if (!keyShapeOk(k) || !k.startsWith('sk-ant-')) { send(res, 400, { error: 'Khoá không đúng dạng: dán nguyên khoá bắt đầu bằng sk-ant-, không có dấu cách.', code: 'shape' }); return true; }
       const saved = saveUserKey(k);
       const info = applyKeyPriority();
+      invalidateDoctor();
       const check = await checkKey(k, { fresh: true });
       console.log(`[doctor] lưu khoá trong app ${saved.hint} (siết quyền file: ${saved.restricted ? 'có' : 'không'}), kiểm: ${check.code}`);
       send(res, 200, { saved: true, restricted: saved.restricted, key: info, check });
@@ -200,6 +238,7 @@ export async function handleDoctorRoute(req, res, p, url, { send, readBody }) {
     const info = keyInfo();
     if (!info.present) { send(res, 200, { key: info, check: { valid: false, status: null, code: 'missing' } }); return true; }
     const check = await checkKey(process.env.ANTHROPIC_API_KEY, { fresh: true });
+    invalidateDoctor();
     console.log(`[doctor] kiểm khoá ${info.hint} (${info.source}): ${check.code}`);
     send(res, 200, { key: info, check });
     return true;

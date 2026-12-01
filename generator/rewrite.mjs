@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import Anthropic from '@anthropic-ai/sdk';
 import { config, costOf } from './config.mjs';
+import { markKeyRejected } from './user-key.mjs';
 import { findClaude, spawnClaude } from './claude.mjs';
 import crypto from 'node:crypto';
 import { parseDuration, fmtDuration } from './jobs.mjs';
@@ -96,8 +97,15 @@ const NO_AI = 'Chưa cấu hình AI: mở "Kiểm tra máy" để dán khoá Ant
 
 async function viaApi(prompt) {
   const model = process.env.REWRITE_MODEL || 'claude-haiku-5-5';
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: REWRITE_TIMEOUT_MS });
-  const msg = await client.messages.create({ model, max_tokens: 4000, messages: [{ role: 'user', content: prompt }] });
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: REWRITE_TIMEOUT_MS });
+  let msg;
+  try {
+    msg = await client.messages.create({ model, max_tokens: 4000, messages: [{ role: 'user', content: prompt }] });
+  } catch (e) {
+    if (e instanceof Anthropic.APIError && (e.status === 401 || e.status === 403)) markKeyRejected(apiKey, e.status); // Kiểm tra máy báo đúng ngay
+    throw e;
+  }
   if (msg.stop_reason === 'refusal') throw new Error(`${model} từ chối viết lại`);
   const text = (msg.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
   const u = msg.usage || {};

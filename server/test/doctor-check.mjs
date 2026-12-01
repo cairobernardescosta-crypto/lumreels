@@ -59,6 +59,18 @@ ok(r401.ok === false && r401.authError === true && r401.status === 401, 'runApi:
 ok(/không hợp lệ/.test(r401.error) && /Kiểm tra máy/.test(r401.error) && !leaks(r401.error), 'runApi: câu lỗi dễ hiểu, không chứa khoá', r401.error);
 ok(/Claude Code/.test(authMessage(401, { claudeAvailable: true })), 'authMessage: có Claude Code → gợi ý chuyển Claude Code');
 
+// V7: Claude Code có lệnh nhưng không đọc được `auth status` → loggedIn null = "Chưa rõ", không tính là dùng được
+const fakeClaude = path.join(tmp, 'claude-cu.cmd');
+fs.writeFileSync(fakeClaude, '@echo 1.0.0\r\n');
+process.env.CLAUDE_BIN = fakeClaude;
+const { doctor } = await import('../../server/doctor.mjs');
+const dv = await doctor({ deep: true });
+const cv = dv.items.find((i) => i.id === 'claude'); const av = dv.items.find((i) => i.id === 'ai');
+ok(cv.installed === true && cv.loggedIn === null && cv.status === 'warn' && cv.fix?.cmd === 'claude auth login', 'V7: không đọc được auth status → Claude Code "Chưa rõ" (warn), có lệnh đăng nhập', JSON.stringify(cv));
+ok(av.status === 'missing' && av.reason === 'key_invalid' && dv.requiredOk === false, 'V7: Chưa rõ đăng nhập + khoá sai → AI dựng cảnh thiếu, requiredOk=false', JSON.stringify(av));
+ok(typeof dv.videosCount === 'number', 'có videosCount (thẻ Video đầu tiên theo video đã ra, không theo job)');
+delete process.env.CLAUDE_BIN;
+
 // ---- 2. server riêng ----
 const env = { ...process.env, PORT: String(PORT), LUMREELS_SKIP_UPDATE: '1', LUMREELS_HOME: lrHome, ANTHROPIC_API_KEY: '', ANTHROPIC_BASE_URL: MOCK,
   USERPROFILE: fakeHome, HOME: fakeHome, CLAUDE_BIN: path.join(tmp, 'khong-co-claude.exe') };
@@ -89,7 +101,16 @@ try {
   ok(Array.isArray(j.items) && IDS.every((id) => j.items.some((i) => i.id === id)), 'đủ 10 mục', (j.items || []).map((i) => i.id).join(','));
   ok((j.items || []).every((i) => ['required', 'optional'].includes(i.level) && ['ok', 'missing', 'warn', 'off', 'bad'].includes(i.status) && (i.fix === null || typeof i.fix === 'object')), 'mỗi mục có level/status/fix đúng dạng');
   ok(['node', 'ffmpeg', 'chrome', 'disk', 'ai'].every((id) => j.items.find((i) => i.id === id)?.level === 'required'), 'node/ffmpeg/chrome/disk/ai là bắt buộc');
-  ok(typeof j.requiredOk === 'boolean' && typeof j.jobsCount === 'number' && typeof j.platform === 'string', 'requiredOk/jobsCount/platform');
+  ok(typeof j.requiredOk === 'boolean' && typeof j.jobsCount === 'number' && typeof j.videosCount === 'number' && typeof j.platform === 'string', 'requiredOk/jobsCount/videosCount/platform');
+  // V3: GET /api/doctor chỉ nhận từ chính app + cache 30 s
+  const ev = await req('GET', '/api/doctor', undefined, { Origin: 'https://evil.example' });
+  ok(ev.status === 403, 'V3: GET /api/doctor từ Origin lạ → 403', ev.status);
+  const cs = await req('GET', '/api/doctor', undefined, { 'Sec-Fetch-Site': 'cross-site' });
+  ok(cs.status === 403, 'V3: GET /api/doctor Sec-Fetch-Site cross-site (img/no-cors) → 403', cs.status);
+  const so = await req('GET', '/api/doctor', undefined, { 'Sec-Fetch-Site': 'same-origin', Origin: `http://127.0.0.1:${PORT}` });
+  ok(so.status === 200, 'V3: GET từ chính app (same-origin) → 200', so.status);
+  const t0 = Date.now(); const c2 = await req('GET', '/api/doctor'); const dt = Date.now() - t0;
+  ok(c2.json?.checkedAt === j.checkedAt && dt < 500, 'V3: gọi lại trong 30 s dùng kết quả cache (không spawn lại)', `${dt} ms`);
   ok(j.firstVideo?.templateId === '009' && j.firstVideo.aspect === '9:16' && j.firstVideo.durationS >= 8 && j.firstVideo.durationS <= 15 && /[ạảãàáâậầấẩẫăắằặẳẵ]/.test(j.firstVideo.content?.vi || ''), 'firstVideo: mẫu 009, 9:16, 8–15 s, nội dung tiếng Việt');
   const ai1 = j.items.find((i) => i.id === 'ai');
   ok(j.key?.present === false && ai1.status === 'missing' && j.requiredOk === false, 'không khoá + không Claude Code → AI dựng cảnh thiếu, requiredOk=false', JSON.stringify({ key: j.key, ai: ai1 }));
@@ -100,7 +121,13 @@ try {
   ok(bad.status === 403 && !fs.existsSync(path.join(lrHome, 'credentials.json')), 'Origin lạ → 403, không lưu khoá', bad.status);
   await sleep(1600);
   const shape = await req('POST', '/api/doctor/key', { key: 'abc def' });
-  ok(shape.status === 400, 'khoá sai dạng → 400', shape.status);
+  ok(shape.status === 400 && shape.json?.code === 'shape', 'khoá sai dạng → 400, code=shape (client tự dịch)', shape.status);
+  await sleep(1600);
+  const arr = await req('POST', '/api/doctor/key', { key: [FAKE] });
+  ok(arr.status === 400, 'khoá gửi dạng mảng → 400', arr.status);
+  await sleep(1600);
+  const nopfx = await req('POST', '/api/doctor/key', { key: 'abcdefghijklmnopqrstuvwxyz0123456789' });
+  ok(nopfx.status === 400, 'khoá không bắt đầu bằng sk-ant- → 400', nopfx.status);
 
   // khoá giả → không hợp lệ
   await sleep(1600);
@@ -115,7 +142,9 @@ try {
     const acl = spawnSync('icacls', [credFile], { encoding: 'utf8' }).stdout;
     ok(!/Everyone|BUILTIN\\Users|Authenticated Users|Administrators/i.test(acl) && new RegExp(process.env.USERNAME, 'i').test(acl), 'file khoá: chỉ người dùng (+SYSTEM) có quyền', acl.trim());
   } else ok((fs.statSync(credFile).mode & 0o077) === 0, 'file khoá chmod 600');
+  ok(s1.json?.restricted === true, 'V4: báo đã siết quyền file khoá (restricted=true)');
   const d2 = await req('GET', '/api/doctor');
+  ok(d2.json?.items?.find((i) => i.id === 'apikey')?.fileRestricted === true, 'V4: Kiểm tra máy đọc lại quyền file khoá (fileRestricted=true)');
   ok(d2.json?.items?.find((i) => i.id === 'apikey')?.status === 'bad' && d2.json.items.find((i) => i.id === 'ai').status === 'missing', 'Kiểm tra máy: khoá giả = Sai khoá, AI vẫn thiếu');
   ok(!leaks(d2.text), 'GET /api/doctor không chứa khoá');
 
@@ -153,6 +182,7 @@ if (process.argv.includes('--live')) {
   delete process.env.ANTHROPIC_BASE_URL;
   const r = await checkKey(FAKE, { fresh: true });
   ok(r.valid === false && r.status === 401, 'live: khoá giả gọi api.anthropic.com → 401, không hợp lệ', JSON.stringify(r));
+  await sleep(1500); // Node/Windows: để socket TLS đóng xong trước khi thoát (tránh assert libuv lúc exit)
 }
 
 console.log(`\n${pass} PASS, ${fail} FAIL`);
