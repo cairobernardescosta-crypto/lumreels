@@ -43,7 +43,26 @@
   <br><sub>Mẫu nào cũng đã dựng thử bằng chính LumReels. Bấm để xem video có tiếng trên <a href="https://reels.lumtek.net">reels.lumtek.net</a>.</sub>
 </p>
 
-## Chạy thử trong 2 phút
+## Cài đặt
+
+### Windows: một file, bấm đúp
+
+1. Tải [`LumReels-Setup.cmd`](https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/LumReels-Setup.cmd) (chuột phải, *Lưu liên kết thành…*), bấm đúp.
+2. Bộ cài tự kiểm và cài thứ còn thiếu qua `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (thứ đã có thì bỏ qua), tải LumReels vào `%LOCALAPPDATA%\LumReels\app`, chạy `npm install`, tạo shortcut **LumReels** ở Desktop và Start Menu rồi mở app.
+3. Lần đầu mở, màn **Kiểm tra máy** hiện ra: dán khoá Anthropic hoặc đăng nhập Claude Code, rồi bấm **Làm video đầu tiên**.
+
+Hoặc dán 1 lệnh vào PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/install.ps1 | iex"
+```
+
+- Không cần quyền admin khi gói có bản cho riêng người dùng (`winget --scope user`); Node và Chrome có thể hỏi quyền admin một lần.
+- Chạy lại an toàn: bản đã cài thì chỉ `git pull` + `npm install`. Chỉ kiểm, không cài gì: `LumReels-Setup.cmd -DryRun`.
+- Log: `%LOCALAPPDATA%\LumReels\install.log`. Máy chưa có `winget`: cài **App Installer** từ Microsoft Store rồi chạy lại.
+- Gỡ: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Video đã dựng được chuyển sang `~/.lumreels/backup-…`; khoá và giọng trong `~/.lumreels` giữ nguyên, thêm `-Purge` để xoá cả.
+
+### Cài thủ công (macOS, Linux, hoặc tự làm trên Windows)
 
 Cần **Node 22+**, **ffmpeg** và **Google Chrome**.
 

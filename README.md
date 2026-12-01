@@ -43,7 +43,26 @@
   <br><sub>Every style has been test-rendered with LumReels itself. Click to watch them with sound on <a href="https://reels.lumtek.net">reels.lumtek.net</a>.</sub>
 </p>
 
-## Quick start
+## Install
+
+### Windows: one file, double-click
+
+1. Download [`LumReels-Setup.cmd`](https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/LumReels-Setup.cmd) (right-click, *Save link as…*) and double-click it.
+2. The installer checks for and installs what is missing through `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (anything already there is skipped). It then fetches LumReels into `%LOCALAPPDATA%\LumReels\app`, runs `npm install`, adds a **LumReels** shortcut to the Desktop and Start Menu, and opens the app.
+3. On first launch the **System check** screen opens: paste an Anthropic key or sign in to Claude Code, then click **Make your first video**.
+
+Or paste one command into PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/install.ps1 | iex"
+```
+
+- No admin rights needed when a package has a per-user build (`winget --scope user`); Node and Chrome may ask for admin once.
+- Safe to re-run: an existing install only does `git pull` + `npm install`. Check only, install nothing: `LumReels-Setup.cmd -DryRun`.
+- Log: `%LOCALAPPDATA%\LumReels\install.log`. No `winget` on the machine: install **App Installer** from the Microsoft Store and run it again.
+- Uninstall: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Rendered videos move to `~/.lumreels/backup-…`; keys and voices in `~/.lumreels` stay unless you add `-Purge`.
+
+### Manual install (macOS, Linux, or by hand on Windows)
 
 You need **Node 22+**, **ffmpeg** and **Google Chrome**.
 
