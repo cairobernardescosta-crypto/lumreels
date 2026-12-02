@@ -47,7 +47,7 @@
 
 ### Windows: một file, bấm đúp
 
-1. Tải [`LumReels-Setup.cmd`](https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/LumReels-Setup.cmd) (chuột phải, *Lưu liên kết thành…*), bấm đúp.
+1. Tải [`LumReels-Setup.cmd`](https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.cmd) ở [bản phát hành mới nhất](https://github.com/lumtekvn/lumreels/releases/latest), bấm đúp.
 2. Bộ cài tự kiểm và cài thứ còn thiếu qua `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (thứ đã có thì bỏ qua), tải LumReels vào `%LOCALAPPDATA%\LumReels\app`, chạy `npm install`, tạo shortcut **LumReels** ở Desktop và Start Menu rồi mở app.
 3. Lần đầu mở, màn **Kiểm tra máy** hiện ra: dán khoá Anthropic hoặc đăng nhập Claude Code, rồi bấm **Làm video đầu tiên**.
 
