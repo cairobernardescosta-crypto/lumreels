@@ -74,6 +74,43 @@
     setRatio(ids[(i + keys[e.key] + ids.length) % ids.length], true);
   });
 
+  // Bản hướng dẫn mẫu AI đọc: auto (theo ngôn ngữ nội dung) · vi · en. Chữ trên video luôn theo ngôn ngữ nội dung.
+  // Cùng luật đoán ngôn ngữ với engine/audio/voice.mjs detectLang.
+  const GLANGS = ['auto', 'vi', 'en'];
+  const VI_CHARS = /[ăâđêôơưạảãấầẩẫậắằẳẵặẹẻẽếềểễệỉĩịọỏõốồổỗộớờởỡợụủũứừửữựỳỵỷỹ]/i;
+  const contentLang = () => { const s = $('#content').value; return VI_CHARS.test(s) ? 'vi' : /[a-z]{2}/i.test(s) ? 'en' : 'vi'; };
+  let glang = 'auto';
+  try { const g = localStorage.getItem('lumreels.guidanceLang'); if (GLANGS.includes(g)) glang = g; } catch { /* bỏ qua */ }
+  function setGlang(g, focus) {
+    if (!GLANGS.includes(g)) return;
+    glang = g;
+    try { localStorage.setItem('lumreels.guidanceLang', g); } catch { /* bỏ qua */ }
+    document.querySelectorAll('.glang[data-glang]').forEach((b) => { const on = b.dataset.glang === g; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+    paintGlang();
+  }
+  function paintGlang() {
+    // mẫu gói/nháp không có bản Anh (hasEn false); chưa chọn mẫu thì không báo "chưa dịch"
+    const missing = picks.filter((x) => !x.hasEn).map((x) => shortId(x));
+    $('#glangMiss').hidden = !missing.length;
+    const lang = contentLang();
+    const want = glang === 'auto' ? lang : glang;
+    const ids = missing.join(', ');
+    let msg;
+    if (glang === 'auto') msg = t('glang.hint.auto', { lang: t('glang.name.' + lang) });
+    else msg = t('glang.hint.fixed', { lang: t('glang.name.' + glang), text: t('glang.name.' + lang) });
+    if (want === 'en' && missing.length) msg += ' ' + t('glang.hint.missing', { ids, n: missing.length });
+    $('#glangHint').textContent = msg;
+  }
+  document.querySelectorAll('.glang[data-glang]').forEach((b) => b.addEventListener('click', () => setGlang(b.dataset.glang)));
+  document.querySelector('.glangs').addEventListener('keydown', (e) => {
+    const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+    if (!(e.key in keys)) return;
+    e.preventDefault();
+    const i = GLANGS.indexOf(glang);
+    setGlang(GLANGS[(i + keys[e.key] + GLANGS.length) % GLANGS.length], true);
+  });
+  $('#content').addEventListener('input', () => paintGlang());
+
   let templates = [];
   let templatesState = 'loading'; // loading | ok | error
   // Mẫu đang chọn (theo thứ tự bấm). Chế độ thường: tối đa 1. "Chọn nhiều mẫu": tối đa MAX_PICK, mỗi mẫu 1 job.
@@ -157,7 +194,8 @@
       card.append(b);
     }
     card.append(h('div', { class: 'meta' },
-      h('div', { class: 'id' }, srcBadge(x), h('span', { text: `${shortId(x)} · ${catName(x.category)}` })),
+      h('div', { class: 'id' }, srcBadge(x), h('span', { text: `${shortId(x)} · ${catName(x.category)}` }),
+        x.hasEn ? h('span', { class: 'en-tag', text: 'EN', attrs: { title: t('glang.cardEn'), 'aria-label': t('glang.cardEn') } }) : false),
       h('div', { class: 't', text: x.name })));
     if (srcOf(x) !== 'builtin') card.title = x.id;
     return card;
@@ -220,6 +258,7 @@
   function picksChanged() {
     renderGrid();
     renderPicked();
+    paintGlang();
     window.dispatchEvent(new Event('lumreels:picked'));
     updateWhen();
     updateGo();
@@ -324,7 +363,7 @@
     try {
       const r = await fetch('/api/rewrite', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
-        body: JSON.stringify({ templateId: selected.id, content: $('#content').value, durationS: dur }),
+        body: JSON.stringify({ templateId: selected.id, content: $('#content').value, durationS: dur, guidanceLang: glang }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || t('err.status', { s: r.status }));
@@ -367,7 +406,7 @@
     if (!picks.length) return;
     btn.disabled = true; btn.classList.add('busy'); btn.querySelector('span').textContent = t('go.sending');
     const batch = picks.length > 1;
-    const common = { content: $('#content').value, durationS: durS(), aspect: ratio, mode: $('#mode').value, model: $('#model').value, runAt: runAtValue(), audio: window.LumAudio?.value() };
+    const common = { content: $('#content').value, durationS: durS(), aspect: ratio, mode: $('#mode').value, model: $('#model').value, runAt: runAtValue(), audio: window.LumAudio?.value(), guidanceLang: glang };
     try {
       const r = await fetch(batch ? '/api/jobs/batch' : '/api/jobs', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -607,6 +646,7 @@
     modelHint();
     renderUpdate();
     paintRatio();
+    paintGlang();
     if (rwView) rwView();
     if (viewing) $('#vDesc').textContent = viewerDesc(viewing);
     note(''); // báo nhẹ tự ẩn: bỏ luôn cho khỏi lẫn ngôn ngữ
@@ -627,6 +667,7 @@
 
   updateDur();
   setRatio(ratio);
+  setGlang(glang);
   loadTemplates();
   loadJobs();
 })();

@@ -47,7 +47,7 @@
 
 ### Windows: one file, double-click
 
-1. Download [`LumReels-Setup.cmd`](https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/LumReels-Setup.cmd) (right-click, *Save link as…*) and double-click it.
+1. Download [`LumReels-Setup.cmd`](https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.cmd) from the [latest release](https://github.com/lumtekvn/lumreels/releases/latest) and double-click it.
 2. The installer checks for and installs what is missing through `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (anything already there is skipped). It then fetches LumReels into `%LOCALAPPDATA%\LumReels\app`, runs `npm install`, adds a **LumReels** shortcut to the Desktop and Start Menu, and opens the app.
 3. On first launch the **System check** screen opens: paste an Anthropic key or sign in to Claude Code, then click **Make your first video**.
 

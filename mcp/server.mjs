@@ -80,7 +80,7 @@ server.registerTool('list_templates', {
   const q = (query || '').toLowerCase();
   const list = listTemplates()
     .filter((t) => (!category || t.category === category) && (!source || t.source === source) && (!q || `${t.ref} ${t.name} ${t.genre} ${t.blurb || ''}`.toLowerCase().includes(q)))
-    .map((t) => ({ id: t.ref, name: t.name, category: t.category, genre: t.genre, desc: t.blurb || '', ready: t.hasGuidance,
+    .map((t) => ({ id: t.ref, name: t.name, category: t.category, genre: t.genre, desc: t.blurb || '', ready: t.hasGuidance, hasEn: !!t.hasEn,
       difficulty: t.difficulty, technique: t.technique, narration: t.narration, source: t.source, ...(t.packId ? { packId: t.packId } : {}), restricted: t.restricted }));
   return { content: [json({ count: list.length, templates: list })] };
 });
@@ -139,12 +139,13 @@ server.registerTool('create_video', {
       .describe('Thời lượng: 3 giây → 10 phút; số giây (90) hoặc "phút:giây" ("1:30"). Mặc định 8. > 60s: chia nhiều cảnh, render lâu (8s video ≈ 20–60s render) và tốn token hơn.'),
     ratio: z.enum(['9:16', '16:9', '4:3', '3:4']).optional().describe('Tỉ lệ khung: 9:16 = 1080×1920 (mặc định, Reels/Shorts/TikTok), 16:9 = 1920×1080 (YouTube), 4:3 = 1440×1080, 3:4 = 1080×1440 (feed). Mẫu viết cho khung dọc; khung khác AI tự xếp lại bố cục.'),
     runAt: z.string().optional(),
+    guidanceLang: z.enum(['auto', 'vi', 'en']).optional().describe('Bản hướng dẫn mẫu AI đọc: auto (mặc định) = theo ngôn ngữ nội dung; vi; en (mẫu chưa dịch thì dùng bản Việt). Chữ trên video luôn theo ngôn ngữ nội dung.'),
     audio: audioSchema.optional().describe('Âm thanh. Mặc định {music:"auto", voice:"auto", sfx:true}: AI chọn nhạc/tiếng động theo mẫu, chỉ đọc lời khi mẫu có narration.'),
   },
-}, async ({ templateId, templateIds, content, mode, model, durationS, ratio, runAt, audio }) => {
+}, async ({ templateId, templateIds, content, mode, model, durationS, ratio, runAt, audio, guidanceLang }) => {
   if (templateId && templateIds) return fail('Chỉ truyền 1 trong 2: templateId hoặc templateIds');
   if (!templateId && !templateIds) return fail('Thiếu templateId (1 mẫu) hoặc templateIds (nhiều mẫu)');
-  const common = { content, durationS, aspect: ratio, mode: mode === 'agent' ? 'manual' : 'auto', model, runAt, source: 'mcp', audio };
+  const common = { content, durationS, aspect: ratio, mode: mode === 'agent' ? 'manual' : 'auto', model, runAt, source: 'mcp', audio, guidanceLang };
   if (templateIds && templateIds.length > 1) {
     let jobs;
     try { jobs = createJobs({ ...common, templateIds }); } catch (e) { return fail(e.message); }
@@ -166,10 +167,11 @@ server.registerTool('rewrite_script', {
     templateId: z.string().regex(TPL_REF),
     content: z.string().min(10).max(4000),
     durationS: z.union([z.number().min(3).max(MAX_DURATION_S), z.string().max(8)]).optional(),
+    guidanceLang: z.enum(['auto', 'vi', 'en']).optional().describe('Bản hướng dẫn mẫu đọc: auto = theo ngôn ngữ nội dung (mặc định) | vi | en.'),
   },
-}, async ({ templateId, content, durationS }) => {
+}, async ({ templateId, content, durationS, guidanceLang }) => {
   try {
-    return { content: [json(await rewriteScript({ templateId, content, durationS }))] };
+    return { content: [json(await rewriteScript({ templateId, content, durationS, guidanceLang }))] };
   } catch (e) { return fail(e.message); }
 });
 

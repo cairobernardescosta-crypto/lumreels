@@ -77,3 +77,8 @@ Cách nhân mẫu thành nhiều cảnh: cảnh nào lặp, cái gì giữ xuyê
 ```
 
 Mẫu tham khảo đã viết xong: `templates/guidance/009.md`.
+
+## Bản tiếng Anh (`templates/guidance-en/<id>.md`)
+Nội dung người dùng tiếng Anh → `generator/prompt.mjs` nạp bản Anh nếu có (không có thì dùng bản Việt + luật "mọi chữ trên màn bằng tiếng Anh").
+Bản Anh giữ nguyên frontmatter (chỉ dịch `title`, `genre`), giữ nguyên tên ô §3, đủ 12 mục với tên: 1. One line · 2. Fits which content · 3. Content slots · 4. Visual style · 5. Layout · 6. Timeline · 7. Motion rules · 8. How to build in code · 9. Sound (suggested) · 10. When content runs longer than 8 seconds · 11. Don't · 12. Self-check.
+Kiểm: `node scripts/guidance-en.mjs check`. Dịch hàng loạt: `prep` → công cụ batch → `apply` (xem đầu file script).

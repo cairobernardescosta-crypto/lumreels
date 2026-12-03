@@ -12,25 +12,30 @@ import { markKeyRejected } from './user-key.mjs';
 import { findClaude, spawnClaude } from './claude.mjs';
 import crypto from 'node:crypto';
 import { parseDuration, fmtDuration } from './jobs.mjs';
-import { resolveTemplate, readGuidance, wrapUntrusted } from '../packs/registry.mjs';
+import { resolveTemplate, readGuidanceLang, wrapUntrusted } from '../packs/registry.mjs';
+import { detectLang } from '../engine/audio/voice.mjs';
+import { normGuidanceLang } from './prompt.mjs';
 
 export const REWRITE_MAX_CHARS = 4000;
 export const REWRITE_TIMEOUT_MS = 90_000;
 export const REWRITE_ENGINES = ['auto', 'api', 'claude'];
 
-/** Lấy frontmatter title + các mục §1, §2, §3, §10 của guidance (bỏ phần còn lại để prompt gọn). */
-export function guidanceForRewrite(id) {
-  const md = readGuidance(id);
-  if (md === null) throw new Error(`Mẫu ${id} chưa có guidance`);
+/** Lấy frontmatter title + các mục §1, §2, §3, §10 của guidance (bỏ phần còn lại để prompt gọn). lang 'en' → bản Anh nếu mẫu gốc có. */
+export function guidanceForRewrite(id, lang = 'vi') {
+  const g = readGuidanceLang(id, lang);
+  if (g === null) throw new Error(`Mẫu ${id} chưa có guidance`);
+  const md = g.md;
   const title = (/^title:\s*(.+)$/m.exec(md) || [])[1]?.trim() || '';
   const narration = /^narration:\s*true/m.test(md);
   const parts = md.split(/^(?=## )/m);
   const keep = parts.filter((p) => /^## (1|2|3|10)\.\s/.test(p)).map((p) => p.trim());
-  return { title, narration, text: keep.join('\n\n') };
+  return { title, narration, lang: g.lang, text: keep.join('\n\n') };
 }
 
-export function buildRewritePrompt({ templateId, content, durationS }) {
-  const g = guidanceForRewrite(templateId);
+export function buildRewritePrompt({ templateId, content, durationS, guidanceLang = 'auto' }) {
+  const lang = detectLang(content); // kịch bản = chữ trên màn → cùng ngôn ngữ nội dung người dùng
+  const pref = normGuidanceLang(guidanceLang); // bản guidance đọc: auto = theo nội dung | vi | en
+  const g = guidanceForRewrite(templateId, pref === 'auto' ? lang : pref);
   const D = durationS;
   const scenes = D > 12 ? Math.max(2, Math.round(D / 8)) : 1;
   const shape = scenes > 1
@@ -41,7 +46,7 @@ export function buildRewritePrompt({ templateId, content, durationS }) {
 ## Luật (bắt buộc)
 - Giữ đúng ý chính, MỌI con số, tên thương hiệu/kênh và CTA người dùng đưa. Không đổi số, không thêm số liệu thật (giá, lãi suất, thống kê) mà người dùng không đưa. Cần phép tính thì tính từ số người dùng đưa và ghi rõ "giả định" nếu phải tự đặt.
 - Tên thương hiệu, sản phẩm, kênh người dùng nêu phải còn nguyên ở ít nhất 1 ô (ô quá ngắn thì đặt vào ô khác hợp hơn, không bỏ hẳn).
-- Viết tiếng Việt đủ dấu, câu ngắn, hợp giọng mẫu.
+- ${lang === 'en' ? `Nội dung là tiếng Anh: viết kịch bản bằng TIẾNG ANH tự nhiên, câu ngắn, hợp giọng mẫu; không dịch sang tiếng Việt${g.lang === 'vi' ? ' (guidance dưới chưa có bản tiếng Anh: nhãn/ví dụ tiếng Việt trong đó chỉ để hiểu định dạng ô, đổi sang cụm tiếng Anh tương đương)' : ''}. Tên ô giữ đúng như §3. Phần <ghi_chu> viết tiếng Việt.` : `Viết tiếng Việt đủ dấu, câu ngắn, hợp giọng mẫu.${g.lang === 'en' ? ' Guidance dưới là bản tiếng Anh chỉ để hiểu định dạng ô: giá trị các ô vẫn viết tiếng Việt, tên ô giữ đúng như §3.' : ''}`}
 - Bám §3 "Ô nội dung": đúng tên ô, đúng giới hạn ký tự/in hoa của từng ô; ô bắt buộc phải có. Nội dung thiếu ô bắt buộc thì tự đặt hợp lý theo chính nội dung đó và nói trong phần ghi chú.
 - KHÔNG chép chữ ở cột "Ví dụ" của §3 hay ví dụ nào trong guidance: chúng chỉ để hiểu định dạng.
 - Nội dung không hợp mẫu (xem §2 "Không hợp") thì vẫn viết bản gần nhất có thể và nói rõ trong ghi chú.
@@ -80,7 +85,7 @@ function validate(input) {
   const content = String(input.content || '').trim();
   if (content.length < 10) throw new Error('Nội dung quá ngắn để viết lại (tối thiểu 10 ký tự)');
   if (content.length > REWRITE_MAX_CHARS) throw new Error(`Nội dung quá dài (tối đa ${REWRITE_MAX_CHARS} ký tự)`);
-  return { templateId, content, durationS: parseDuration(input.durationS) };
+  return { templateId, content, durationS: parseDuration(input.durationS), guidanceLang: normGuidanceLang(input.guidanceLang) };
 }
 
 /** auto → api (có ANTHROPIC_API_KEY) → claude (có lệnh claude) → null (chưa cấu hình). */

@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { config, resolveModel } from './config.mjs';
-import { buildPrompt } from './prompt.mjs';
+import { buildPrompt, pickGuidance, normGuidanceLang } from './prompt.mjs';
 import { runClaude, findClaude } from './claude.mjs';
 import { runApi, authMessage } from './api.mjs';
 import { cachedCheck } from './user-key.mjs';
@@ -120,7 +120,7 @@ export function fmtDuration(s) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** Tạo job. input = {templateId, content, durationS=8, aspect='9:16' (| ratio: 9:16 · 16:9 · 4:3 · 3:4), mode, runAt?, source?} */
+/** Tạo job. input = {templateId, content, durationS=8, aspect='9:16' (| ratio: 9:16 · 16:9 · 4:3 · 3:4), mode, runAt?, source?, guidanceLang?: auto|vi|en} */
 export function createJob(input) {
   const raw = String(input.templateId || '').trim();
   const t = resolveTemplate(raw);
@@ -138,6 +138,7 @@ export function createJob(input) {
   if (!MODES.includes(mode)) throw new Error(`Chế độ không hợp lệ: ${mode} (auto|api|claude|manual|agent)`);
   const runAt = parseRunAt(input.runAt);
   const audio = normalizeAudioPrefs(input.audio); // {music, voice, sfx} — xem engine/audio/prefs.mjs
+  const guidanceLang = normGuidanceLang(input.guidanceLang); // bản guidance AI đọc: auto (theo ngôn ngữ nội dung) | vi | en
   const model = resolveModel(input.model, tpl.technique); // auto → Opus (3D/shader) | Sonnet (2D)
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(2, 14);
   // mẫu gói: mã tham chiếu có "." và "/" → id job dùng 6 hex đầu sha256(mã), vẫn khớp ^[\w-]{1,80}$
@@ -150,13 +151,14 @@ export function createJob(input) {
   if (hasRef) fs.copyFileSync(sheet, path.join(dir, 'ref-sheet.jpg'));
   const job = {
     id, templateId, templateTitle: tpl.name, templateSource: t.source, ...(t.packId ? { packId: t.packId } : {}), restricted: isRestrictedSource(t.source),
-    content, durationS, aspect, width, height, mode, hasRef, audio, model,
+    content, durationS, aspect, width, height, mode, hasRef, audio, model, guidanceLang,
     status: runAt && new Date(runAt) > new Date() ? 'scheduled' : 'queued',
     runAt, source: input.source || 'api', createdAt: new Date().toISOString(),
   };
   fs.writeFileSync(path.join(dir, 'PROMPT.md'), buildPrompt(job));
   writeJob(job);
-  logTo(job)(`tạo job: mẫu ${templateId} "${tpl.name}", ${durationS}s, khung ${aspect} (${width}×${height}), chế độ ${mode}, model ${model.alias} (${model.why})${runAt ? ', hẹn ' + runAt : ''} (từ ${job.source})`);
+  const gl = pickGuidance(job);
+  logTo(job)(`tạo job: mẫu ${templateId} "${tpl.name}", ${durationS}s, khung ${aspect} (${width}×${height}), chế độ ${mode}, model ${model.alias} (${model.why})${runAt ? ', hẹn ' + runAt : ''} (từ ${job.source}); chữ trên màn ${gl?.screen}, guidance bản ${gl?.lang}${guidanceLang !== 'auto' ? ` (người dùng chọn ${guidanceLang}${gl?.lang !== guidanceLang ? ', mẫu chưa có bản này' : ''})` : ''}`);
   return job;
 }
 
@@ -201,6 +203,7 @@ export function validateBatch(input) {
   const mode = input.mode === 'agent' ? 'manual' : (input.mode || 'manual');
   if (!MODES.includes(mode)) throw new Error(`Chế độ không hợp lệ: ${mode} (auto|api|claude|manual|agent)`);
   parseRunAt(input.runAt);
+  normGuidanceLang(input.guidanceLang);
   normalizeAudioPrefs(input.audio && typeof input.audio === 'object' ? { ...input.audio } : input.audio);
   for (const id of ids) resolveModel(input.model, cat.get(id).technique);
   return ids;

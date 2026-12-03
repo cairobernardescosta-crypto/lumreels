@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { detectLang, voiceLang, DEFAULT_VOICE_EN } from '../engine/audio/voice.mjs';
 import { isCloneVoice } from '../engine/audio/voice-store.mjs';
 import crypto from 'node:crypto';
-import { readGuidance, wrapUntrusted } from '../packs/registry.mjs';
+import { readGuidanceLang, wrapUntrusted } from '../packs/registry.mjs';
 import { normRatio, dimsOf, safeArea } from '../engine/ratio.mjs';
 
 /**
@@ -102,17 +102,68 @@ export function slimAuthoring(authoring, guidance) {
 }
 
 export function slimGuidance(guidance, D) {
+  // lọc theo SỐ mục (bản Việt "## 2. Hợp với nội dung…", bản Anh "## 2. Fits which content") — GUIDANCE-SPEC giữ đúng thứ tự mục
   return join(sections(guidance).filter((s) => {
-    if (/^## 2\. Hợp với nội dung/.test(s.head)) return false; // chỉ dùng lúc chọn mẫu
-    if (/^## 10\. /.test(s.head) && D <= 8) return false; // chỉ cần khi video dài hơn 8 giây
+    if (/^## 2\.\s/.test(s.head)) return false; // chỉ dùng lúc chọn mẫu
+    if (/^## 10\.\s/.test(s.head) && D <= 8) return false; // chỉ cần khi video dài hơn 8 giây
     return true;
   }));
 }
 
+/** Ngôn ngữ chữ trên màn = ngôn ngữ nội dung người dùng (có dấu tiếng Việt → vi, còn lại en). Độc lập với giọng đọc. */
+export function screenLang(job) {
+  return detectLang(job?.content);
+}
+
+/** Lựa chọn bản guidance của người dùng: auto (theo ngôn ngữ nội dung) | vi | en. Job cũ không có trường → auto. */
+export const GUIDANCE_LANGS = ['auto', 'vi', 'en'];
+export function normGuidanceLang(v) {
+  const s = String(v ?? 'auto').trim().toLowerCase() || 'auto';
+  if (!GUIDANCE_LANGS.includes(s)) throw new Error(`guidanceLang không hợp lệ: ${v} (auto|vi|en)`);
+  return s;
+}
+
+/**
+ * Guidance cho job: {md, lang: ngôn ngữ bản guidance thực nạp, want: bản người dùng muốn, screen: ngôn ngữ chữ trên màn} | null.
+ * Chữ trên màn LUÔN theo ngôn ngữ nội dung; job.guidanceLang chỉ đổi bản guidance AI đọc (en mà mẫu chưa dịch → bản Việt).
+ */
+export function pickGuidance(job) {
+  const screen = screenLang(job);
+  const pref = GUIDANCE_LANGS.includes(job?.guidanceLang) ? job.guidanceLang : 'auto';
+  const want = pref === 'auto' ? screen : pref;
+  const g = readGuidanceLang(job.templateId, want);
+  return g ? { ...g, want, screen } : null;
+}
+
+/** Câu soát chữ ở bước Tự kiểm / vòng duyệt (api.mjs). */
+export function screenTextCheck(lang) {
+  return lang === 'en'
+    ? 'mọi chữ trên màn là TIẾNG ANH (không còn chữ tiếng Việt nào, kể cả nhãn cố định), không bị cắt'
+    : 'chữ tiếng Việt đủ dấu không bị cắt';
+}
+
+/** Luật ngôn ngữ chữ trên màn khi nó khác bản guidance (hoặc nội dung tiếng Anh). guidanceLang 'vi' + screen 'en' = đường dự phòng. */
+export function screenLangRule(screen, guidanceLang) {
+  if (screen !== 'en') {
+    return guidanceLang === 'en' ? `
+## Ngôn ngữ chữ trên màn: TIẾNG VIỆT (luật này thắng mọi chỗ khác trong đề)
+- Guidance dưới là bản tiếng Anh (người dùng chọn) chỉ để lấy PHONG CÁCH, bố cục, nhịp. Nội dung người dùng là tiếng Việt → MỌI chữ trên màn viết tiếng Việt đủ dấu, kể cả nhãn cố định (đếm ngược, huy hiệu, nút). Chữ ví dụ tiếng Anh trong guidance KHÔNG lên video; tên ô (key) trong \`brief.json\` giữ đúng như §3.
+` : '';
+  }
+  return `
+## Ngôn ngữ chữ trên màn: TIẾNG ANH (luật này thắng mọi chỗ khác trong đề)
+- Nội dung người dùng viết bằng tiếng Anh → MỌI chữ trên màn hình viết bằng TIẾNG ANH tự nhiên, kiểu người bản xứ: giá trị các ô §3, nhãn cố định (đếm ngược, huy hiệu, nút, chú thích, đơn vị), chữ vẽ trong canvas/SVG/3D. KHÔNG dịch sang tiếng Việt, không để sót chữ Việt nào.
+- Giá trị ô trong \`brief.json\` cũng bằng tiếng Anh; tên ô (key) giữ đúng như §3. Tên thương hiệu, tiền tệ và cách viết số giữ như người dùng viết (\`$59\`, \`€20\`, \`40%\`), không đổi sang "K"/"đ".${guidanceLang === 'vi' ? `
+- Guidance của mẫu này chưa có bản tiếng Anh: dùng nó để lấy PHONG CÁCH, bố cục, nhịp. Chữ tiếng Việt trong guidance (ví dụ §3, nhãn cố định ở §5–§6 như "CÒN", "GIỜ VÀNG", "MUA NGAY", "GIẢM") KHÔNG được lên video — thay bằng cụm tiếng Anh tương đương, cùng độ dài/vai trò. Giới hạn ký tự §3 vẫn áp.` : ''}
+`;
+}
+
 export function buildPrompt(job) {
   const full = process.env.LUMREELS_FULL_PROMPT === '1';
-  const guidanceRaw = readGuidance(job.templateId);
-  if (guidanceRaw === null) throw new Error(`Không đọc được guidance của mẫu ${job.templateId}`);
+  const picked = pickGuidance(job);
+  if (picked === null) throw new Error(`Không đọc được guidance của mẫu ${job.templateId}`);
+  const guidanceRaw = picked.md;
+  const lang = picked.screen;
   // L5: mẫu không phải gốc → guidance là DỮ LIỆU của người lạ, bọc bằng mã nonce, đặt TRƯỚC luật của đề
   const untrusted = !!job.templateSource && job.templateSource !== 'builtin';
   const authoringRaw = fs.readFileSync(path.join(ROOT, 'engine', 'AUTHORING.md'), 'utf8');
@@ -147,15 +198,15 @@ Mày là AI dựng cảnh. Thư mục làm việc hiện tại là thư mục jo
 """
 ${job.content}
 """
-
+${screenLangRule(lang, picked.lang)}
 ## Các bước (làm đúng thứ tự)
 1. Đọc kỹ GUIDANCE (dưới) và AUTHORING (dưới).
-2. Rút "ô nội dung" theo §3 của guidance từ nội dung người dùng. Viết tiếng Việt đủ dấu. Ô nào cần số thì TÍNH THẬT (ghi công thức + giả định). Ghi \`brief.json\`:
+2. Rút "ô nội dung" theo §3 của guidance từ nội dung người dùng. ${lang === 'en' ? 'Viết TIẾNG ANH (xem mục "Ngôn ngữ chữ trên màn").' : 'Viết tiếng Việt đủ dấu.'} Ô nào cần số thì TÍNH THẬT (ghi công thức + giả định). Ghi \`brief.json\`:
    \`{ "templateId": "${job.templateId}", "durationS": ${D}, "slots": { <tên ô>: <giá trị> }, "calc": { "formula": "...", "assumptions": "...", "checks": "..." }, "notes": "chỗ phải rút gọn/đoán" }\`
    Nội dung thiếu ô bắt buộc thì tự đặt hợp lý và ghi vào notes. Không bịa số liệu thực tế (giá, lãi suất thật) — dùng đúng số người dùng đưa, còn lại ghi "giả định".
 3. Viết \`scene/index.html\` theo AUTHORING (khung bắt buộc, mọi khung là hàm của t, chỉ dùng ./lib, không gọi mạng) và GUIDANCE §4–§8. ${scaleNote}
 4. Chạy bằng Bash (không dùng PowerShell): \`node ../../engine/preview.mjs scene -o preview.jpg\`
-5. ${job.hasRef ? 'Mở `preview.jpg` và `ref-sheet.jpg` (video tham chiếu, cùng dạng lưới 4×4) đặt cạnh nhau.' : 'Mở `preview.jpg` (mẫu này không kèm ảnh tham chiếu: đối chiếu với mô tả §4–§7 của guidance).'} Trả lời từng câu §12 "Tự kiểm" (có/không) + soát: chữ tiếng Việt đủ dấu không bị cắt, số liệu khớp brief, không phần tử tràn khung, không chép chữ ví dụ của §3 vào video.
+5. ${job.hasRef ? 'Mở `preview.jpg` và `ref-sheet.jpg` (video tham chiếu, cùng dạng lưới 4×4) đặt cạnh nhau.' : 'Mở `preview.jpg` (mẫu này không kèm ảnh tham chiếu: đối chiếu với mô tả §4–§7 của guidance).'} Trả lời từng câu §12 "Tự kiểm" (có/không) + soát: ${screenTextCheck(lang)}, số liệu khớp brief, không phần tử tràn khung, không chép chữ ví dụ của §3 vào video.
 6. Câu nào "không" thì sửa rồi chạy lại bước 4. Tối đa ${full ? 2 : 1} vòng sửa.
 7. Không cần render MP4 (hệ thống tự render sau khi mày xong). Kết thúc bằng 5–8 dòng: kết quả Tự kiểm vòng cuối, chỗ còn lệch.
 ${full ? '' : `
