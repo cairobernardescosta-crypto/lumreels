@@ -104,6 +104,13 @@
         <button type="button" class="ratio" role="radio" aria-checked="false" data-ratio="3:4"><i style="--w:3;--h:4" aria-hidden="true"></i><span>3:4</span></button>
       </div>
       <div class="hint" id="ratioHint"></div>
+      <span class="field" id="glangLbl"><span data-i18n="glang.label">Bản hướng dẫn mẫu</span> <span class="opt" data-i18n="glang.opt">(AI đọc bản nào)</span></span>
+      <div class="glangs" role="radiogroup" aria-labelledby="glangLbl" aria-describedby="glangHint">
+        <button type="button" class="glang on" role="radio" aria-checked="true" data-glang="auto"><span data-i18n="glang.auto">Tự động</span></button>
+        <button type="button" class="glang" role="radio" aria-checked="false" data-glang="vi"><span data-i18n="glang.vi">Tiếng Việt</span></button>
+        <button type="button" class="glang" role="radio" aria-checked="false" data-glang="en"><span data-i18n="glang.en">Tiếng Anh</span><small class="glang-miss" id="glangMiss" hidden data-i18n="glang.missTag">chưa dịch</small></button>
+      </div>
+      <div class="hint" id="glangHint" aria-live="polite"></div>
       <div id="audioPanel" aria-label="Âm thanh" data-i18n-aria="audio.aria"></div>
       <div class="row">
         <div class="span2">

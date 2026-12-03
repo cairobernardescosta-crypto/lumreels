@@ -11,6 +11,7 @@ import { config, costOf } from './config.mjs';
 import { markKeyRejected } from './user-key.mjs';
 import { preview } from '../engine/preview.mjs';
 import { lintScene, syncLib } from '../engine/lib.mjs';
+import { screenLang, screenTextCheck } from './prompt.mjs';
 
 const API_NOTE = `
 
@@ -128,7 +129,7 @@ Cảnh hiện tại (scene/index.html):
 ${html}
 \`\`\`
 ${pv.ok ? '' : 'Preview KHÔNG chạy được, lỗi: ' + pv.errors.join('; ') + '\n'}
-So ẢNH 1 với ẢNH 2 và guidance. Trả lời từng câu §12 "Tự kiểm" (có/không) + soát: chữ tiếng Việt đủ dấu không bị cắt/đè, số liệu đúng brief, không phần tử tràn khung, cùng chất với mẫu.
+So ẢNH 1 với ẢNH 2 và guidance. Trả lời từng câu §12 "Tự kiểm" (có/không) + soát: ${screenTextCheck(screenLang(job))}, không đè, số liệu đúng brief, không phần tử tràn khung, cùng chất với mẫu.
 - Nếu mọi câu đều "có" và không có lỗi rõ: viết danh sách kiểm rồi dòng cuối đúng chữ: KẾT LUẬN: OK
 - Nếu có lỗi: viết danh sách kiểm ngắn, rồi trả TOÀN BỘ index.html đã sửa trong 1 khối \`\`\`html. Giữ nguyên contract AUTHORING (VideoScene.define, ./lib, không gọi mạng).` },
       ];

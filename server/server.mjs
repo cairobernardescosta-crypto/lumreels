@@ -150,7 +150,7 @@ function templateList() {
       const r = resolveTemplate(t.ref);
       return {
         id: t.ref, ref: t.ref, name: t.name, blurb: t.blurb || '', category: t.category, genre: t.genre || '', technique: t.technique || [],
-        difficulty: t.difficulty, narration: !!t.narration, source: t.source, packId: t.packId, restricted: true, hasGuidance: true,
+        difficulty: t.difficulty, narration: !!t.narration, source: t.source, packId: t.packId, restricted: true, hasGuidance: true, hasEn: false,
         thumb: r?.thumbFile ? `/pack-thumbs/${pr.packId}/template-${pr.slug}.webp` : `/poster/p/${pr.packId}/${pr.slug}.svg`,
         video: null, videoKind: null,
       };
@@ -164,7 +164,7 @@ function templateList() {
     return {
       id: t.id, ref: t.id, name: t.name, blurb: t.blurb || '', category: t.category, genre: t.genre, technique: t.technique,
       difficulty: t.difficulty, narration: t.narration, source: 'builtin', restricted: t.restricted,
-      hasGuidance: t.hasGuidance,
+      hasGuidance: t.hasGuidance, hasEn: !!t.hasEn,
       thumb: demoPoster ? `/demo/${t.id}.webp` : keyThumb ? `/thumbs/${t.id}.webp` : refThumb ? `/ref/${t.id}/frames/${refThumb}` : `/poster/${t.id}.svg`,
       video: demo ? `/demo/${t.id}.mp4` : refVideo ? `/ref/${t.id}/video.mp4` : null,
       videoKind: demo ? 'demo' : refVideo ? 'ref' : null,
@@ -273,7 +273,7 @@ const server = http.createServer(async (req, res) => {
       if (String(body.content || '').length > REWRITE_MAX_CHARS) return send(res, 413, { error: `Nội dung quá dài (tối đa ${REWRITE_MAX_CHARS} ký tự)` });
       rewriteBusy = true;
       try {
-        const r = await rewriteScript({ templateId: body.templateId, content: body.content, durationS: body.durationS });
+        const r = await rewriteScript({ templateId: body.templateId, content: body.content, durationS: body.durationS, guidanceLang: body.guidanceLang });
         console.log(`[rewrite] mẫu ${r.templateId}, ${r.durationS}s, ${r.engine}${r.fallbackFrom ? ' (sau khi ' + r.fallbackFrom + ')' : ''}`);
         return send(res, 200, r);
       } catch (e) {
@@ -285,7 +285,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/jobs' && req.method === 'GET') return send(res, 200, listJobs().map((j) => jobView(j)));
     if (p === '/api/jobs' && req.method === 'POST') {
       const body = await readBody(req);
-      const job = createJob({ templateId: body.templateId, content: body.content, durationS: body.durationS, aspect: body.aspect, mode: body.mode || DEFAULT_MODE, model: body.model, runAt: body.runAt, source: body.source || 'web', audio: body.audio });
+      const job = createJob({ templateId: body.templateId, content: body.content, durationS: body.durationS, aspect: body.aspect, mode: body.mode || DEFAULT_MODE, model: body.model, runAt: body.runAt, source: body.source || 'web', audio: body.audio, guidanceLang: body.guidanceLang });
       await startJob(job);
       return send(res, 201, jobView(readJob(job.id), true));
     }
@@ -296,7 +296,7 @@ const server = http.createServer(async (req, res) => {
       if (body.templateIds.length > MAX_BATCH) return send(res, 400, { error: `Tối đa ${MAX_BATCH} mẫu mỗi lô` });
       let jobs;
       try {
-        jobs = createJobs({ templateIds: body.templateIds, content: body.content, durationS: body.durationS, aspect: body.aspect, mode: body.mode || DEFAULT_MODE, model: body.model, runAt: body.runAt, source: body.source || 'web', audio: body.audio });
+        jobs = createJobs({ templateIds: body.templateIds, content: body.content, durationS: body.durationS, aspect: body.aspect, mode: body.mode || DEFAULT_MODE, model: body.model, runAt: body.runAt, source: body.source || 'web', audio: body.audio, guidanceLang: body.guidanceLang });
       } catch (e) { return send(res, 400, { error: e.message, badIds: e.badIds || [] }); }
       for (const job of jobs) await startJob(job);
       console.log(`[batch] ${jobs.length} job: ${jobs.map((j) => j.templateId).join(', ')}`);

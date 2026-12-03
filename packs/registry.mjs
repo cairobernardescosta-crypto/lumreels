@@ -10,6 +10,8 @@ import { parseFrontmatter } from './lint.mjs';
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const TEMPLATES_DIR = path.join(ROOT, 'templates');
 export const GUIDANCE_DIR = path.join(TEMPLATES_DIR, 'guidance');
+/** Bản dịch tiếng Anh của guidance mẫu gốc (cùng tên file <id>.md). Chỉ mẫu gốc; gói/nháp không có bản dịch. */
+export const GUIDANCE_EN_DIR = path.join(TEMPLATES_DIR, 'guidance-en');
 export const STYLES_DIR = path.join(ROOT, 'edit-styles');
 
 /** Gốc dữ liệu người dùng (cùng chỗ với ~/.lumreels/voices). Đổi bằng LUMREELS_HOME. Đọc lại mỗi lần (test đổi env). */
@@ -147,11 +149,25 @@ export function readGuidance(ref) {
   const t = resolveTemplate(ref);
   return t?.file ? fs.readFileSync(t.file, 'utf8') : null;
 }
-/** Gốc + gói: [{ref, id, name, blurb, category, genre, technique, difficulty, narration, source, packId?, restricted, hasGuidance}] */
+/**
+ * Guidance theo ngôn ngữ chữ trên màn: {md, lang} | null.
+ * lang 'en' + mẫu gốc có templates/guidance-en/<id>.md → bản Anh; còn lại (kể cả gói/nháp) → đúng như readGuidance, lang 'vi'.
+ */
+export function readGuidanceLang(ref, lang = 'vi') {
+  const t = resolveTemplate(ref);
+  if (!t?.file) return null;
+  if (lang === 'en' && t.source === 'builtin') {
+    const en = path.join(GUIDANCE_EN_DIR, `${t.ref}.md`);
+    if (fs.existsSync(en)) return { md: fs.readFileSync(en, 'utf8'), lang: 'en' };
+  }
+  return { md: fs.readFileSync(t.file, 'utf8'), lang: 'vi' };
+}
+/** Gốc + gói: [{ref, id, name, blurb, category, genre, technique, difficulty, narration, source, packId?, restricted, hasGuidance, hasEn?}] (hasEn: có bản Anh guidance-en) */
 export function listTemplates() {
   const out = loadCatalog().map((t) => ({
     ref: t.id, id: t.id, name: t.name, blurb: t.blurb || '', category: t.category, genre: t.genre, technique: t.technique, difficulty: t.difficulty,
     narration: t.narration, source: 'builtin', restricted: isRestrictedSource('builtin'), hasGuidance: fs.existsSync(path.join(GUIDANCE_DIR, `${t.id}.md`)),
+    hasEn: fs.existsSync(path.join(GUIDANCE_EN_DIR, `${t.id}.md`)),
   }));
   for (const man of listPacks()) {
     for (const it of man.items || []) {
