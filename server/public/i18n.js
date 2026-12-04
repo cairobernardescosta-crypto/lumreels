@@ -2109,7 +2109,6 @@
     'log.whyUnknown': 'Este erro não está na lista conhecida. A mensagem original aparece abaixo. Copie o registro e envie ao suporte.',
     'log.serverNote': (v) => `As últimas ${v.n} linhas do registro do servidor. Chaves de API, tokens e caminhos da pasta pessoal são ocultados.`,
     'log.rawHead': (v) => (v.total > v.n ? `Registro bruto: últimas ${v.n} de ${v.total} linhas` : `Registro bruto: ${v.n} linha(s)`),
-    'log.empty': 'Ainda não há linhas no registro.',
     'log.why.claude_login': 'O Claude Code não está conectado.',
     'log.fix.claude_login': 'Abra o terminal, execute claude e digite /login. Depois de entrar, clique em Renderizar novamente.',
     'log.why.api_key': 'A chave da API do Claude está incorreta ou foi revogada (erro 401).',
