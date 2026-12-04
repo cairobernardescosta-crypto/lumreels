@@ -2107,7 +2107,7 @@
     'st.ratioChanged': 'Formato definido como {r}. Clique em Publicar nova versão para reconstruir neste formato.',
     'log.step': 'Falha na etapa: {s}', 'log.rawError': 'Erro original',
     'log.whyUnknown': 'Este erro não está na lista conhecida. A mensagem original aparece abaixo. Copie o registro e envie ao suporte.',
-    'log.serverNote': (v) => `As últimas ${v.n} linhas do registro do servidor. Chaves de API, tokens e caminhos da pasta pessoal são ocultados.`,
+    'log.serverNote': (v) => v.n === 1 ? 'A última linha do registro do servidor. Chaves de API, tokens e caminhos da pasta pessoal são ocultados.' : `As últimas ${v.n} linhas do registro do servidor. Chaves de API, tokens e caminhos da pasta pessoal são ocultados.`,
     'log.rawHead': (v) => (v.total > v.n ? `Registro bruto: últimas ${v.n} de ${v.total} linhas` : `Registro bruto: ${v.n} ${v.n === 1 ? 'linha' : 'linhas'}`),
     'log.why.claude_login': 'O Claude Code não está conectado.',
     'log.fix.claude_login': 'Abra o terminal, execute claude e digite /login. Depois de entrar, clique em Renderizar novamente.',
