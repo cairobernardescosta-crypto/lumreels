@@ -304,7 +304,7 @@
         await patch(f.dataset.reftext, { refText: $('textarea', f).value });
         announce(t('vc.textSaved')); await load();
       }
-    } catch (err) { announce(err.message); }
+    } catch (err) { announce(window.I18N.srv(err.message)); }
   });
   el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && editing) { editing = null; render(); } });
 
