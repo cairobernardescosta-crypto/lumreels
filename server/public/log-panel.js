@@ -99,7 +99,7 @@
       const j = await r.json().catch(() => ({}));
       if (cur !== c) return;
       data = r.ok ? j : { loadError: I.srv(j.error || ('HTTP ' + r.status)) };
-    } catch (e) { if (cur === c) data = { loadError: e.message }; }
+    } catch (e) { if (cur === c) data = { loadError: I.srv(e.message) }; }
     busy = false; paint();
   }
   function plainText() {
