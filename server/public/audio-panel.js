@@ -43,7 +43,7 @@
       if (note) note.textContent = '';
     } catch (e) {
       setBtn(btn, 'idle'); playingBtn = null;
-      if (note) note.textContent = t('ap.prevErr') + e.message;
+      if (note) note.textContent = t('ap.prevErr') + srv(e.message);
     }
   }
 
@@ -192,7 +192,7 @@
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || t('ap.errShort'));
         watch(d, id);
-      } catch (err) { note.textContent = t('ap.mixFail') + err.message; }
+      } catch (err) { note.textContent = t('ap.mixFail') + srv(err.message); }
     });
     const host = card.querySelector('.links') || card.lastElementChild;
     host.insertAdjacentElement('afterend', d);
