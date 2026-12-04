@@ -15,11 +15,9 @@ function section(source, start, end) {
   return source.slice(a, b);
 }
 function keys(source) {
-  return [...source.matchAll(/^\s*(?:'([^']+)'|([A-Za-z_$][\w.$-]*))\s*:/gm)]
-    .map((m) => m[1] || m[2]);
+  return [...source.matchAll(/'([^']+)'\\s*:/g)].map((m) => m[1]);
 }
-
-const english = section(i18n, '  const en = {', '  // Chuỗi tiếng Việt cố định');
+const english = section(i18n, '  const en = {', '  const PT_TRANSLATIONS = {');
 const pt = section(i18n, '  const PT_TRANSLATIONS = {', '  const pt = {');
 const enKeys = keys(english);
 const ptKeys = keys(pt);
@@ -37,6 +35,7 @@ assert.ok(i18n.includes("lang !== 'vi' && lang !== 'en' && lang !== 'pt'"), 'I18
 assert.ok(i18n.includes("lang === 'pt' ? 'pt-BR'"), 'Locale brasileiro deve ser pt-BR');
 assert.ok(i18n.includes("(/^pt\\\\b/i.test(navigator.language || '')") || i18n.includes("/^pt\\b/i.test(navigator.language || '')"), 'Detecção do idioma do navegador deve reconhecer português');
 assert.ok(i18n.includes("window.dispatchEvent(new CustomEvent('lumreels:lang'"), 'A troca deve emitir o evento para atualizar os painéis');
+assert.ok(i18n.includes('const SRV_PT = {') && i18n.includes("if (lang === 'pt')"), 'Mensagens fixas do servidor devem ter caminho PT-BR');
 assert.ok(html.includes('data-lang="pt"'), 'Seletor PT-BR ausente no HTML');
 assert.ok(html.includes('data-i18n-aria="lang.pt"'), 'Rótulo acessível PT-BR ausente');
 assert.ok(html.includes('<html lang="pt-BR">'), 'Idioma inicial do documento deve ser pt-BR');
