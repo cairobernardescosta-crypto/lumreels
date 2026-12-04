@@ -15,7 +15,7 @@ function section(source, start, end) {
   return source.slice(a, b);
 }
 function keys(source) {
-  return [...source.matchAll(/^\\s*(?:'([^']+)'|([A-Za-z_$][\\w.$-]*))\\s*:/gm)]
+  return [...source.matchAll(/^\s*(?:'([^']+)'|([A-Za-z_$][\w.$-]*))\s*:/gm)]
     .map((m) => m[1] || m[2]);
 }
 
