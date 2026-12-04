@@ -15,9 +15,9 @@ const [i18n, html, ...panels] = await Promise.all([
 
 function section(source, start, end) {
   const a = source.indexOf(start);
-  assert.notEqual(a, -1, \`Seção ausente: \${start}\`);
+  assert.notEqual(a, -1, 'Seção ausente: ' + start);
   const b = source.indexOf(end, a);
-  assert.notEqual(b, -1, \`Fim da seção ausente: \${end}\`);
+  assert.notEqual(b, -1, 'Fim da seção ausente: ' + end);
   return source.slice(a, b);
 }
 function keys(source) {
@@ -30,10 +30,10 @@ const enKeys = [...new Set(keys(english))];
 const ptKeyList = keys(pt);
 const ptKeys = new Set(ptKeyList);
 const duplicatePtKeys = [...new Set(ptKeyList.filter((key, index) => ptKeyList.indexOf(key) !== index))];
-assert.deepEqual(duplicatePtKeys, [], \`Chaves PT-BR duplicadas: \${duplicatePtKeys.join(', ')}\`);
+assert.deepEqual(duplicatePtKeys, [], 'Chaves PT-BR duplicadas: ' + duplicatePtKeys.join(', '));
 const missingCatalog = enKeys.filter((key) => !ptKeys.has(key));
-assert.ok(enKeys.length >= 800, \`Catálogo inglês inesperadamente pequeno: \${enKeys.length}\`);
-assert.equal(missingCatalog.length, 0, \`Chaves sem tradução própria PT-BR: \${missingCatalog.join(', ')}\`);
+assert.ok(enKeys.length >= 800, 'Catálogo inglês inesperadamente pequeno: ' + enKeys.length);
+assert.equal(missingCatalog.length, 0, 'Chaves sem tradução própria PT-BR: ' + missingCatalog.join(', '));
 
 const required = [
   'meta.title', 'lang.group', 'lang.pt', 'tabs.tpl', 'pick.h', 'compose.h',
@@ -41,7 +41,7 @@ const required = [
   'lp.title', 'cr.title', 'st.back', 'ratio.label', 'glang.label', 'log.title',
   'dr.title', 'fv.h', 'log.titleServer', 'log.copy', 'log.fix.network',
 ];
-for (const key of required) assert.ok(ptKeys.has(key), \`Tradução PT-BR obrigatória ausente: \${key}\`);
+for (const key of required) assert.ok(ptKeys.has(key), 'Tradução PT-BR obrigatória ausente: ' + key);
 
 assert.ok(i18n.includes('const pt = { ...en, ...PT_TRANSLATIONS }'), 'O catálogo PT-BR deve ser construído com as traduções próprias.');
 assert.ok(i18n.includes("if (next !== 'vi' && next !== 'en' && next !== 'pt') return;"), 'I18N.set deve aceitar PT-BR.');
@@ -57,7 +57,7 @@ assert.ok(html.includes('<html lang="pt-BR">'), 'Idioma inicial do documento dev
 const doctorPanel = panels[panelPaths.indexOf('doctor-panel.js')];
 const doctorCatalog = section(doctorPanel, 'I.extend({', '  });');
 for (const key of keys(doctorCatalog)) {
-  assert.ok(ptKeys.has(key), \`Tradução PT-BR ausente no painel de diagnóstico: \${key}\`);
+  assert.ok(ptKeys.has(key), 'Tradução PT-BR ausente no painel de diagnóstico: ' + key);
 }
 
 const allUi = panels.map((source, index) => [panelPaths[index], source]).concat([['index.html', html]]);
@@ -67,20 +67,20 @@ for (const [path, source] of allUi) {
   if (path.endsWith('.html')) {
     for (const match of source.matchAll(/data-i18n(?:-placeholder|-aria|-title)?="([^"]+)"/g)) used.add(match[1]);
   }
-  for (const key of used) if (!ptKeys.has(key)) missingUi.push(\`\${path}: \${key}\`);
+  for (const key of used) if (!ptKeys.has(key)) missingUi.push(path + ': ' + key);
 }
-assert.deepEqual(missingUi, [], \`Textos usados pela interface sem tradução PT-BR: \${missingUi.join(', ')}\`);
+assert.deepEqual(missingUi, [], 'Textos usados pela interface sem tradução PT-BR: ' + missingUi.join(', '));
 
 for (const [key, placeholder] of [
   ['tpl.aria', 'v.id'], ['pk.err.first', '{e}'], ['vc.fileHint', '{max}'],
   ['ed.checksEdl', '{out}'], ['lp.cmpH', 'v.total'], ['st.publish', 'v.n'],
   ['log.loadErr', '{e}'], ['dr.sumMissing', 'v.n'],
 ]) {
-  assert.ok(pt.includes(\`'\${key}'\`), \`Chave com parâmetro ausente: \${key}\`);
-  assert.ok(pt.includes(placeholder), \`Parâmetro dinâmico não encontrado na região PT-BR: \${key} / \${placeholder}\`);
+  assert.ok(pt.includes("'" + key + "'"), 'Chave com parâmetro ausente: ' + key);
+  assert.ok(pt.includes(placeholder), 'Parâmetro dinâmico não encontrado na região PT-BR: ' + key + ' / ' + placeholder);
 }
 
-console.log(\`PT-BR: \${ptKeys.size} chaves próprias; \${enKeys.length} chaves no catálogo inglês.\`);
+console.log('PT-BR: ' + ptKeys.size + ' chaves próprias; ' + enKeys.length + ' chaves no catálogo inglês.');
 console.log('OK: todas as chaves do catálogo base têm tradução própria PT-BR.');
-console.log(\`OK: \${allUi.length} arquivos de interface verificados; nenhuma chave estática sem tradução.\`);
+console.log('OK: ' + allUi.length + ' arquivos de interface verificados; nenhuma chave estática sem tradução.');
 console.log('OK: seletor, troca de idioma, locale pt-BR, evento, mensagens do servidor e parâmetros dinâmicos verificados estaticamente.');
