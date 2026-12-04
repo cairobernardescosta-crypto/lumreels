@@ -47,6 +47,7 @@ assert.ok(i18n.includes('const pt = { ...en, ...PT_TRANSLATIONS }'), 'O catálog
 assert.ok(i18n.includes("if (next !== 'vi' && next !== 'en' && next !== 'pt') return;"), 'I18N.set deve aceitar PT-BR.');
 assert.ok(i18n.includes("lang !== 'vi' && lang !== 'en' && lang !== 'pt'"), 'A validação do idioma salvo deve aceitar PT-BR.');
 assert.ok(i18n.includes("lang === 'pt' ? 'pt-BR'"), 'Locale brasileiro deve ser pt-BR.');
+assert.equal((i18n.match(/document\\.documentElement\\.lang = lang === 'pt' \? 'pt-BR' : lang;/g) || []).length, 2, 'O atributo lang do documento deve usar pt-BR nas duas atribuições.');
 assert.ok(i18n.includes("/^pt\\b/i.test(navigator.language || '')"), 'Detecção do navegador deve reconhecer português.');
 assert.ok(i18n.includes("window.dispatchEvent(new CustomEvent('lumreels:lang'"), 'A troca deve emitir o evento para atualizar os painéis.');
 assert.ok(i18n.includes('const SRV_PT = {') && i18n.includes("if (lang === 'pt')"), 'Mensagens do servidor devem ter caminho PT-BR.');
