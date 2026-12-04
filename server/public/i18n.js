@@ -1798,6 +1798,11 @@
   function srv(s) {
     if (lang === 'vi' || s == null) return s;
     const str = String(s);
+    if (lang === 'pt') {
+      if (Object.prototype.hasOwnProperty.call(SRV_PT, str)) return SRV_PT[str];
+      if (Object.prototype.hasOwnProperty.call(SRV_EN, str)) return SRV_EN[str];
+      return str;
+    }
     if (Object.prototype.hasOwnProperty.call(SRV_EN, str)) return SRV_EN[str];
     return SRV_EN_PARTS.reduce((acc, [a, b]) => (typeof a === 'string' ? acc.split(a).join(b) : acc.replace(a, b)), str);
   }
