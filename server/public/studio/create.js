@@ -403,7 +403,7 @@ $('#edInstall').addEventListener('click', async () => {
   } catch (e) {
     $('#edInstall').disabled = false;
     $('#edInstallProg').hidden = false; $('#edInstallStep').className = 'ed-install-step bad';
-    $('#edInstallStep').textContent = t('ed.installCantStart', { e: e.message });
+    $('#edInstallStep').textContent = t('ed.installCantStart', { e: I.srv(e.message) });
   }
 });
 
