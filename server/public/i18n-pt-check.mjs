@@ -51,7 +51,7 @@ assert.ok(html.includes('data-lang="pt"'), 'Seletor PT-BR ausente no HTML.');
 assert.ok(html.includes('data-i18n-aria="lang.pt"'), 'Rótulo acessível PT-BR ausente.');
 assert.ok(html.includes('<html lang="pt-BR">'), 'Idioma inicial do documento deve ser pt-BR.');
 
-const allUi = panels.map((source, i) => [panelPaths[i], source]).concat([['index.html', html]]);
+const doctorPanel = panels[panelPaths.indexOf('doctor-panel.js')];\nconst doctorCatalog = section(doctorPanel, 'I.extend({', '  });');\nfor (const key of keys(doctorCatalog)) assert.ok(ptKeys.has(key), `Tradução PT-BR ausente no painel de diagnóstico: ${key}`);\n\nconst allUi = panels.map((source, i) => [panelPaths[i], source]).concat([['index.html', html]]);
 const missingUi = [];
 for (const [path, source] of allUi) {
   const used = new Set([...source.matchAll(/\\bt\\(\\s*['"]([a-z][\\w-]*(?:\\.[\\w-]+)+)['"]/g)].map((m) => m[1]));
