@@ -2302,6 +2302,20 @@
     'đã sửa guidance': 'instruções revisadas', 'giữ nguyên guidance': 'instruções mantidas',
   });
 
+
+  Object.assign(SRV_PT, {
+    'Failed to fetch': 'Não foi possível conectar ao aplicativo. Verifique sua conexão e tente novamente.',
+    'NetworkError when attempting to fetch resource.': 'Falha de conexão. Verifique sua internet e tente novamente.',
+    'Load failed': 'Não foi possível carregar os dados. Tente novamente.',
+    'The operation was aborted.': 'A operação foi interrompida. Tente novamente.',
+    'AbortError': 'A operação foi interrompida.',
+    'Network request failed': 'A solicitação falhou por um problema de conexão. Verifique sua internet.',
+    'Not Found': 'O recurso solicitado não foi encontrado.',
+    'Unauthorized': 'A sessão ou autorização não é válida.',
+    'Forbidden': 'Você não tem permissão para realizar esta ação.',
+    'Internal Server Error': 'O servidor encontrou um erro interno. Tente novamente.',
+  });
+
   const TABLE = { vi, en, pt };
   const KEY = 'lumreels.lang';
   let lang = 'vi';
