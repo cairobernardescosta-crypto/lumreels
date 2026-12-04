@@ -198,7 +198,7 @@
     } catch (e) {
       imp.busy = false;
       renderImport('preview');
-      const el = $('#pkInstallErr'); if (el) el.textContent = e.message === 'Failed to fetch' ? t('pk.err.net') : e.message;
+      const el = $('#pkInstallErr'); if (el) el.textContent = e.message === 'Failed to fetch' ? t('pk.err.net') : I.srv(e.message);
     }
   }
 
@@ -295,7 +295,7 @@
     const err = h('p', { class: 'err', attrs: { role: 'alert' } });
     return h('div', { class: 'mp-confirm', attrs: { role: 'group' } }, h('p', { text: q }),
       h('div', { class: 'pk-actions' }, btn('pk-btn', t('pk.cancel'), () => { mine.confirm = null; renderMine(); }),
-        btn('pk-go danger', yes, async (e) => { e.target.disabled = true; try { await fn(); } catch (x) { err.textContent = x.message; e.target.disabled = false; } })), err);
+        btn('pk-go danger', yes, async (e) => { e.target.disabled = true; try { await fn(); } catch (x) { err.textContent = I.srv(x.message); e.target.disabled = false; } })), err);
   }
   async function toggleView(id) {
     if (mine.open.has(id)) { mine.open.delete(id); renderMine(); return; }
@@ -389,7 +389,7 @@
         setTimeout(() => URL.revokeObjectURL(url), 30000);
         mine.msg = t('ex.ok', { file, kb: fmtKB(blob.size) });
         mine.exp = null;
-      } catch (x) { err.textContent = x.message === 'Failed to fetch' ? t('pk.err.net') : x.message; }
+      } catch (x) { err.textContent = x.message === 'Failed to fetch' ? t('pk.err.net') : I.srv(x.message); }
       finally { mine.exporting = false; }
       if (!mine.exp) renderMine(); else { go.disabled = false; go.textContent = t('ex.go'); }
     });
