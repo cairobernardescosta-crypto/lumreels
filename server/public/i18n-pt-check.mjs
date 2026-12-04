@@ -15,7 +15,7 @@ function section(source, start, end) {
   return source.slice(a, b);
 }
 function keys(source) {
-  return [...source.matchAll(/'([^']+)'\\s*:/g)].map((m) => m[1]);
+  return [...source.matchAll(/'([^']+)'\s*:/g)].map((m) => m[1]);
 }
 const english = section(i18n, '  const en = {', '  const PT_TRANSLATIONS = {');
 const pt = section(i18n, '  const PT_TRANSLATIONS = {', '  const pt = {');
