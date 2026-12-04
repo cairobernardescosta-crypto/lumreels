@@ -1767,11 +1767,26 @@
     [/^(\d+) chỉ số lệch$/, '$1 measures off'],
   ];
 
+  const SRV_PT = {
+    'Tự chọn theo mẫu': 'Automático (conforme o modelo)', 'Không nhạc': 'Sem música',
+    'Theo mẫu (chỉ đọc khi mẫu có lời)': 'Padrão do modelo (somente se houver roteiro)', 'Không lời đọc': 'Sem narração',
+    'Tiếng Việt': 'Vietnamita', 'Português (Brasil)': 'Português (Brasil)', Brasil: 'Brasil',
+    nam: 'masculina', 'nữ': 'feminina', 'Bắc': 'Norte', Trung: 'Central', Nam: 'Sul',
+    'tự nhiên (mặc định)': 'natural (padrão)', 'kể chuyện, trầm': 'narrativa, voz grave',
+    'tự nhiên': 'natural', 'lầy': 'bem-humorada', 'tin tức': 'notícias',
+    'kể chuyện': 'narração', 'đọc truyện': 'audiolivro', 'cần mạng': 'requer internet',
+    'Bắt đầu': 'Iniciando', 'Kiểm tra ffmpeg': 'Verificando FFmpeg',
+    'Tạo môi trường Python': 'Criando ambiente Python', 'Kiểm tra lần cuối': 'Verificação final',
+    'nạp': 'carregar', 'phân tích': 'analisar', 'xem trước': 'prévia',
+    'render nền': 'renderização base', 'phụ đề': 'legendas', 'tiếng': 'áudio',
+    'ghép': 'mesclar', 'kiểm': 'verificar', 'lỗi': 'erro',
+  };
+
   const TABLE = { vi, en, pt };
   const KEY = 'lumreels.lang';
   let lang = 'vi';
   try { lang = localStorage.getItem(KEY) || ''; } catch { lang = ''; }
-  if (lang !== 'vi' && lang !== 'en') lang = /^vi\b/i.test(navigator.language || '') ? 'vi' : 'en';
+  if (lang !== 'vi' && lang !== 'en' && lang !== 'pt') lang = /^vi\b/i.test(navigator.language || '') ? 'vi' : /^pt\b/i.test(navigator.language || '') ? 'pt' : 'en';
 
   function t(key, vars = {}) {
     let v = TABLE[lang][key];
