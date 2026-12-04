@@ -19,7 +19,7 @@
     "postinstall": "node engine/setup.mjs",
     "make": "node cli.mjs make",
     "jobs": "node cli.mjs list",
-    "test:guards": "node scripts/update-guard-check.mjs && node install/windows/installer-guard-check.mjs && node engine/audio/voice-language-check.mjs && node generator/prompt-language-check.mjs && node server/public/audio-pt-check.mjs"
+    "test:guards": "node scripts/update-guard-check.mjs && node install/windows/installer-guard-check.mjs && node engine/audio/voice-language-check.mjs && node generator/prompt-language-check.mjs && node server/public/audio-pt-check.mjs && node server/public/i18n-pt-check.mjs"
   },
   "engines": {
     "node": ">=22"
