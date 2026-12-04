@@ -72,7 +72,7 @@ for (const [path, source] of allUi) {
 assert.deepEqual(missingUi, [], \`Textos usados pela interface sem tradução PT-BR: \${missingUi.join(', ')}\`);
 
 for (const [key, placeholder] of [
-  ['tpl.aria', '{id}'], ['pk.err.first', '{e}'], ['vc.fileHint', '{max}'],
+  ['tpl.aria', 'v.id'], ['pk.err.first', '{e}'], ['vc.fileHint', '{max}'],
   ['ed.checksEdl', '{out}'], ['lp.cmpH', 'v.total'], ['st.publish', 'v.n'],
   ['log.loadErr', '{e}'], ['dr.sumMissing', 'v.n'],
 ]) {
