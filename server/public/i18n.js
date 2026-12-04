@@ -2278,6 +2278,31 @@
     'ghép': 'mesclar', 'kiểm': 'verificar', 'lỗi': 'erro',
   };
 
+
+  Object.assign(SRV_PT, {
+    'Theo mẫu (chỉ đọc khi mẫu có lời)': 'Padrão do modelo (somente quando houver roteiro)',
+    'tự nhiên': 'natural', 'lầy': 'bem-humorada',
+    'ấm, tự nhiên (mặc định)': 'acolhedora e natural (padrão)',
+    'sáng, nhiều cảm xúc': 'clara e expressiva', 'trầm, điềm đạm': 'grave e serena',
+    'khoẻ, dứt khoát': 'forte e firme', 'nhẹ nhàng, rõ chữ': 'suave e nítida',
+    'trầm, kể chuyện': 'grave e narrativa',
+    'lofi ấm, chậm, có tiếng đĩa than (78 BPM)': 'lo-fi acolhedor e lento, com ruído de vinil (78 BPM)',
+    'pop sáng, 4 phách đều, vui tươi (118 BPM)': 'pop alegre, batida regular em quatro tempos (118 BPM)',
+    'drone căng, nhịp tim, tích tắc (70 BPM)': 'drone tenso, batimento cardíaco e tique-taque (70 BPM)',
+    'tung tăng, marimba + pizzicato (112 BPM)': 'leve e saltitante, marimba e pizzicato (112 BPM)',
+    'điện ảnh: dàn dây + trống trận (90 BPM)': 'cinematográfico: cordas e tambores épicos (90 BPM)',
+    'game 8-bit: xung vuông + trống nhiễu (132 BPM)': 'jogo 8-bit: ondas quadradas e bateria eletrônica (132 BPM)',
+    'Cài gói Python (vài trăm MB)': 'Instalando pacotes Python (algumas centenas de MB)',
+    'Cài phần chạy bằng GPU (~2 GB)': 'Instalando suporte à GPU (aprox. 2 GB)',
+    'Tải model nhận mặt, người': 'Baixando modelos de rosto e pessoas',
+    'Chuẩn bị font phụ đề': 'Preparando fontes das legendas',
+    'Tải model chép lời (~3 GB, lâu nhất)': 'Baixando o modelo de transcrição (aprox. 3 GB, etapa mais demorada)',
+    'piano chậm, cảm hứng, không trống (70 BPM)': 'piano lento e inspirador, sem bateria (70 BPM)',
+    'nền bản tin: nhịp đều, pad + tiếng tích (120 BPM)': 'trilha de notícias: pulso constante, sintetizador e pequenos toques (120 BPM)',
+    'LLM lập EDL': 'IA planejando a edição (EDL)',
+    'đã sửa guidance': 'instruções revisadas', 'giữ nguyên guidance': 'instruções mantidas',
+  });
+
   const TABLE = { vi, en, pt };
   const KEY = 'lumreels.lang';
   let lang = 'vi';
@@ -2312,7 +2337,7 @@
     document.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
   }
   function set(next) {
-    if (next !== 'vi' && next !== 'en') return;
+    if (next !== 'vi' && next !== 'en' && next !== 'pt') return;
     const changed = next !== lang;
     lang = next;
     try { localStorage.setItem(KEY, lang); } catch { /* bỏ qua */ }
