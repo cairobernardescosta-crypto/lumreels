@@ -1,6 +1,6 @@
-// Ngôn ngữ giao diện VI / EN. Chỉ dịch chữ giao diện; tên mẫu, nội dung người dùng, lỗi server giữ nguyên.
+// Idiomas da interface: PT-BR / EN / VI. Chỉ dịch chữ giao diện; tên mẫu, nội dung người dùng, lỗi server giữ nguyên.
 // HTML: data-i18n (textContent), data-i18n-placeholder, data-i18n-aria (aria-label).
-// JS: window.I18N.t(key, vars) · I18N.lang · I18N.set('vi'|'en') · I18N.srv(chuỗi server) · sự kiện window 'lumreels:lang'.
+// JS: window.I18N.t(key, vars) · I18N.lang · I18N.set('pt'|'en'|'vi') · I18N.srv(chuỗi server) · sự kiện window 'lumreels:lang'.
 // Giá trị trong bảng là chuỗi (thay {tên}) hoặc hàm (vars) => chuỗi (dùng cho số nhiều).
 (() => {
   const S = (n) => (n === 1 ? '' : 's');
@@ -1636,6 +1636,99 @@
     'log.why.edl_invalid': 'The AI cut plan came out inconsistent (cuts, zooms or sounds do not match).', 'log.fix.edl_invalid': 'Hit Build again; the AI will plan from scratch.',
   };
 
+
+  // PT-BR: textos próprios para a interface brasileira. Chaves não sobrescritas
+  // herdam o inglês para manter cobertura funcional enquanto novas áreas são traduzidas.
+  const PT_TRANSLATIONS = {
+    'meta.title': 'LumReels — crie vídeos a partir de modelos',
+    'top.tag': 'Escolha um modelo, cole seu texto e deixe a IA montar as cenas. Gere MP4 vertical em 1080×1920 ou nos formatos 16:9, 4:3 e 3:4.',
+    'lang.group': 'Idioma da interface', 'lang.vi': 'Vietnamita (VI)', 'lang.en': 'Inglês (EN)', 'lang.pt': 'Português (Brasil) (PT-BR)',
+    'update.hide': 'Ocultar aviso', 'update.after': ' para atualizar.',
+    'tabs.aria': 'Modo', 'tabs.tpl': 'Criar com modelo', 'tabs.edit': 'Editar seu vídeo', 'tabs.new': 'NOVO',
+    'pick.h': 'Escolha um modelo', 'pick.searchLabel': 'Buscar modelos pelo nome', 'pick.searchPh': 'Buscar por nome ou categoria…',
+    'pick.chipsAria': 'Filtrar por categoria', 'cat.all': 'Todos', 'cat.ads': 'Anúncios', 'cat.multi-style': 'Vários estilos',
+    'pick.readyOnly': 'Somente modelos prontos', 'pick.multi': 'Selecionar vários modelos',
+    'pick.multiHint': 'Ative para selecionar ou remover modelos. É possível escolher até 12, cada um gera um vídeo com o mesmo texto.',
+    'pick.count': '{ready}/{total} modelos prontos', 'pick.max': 'Máximo de {max} modelos por criação. Remova um modelo para continuar.',
+    'grid.loading': 'Carregando modelos…', 'grid.loadErr': 'Não foi possível carregar os modelos. Verifique o servidor e atualize a página.',
+    'grid.empty': 'Nenhum modelo encontrado. Remova filtros ou tente outra palavra.',
+    'tpl.noThumb': 'sem imagem', 'tpl.ready': 'Pronto', 'tpl.noGuide': 'Sem instruções',
+    'src.builtin': 'Original', 'src.local': 'Meus modelos', 'src.pack': 'Comunidade',
+    'pack.importBtn': 'Importar pacote', 'pack.mineBtn': 'Meus pacotes',
+    'pk.title': 'Importar pacote de modelos', 'pk.close': 'Fechar', 'pk.dropBig': 'Escolher arquivo .lumpack',
+    'pk.dropSmall': 'ou arraste o arquivo para cá · até 12 MB · confira a prévia antes de instalar',
+    'pk.reading': 'Lendo e verificando o pacote…', 'pk.author': 'Autor', 'pk.contact': 'Contato', 'pk.license': 'Licença',
+    'pk.install': 'Instalar', 'pk.installing': 'Instalando…', 'pk.cancel': 'Cancelar', 'pk.other': 'Escolher outro arquivo',
+    'mp.title': 'Meus pacotes', 'mp.loading': 'Carregando…', 'mp.retry': 'Tentar novamente',
+    'mp.empty': 'Nenhum pacote instalado. Clique em Importar pacote para adicionar modelos de um arquivo .lumpack.',
+    'mp.view': 'Visualizar', 'mp.hide': 'Ocultar', 'mp.remove': 'Remover', 'mp.export': 'Exportar pacote',
+    'ex.title': 'Exportar seus modelos para um arquivo .lumpack', 'ex.pick': 'Escolher itens', 'ex.name': 'Nome do pacote',
+    'ex.author': 'Autor', 'ex.go': 'Baixar .lumpack', 'ex.busy': 'Exportando…',
+    'picked.none': 'Nenhum modelo selecionado. Escolha um dos modelos à esquerda.',
+    'picked.count': (v) => `${v.n} modelo(s) selecionado(s)`, 'picked.clear': 'Limpar seleção',
+    'viewer.close': 'Fechar', 'compose.h': 'Conteúdo', 'compose.label': 'Texto do vídeo',
+    'compose.charsTail': '/4000 caracteres · inclua o nome do canal e a chamada para ação, se houver',
+    'rw.btn': 'Reescrever roteiro', 'rw.btnBusy': 'Reescrevendo', 'rw.hint': 'A IA adapta seu conteúdo aos campos do modelo e à duração escolhida, preservando números, nome do canal e chamada para ação.',
+    'rw.busy': 'Reescrevendo…', 'rw.needOne': 'Escolha primeiro um modelo', 'rw.needText': 'Digite o conteúdo primeiro (mínimo de 10 caracteres)',
+    'rw.use': 'Usar esta versão', 'rw.drop': 'Descartar', 'rw.undo': 'Desfazer',
+    'dur.label': 'Duração', 'dur.range': '(3 segundos a 10 minutos)', 'dur.presets': 'Durações rápidas',
+    'dur.hint': 'Digite os segundos (90) ou minutos:segundos (1:30).',
+    'dur.errEmpty': 'Informe a duração, por exemplo 8 ou 1:30', 'dur.errFmt': 'Digite os segundos (90) ou minutos:segundos (1:30)',
+    'dur.errMin': 'Mínimo de 3 segundos', 'dur.errMax': 'Máximo de 10 minutos (10:00)',
+    'unit.sec': 'segundos', 'unit.min': 'min', 'unit.hour': 'horas',
+    'audio.aria': 'Áudio', 'mode.label': 'Responsável pela criação das cenas', 'mode.auto': 'Automático', 'mode.manual': 'Agente externo',
+    'model.label': 'Modelo de IA para criar as cenas', 'model.auto': 'Automático (por modelo)',
+    'model.opus': 'Opus (melhor resultado, maior custo)', 'model.sonnet': 'Sonnet (equilibrado)', 'model.haiku': 'Haiku (menor custo)',
+    'runAt.label': 'Agendar criação', 'runAt.opt': '(deixe em branco para criar agora)', 'runAt.clear': 'Limpar',
+    'go.build': (v) => v.n > 1 ? `Criar ${v.n} vídeos` : 'Criar vídeo',
+    'go.schedule': (v) => v.n > 1 ? `Agendar ${v.n} vídeos` : 'Agendar vídeo',
+    'go.sending': 'Enviando', 'go.needTpl': 'Escolha um modelo primeiro', 'go.needText': 'O texto precisa ter pelo menos 10 caracteres',
+    'jobs.h': 'Seus vídeos', 'jobs.empty': 'Ainda não há vídeos. Escolha um modelo, cole seu texto e clique em <b>Criar vídeo</b>.',
+    'jobs.less': 'Mostrar menos', 'st.scheduled': 'Agendado', 'st.queued': 'Na fila', 'st.generating': 'IA criando as cenas',
+    'st.previewing': 'Gerando prévia', 'st.rendering': 'Renderizando', 'st.done': 'Concluído', 'st.error': 'Erro',
+    'job.building': 'Criando…', 'job.waitScene': 'Aguardando cenas', 'job.noImage': 'Ainda sem imagem',
+    'job.mp4': 'Baixar MP4', 'job.preview': 'Prévia de 16 quadros', 'job.rerender': 'Renderizar novamente', 'job.render': 'Renderizar',
+    'ap.title': 'Áudio', 'ap.loadingOpts': 'Carregando opções…', 'ap.stop': 'Parar prévia', 'ap.making': 'Gerando prévia',
+    'ap.music': 'Música de fundo', 'ap.voice': 'Narração', 'ap.sfx': 'Efeitos sonoros sincronizados com o movimento',
+    'ap.pickMusic': 'Escolha um estilo musical específico para ouvir a prévia.',
+    'ap.pickVoice': 'Escolha uma voz específica para ouvir a prévia.', 'ap.mix': 'Remixar áudio',
+    'ap.mixing': 'Mixando áudio…', 'ap.done': 'Concluído. Reproduzindo a versão mais recente.', 'ap.loading': 'Carregando…',
+    'vc.title': 'Minhas vozes', 'vc.add': '+ Adicionar voz', 'vc.loading': 'Carregando suas vozes…',
+    'vc.loadErr': 'Não foi possível carregar suas vozes.', 'vc.retry': 'Tentar novamente',
+    'vc.empty': 'Você ainda não tem vozes. Envie ou grave de 10 segundos a 3 minutos de fala para o aplicativo aprender sua voz e narrar seus vídeos.',
+    'vc.ready': 'Pronta', 'vc.error': 'Erro', 'vc.play': 'Ouvir amostra de {name}', 'vc.stop': 'Parar',
+    'vc.rename': 'Renomear voz {name}', 'vc.delete': 'Excluir voz {name}', 'vc.save': 'Salvar', 'vc.cancel': 'Cancelar',
+    'vc.create': 'Criar voz', 'vc.sending': 'Enviando… {pct}%',
+    'ed.setupH': 'O recurso de edição de vídeo não está instalado', 'ed.install': 'Instalar agora', 'ed.installing': 'Instalando…',
+    'ed.music': 'Música de fundo', 'ed.noMusic': 'Sem música', 'ed.musicFile': 'Enviar minha própria música…',
+    'ed.notes': 'Instruções adicionais', 'ed.draft': 'Rascunho rápido (legendas simples, cerca de 1 minuto mais rápido)',
+    'ed.go': 'Criar', 'ed.empty': 'Escolha um vídeo à esquerda e clique em Criar.', 'ed.delete': 'Excluir esta edição',
+    'ed.listH': 'Suas edições', 'ed.waitTurn': 'Aguardando na fila', 'ed.revising': 'Revisando', 'ed.err': 'Erro',
+    'ed.mp4': 'Baixar MP4', 'ed.uploading': 'Enviando {p}%',
+    'lp.open': 'Criar modelo a partir de vídeo', 'lp.title': 'Criar um modelo a partir de um vídeo',
+    'lp.back': 'Voltar', 'lp.close': 'Fechar', 'lp.loadErr': 'Não foi possível carregar o rascunho. Tente novamente mais tarde.',
+    'lp.noDrafts': 'Ainda não há rascunhos.', 'lp.new': 'Começar com um novo vídeo', 'lp.drop': 'Solte um vídeo aqui',
+    'lp.dropHint': 'ou clique para escolher · mp4, mov, webm · 4 segundos a 3 minutos · até 200 MB',
+    'lp.change': 'Trocar vídeo', 'lp.name': 'Nome do modelo', 'lp.optional': '(opcional)', 'lp.cat': 'Categoria',
+    'lp.note': 'Sobre este vídeo', 'lp.consent': 'Este vídeo é meu ou será usado apenas como referência de estilo de edição. Não copiarei personagens, marcas, músicas ou imagens de terceiros.',
+    'lp.go': 'Começar', 'lp.uploading': 'Enviando vídeo', 'lp.started': 'Vídeo recebido. Analisando…', 'lp.savedH': 'Salvo em Meus modelos',
+    'cr.title': 'Novo projeto', 'cr.backStep': 'Etapa anterior', 'cr.s1': 'Vídeo', 'cr.s2': 'Estilo de edição', 'cr.s3': 'Criar',
+    'cr.yourClip': 'Seu vídeo', 'cr.changeClip': 'Trocar vídeo', 'cr.noClip': 'Nenhum vídeo selecionado. Arraste um arquivo para a área ao lado.',
+    'cr.h1': 'Escolha um vídeo', 'cr.sub1': 'Vídeo falando para a câmera. A IA remove pausas, cria legendas, aplica zoom e elementos gráficos.',
+    'cr.h2': 'Escolha o estilo de edição', 'cr.sub2': 'Cada estilo define cortes, legendas e elementos gráficos. Você pode alterá-lo depois.',
+    'cr.h3': 'Criando', 'cr.open': 'Abrir Studio', 'cr.another': 'Criar outro vídeo', 'cr.next': 'Próximo: estilo de edição',
+    'st.back': 'Voltar à lista', 'st.undo': 'Desfazer (Ctrl+Z)', 'st.redo': 'Refazer (Ctrl+Shift+Z)',
+    'st.publishing': 'Publicando', 'st.published': 'Versão r{n} publicada. Exibindo a nova versão.',
+    'st.resetAsk': 'Descartar todas as alterações ainda não publicadas?', 'st.play': 'Reproduzir', 'st.del': 'Excluir',
+    'st.readOnly': 'Visualizando uma versão antiga: somente leitura. Selecione a versão mais recente para editar.',
+    'ratio.label': 'Proporção', 'glang.label': 'Idioma das instruções do modelo', 'glang.opt': '(qual versão a IA vai ler)',
+    'glang.auto': 'Automático', 'glang.vi': 'Vietnamita', 'glang.en': 'Inglês', 'log.btn': 'Registro',
+    'log.title': 'Registro', 'log.close': 'Fechar registro', 'log.download': 'Baixar .txt',
+    'log.loading': 'Lendo o registro…', 'log.empty': 'Ainda não há linhas no registro.',
+    'log.okDone': 'Esta tarefa terminou sem erros.', 'log.why.network': 'Sem conexão ou não foi possível acessar o servidor.',
+  };
+  const pt = { ...en, ...PT_TRANSLATIONS };
+
   // Chuỗi tiếng Việt cố định do server trả cho giao diện (nhãn tuỳ chọn, bước dựng). Không gồm lỗi, tên mẫu, kiểu edit.
   const SRV_EN = {
     'Tự chọn theo mẫu': 'Auto (by template)', 'Không nhạc': 'No music',
@@ -1674,7 +1767,7 @@
     [/^(\d+) chỉ số lệch$/, '$1 measures off'],
   ];
 
-  const TABLE = { vi, en };
+  const TABLE = { vi, en, pt };
   const KEY = 'lumreels.lang';
   let lang = 'vi';
   try { lang = localStorage.getItem(KEY) || ''; } catch { lang = ''; }
@@ -1723,7 +1816,7 @@
     t, srv, set, apply, extend,
     get lang() { return lang; },
     /** Locale cho toLocaleString. */
-    get locale() { return lang === 'vi' ? 'vi-VN' : 'en-GB'; },
+    get locale() { return lang === 'vi' ? 'vi-VN' : lang === 'pt' ? 'pt-BR' : 'en-GB'; },
   };
 
   document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-lang]'); if (b) set(b.dataset.lang); });
