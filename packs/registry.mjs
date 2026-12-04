@@ -12,6 +12,8 @@ export const TEMPLATES_DIR = path.join(ROOT, 'templates');
 export const GUIDANCE_DIR = path.join(TEMPLATES_DIR, 'guidance');
 /** Bản dịch tiếng Anh của guidance mẫu gốc (cùng tên file <id>.md). Chỉ mẫu gốc; gói/nháp không có bản dịch. */
 export const GUIDANCE_EN_DIR = path.join(TEMPLATES_DIR, 'guidance-en');
+/** Traduções brasileiras do guidance dos modelos nativos. */
+export const GUIDANCE_PT_DIR = path.join(TEMPLATES_DIR, 'guidance-pt');
 export const STYLES_DIR = path.join(ROOT, 'edit-styles');
 
 /** Gốc dữ liệu người dùng (cùng chỗ với ~/.lumreels/voices). Đổi bằng LUMREELS_HOME. Đọc lại mỗi lần (test đổi env). */
@@ -150,16 +152,21 @@ export function readGuidance(ref) {
   return t?.file ? fs.readFileSync(t.file, 'utf8') : null;
 }
 /**
- * Guidance theo ngôn ngữ chữ trên màn: {md, lang} | null.
- * lang 'en' + mẫu gốc có templates/guidance-en/<id>.md → bản Anh; PT-BR và các mẫu chưa dịch dùng bản Việt làm tham chiếu phong cách.
- * Luật ngôn ngữ trong generator/prompt.mjs vẫn bắt buộc chữ trên video theo ngôn ngữ nội dung người dùng.
+ * Guidance pelo idioma do conteúdo: prioriza tradução própria; usa inglês como fallback
+ * antes do vietnamita para PT-BR, evitando misturar instruções vietnamitas no prompt.
+ * Pacotes instalados continuam usando o guidance validado que acompanha o pacote.
  */
 export function readGuidanceLang(ref, lang = 'vi') {
   const t = resolveTemplate(ref);
   if (!t?.file) return null;
-  if (lang === 'en' && t.source === 'builtin') {
-    const en = path.join(GUIDANCE_EN_DIR, `${t.ref}.md`);
-    if (fs.existsSync(en)) return { md: fs.readFileSync(en, 'utf8'), lang: 'en' };
+  if (t.source === 'builtin' && (lang === 'pt' || lang === 'en')) {
+    const dir = lang === 'pt' ? GUIDANCE_PT_DIR : GUIDANCE_EN_DIR;
+    const translated = path.join(dir, `${t.ref}.md`);
+    if (fs.existsSync(translated)) return { md: fs.readFileSync(translated, 'utf8'), lang };
+    if (lang === 'pt') {
+      const en = path.join(GUIDANCE_EN_DIR, `${t.ref}.md`);
+      if (fs.existsSync(en)) return { md: fs.readFileSync(en, 'utf8'), lang: 'en' };
+    }
   }
   return { md: fs.readFileSync(t.file, 'utf8'), lang: 'vi' };
 }
@@ -168,7 +175,7 @@ export function listTemplates() {
   const out = loadCatalog().map((t) => ({
     ref: t.id, id: t.id, name: t.name, blurb: t.blurb || '', category: t.category, genre: t.genre, technique: t.technique, difficulty: t.difficulty,
     narration: t.narration, source: 'builtin', restricted: isRestrictedSource('builtin'), hasGuidance: fs.existsSync(path.join(GUIDANCE_DIR, `${t.id}.md`)),
-    hasEn: fs.existsSync(path.join(GUIDANCE_EN_DIR, `${t.id}.md`)),
+    hasEn: fs.existsSync(path.join(GUIDANCE_EN_DIR, `${t.id}.md`)), hasPt: fs.existsSync(path.join(GUIDANCE_PT_DIR, `${t.id}.md`)),
   }));
   for (const man of listPacks()) {
     for (const it of man.items || []) {
