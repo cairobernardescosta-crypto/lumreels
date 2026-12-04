@@ -71,7 +71,7 @@
   <aside class="compose" aria-labelledby="h-compose">
     <div class="sticky">
       <h2 id="h-compose"><span class="step">2</span><span data-i18n="compose.h">Nội dung</span></h2>
-      <div id="picked" class="picked empty">Chưa chọn mẫu. Bấm 1 mẫu sáng màu bên trái.</div>
+      <div id="picked" class="picked empty" data-i18n="picked.none">Chưa chọn mẫu. Bấm 1 mẫu sáng màu bên trái.</div>
       <div class="field-head">
         <label class="field" for="content" data-i18n="compose.label">Nội dung video</label>
         <button type="button" id="rewrite" class="ghost" disabled aria-describedby="rwHint">
@@ -81,7 +81,7 @@
       </div>
       <textarea id="content" rows="7" maxlength="4000" data-i18n-placeholder="compose.ph" placeholder="Ví dụ: Mỗi tháng bỏ 3 triệu vào quỹ chỉ số, lãi giả định 10%/năm, sau 20 năm có bao nhiêu? Kênh: Lumfin. CTA: Theo dõi để biết thêm mẹo tiền"></textarea>
       <div class="hint"><span id="chars">0</span><span data-i18n="compose.charsTail">/4000 ký tự · ghi luôn tên kênh và CTA nếu có</span></div>
-      <div class="hint" id="rwHint">Viết lại kịch bản: AI xếp nội dung vào đúng ô của mẫu đang chọn và thời lượng bên dưới, giữ nguyên số liệu, tên kênh, CTA.</div>
+      <div class="hint" id="rwHint" data-i18n="rw.hint">Viết lại kịch bản: AI xếp nội dung vào đúng ô của mẫu đang chọn và thời lượng bên dưới, giữ nguyên số liệu, tên kênh, CTA.</div>
       <div id="rwBox" class="rw" hidden aria-live="polite"></div>
 
       <label class="field" for="duration"><span data-i18n="dur.label">Thời lượng</span> <span class="opt" data-i18n="dur.range">(3 giây – 10 phút)</span></label>
@@ -95,7 +95,7 @@
           <button type="button" class="pre" data-dur="60">60s</button>
         </div>
       </div>
-      <div class="hint" id="durHint">Gõ số giây (90) hoặc phút:giây (1:30).</div>
+      <div class="hint" id="durHint" data-i18n="dur.hint">Gõ số giây (90) hoặc phút:giây (1:30).</div>
       <div class="warn" id="durWarn" hidden></div>
       <span class="field" id="ratioLbl"><span data-i18n="ratio.label">Khung hình</span> <span class="opt" id="ratioSize">1080×1920</span></span>
       <div class="ratios" role="radiogroup" aria-labelledby="ratioLbl" aria-describedby="ratioHint">
@@ -143,7 +143,7 @@
       <p class="err" id="formErr" role="alert"></p>
       <button id="go" class="go" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>
-        <span>Dựng video</span>
+        <span data-i18n="go.build">Dựng video</span>
       </button>
     </div>
   </aside>
@@ -234,8 +234,8 @@
           <p class="cr-sub" data-i18n="cr.sub1">Video nói trước máy, tiếng Việt. AI cắt khoảng lặng, làm phụ đề, zoom và đồ hoạ.</p>
           <div class="drop" id="edDrop" role="button" tabindex="0" aria-label="Chọn hoặc kéo thả video" data-i18n-aria="ed.dropAria">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-            <span class="big">Kéo thả video vào đây</span>
-            <span class="small">hoặc bấm để chọn · mp4, mov, mkv… tối đa 2 GB · nói trước máy, tiếng Việt</span>
+            <span class="big" data-i18n="ed.dropBig">Kéo thả video vào đây</span>
+            <span class="small" data-i18n="ed.dropSmall">ou clique para selecionar · mp4, mov, mkv… até 2 GB · vídeo falando para a câmera, em português</span>
           </div>
           <label class="sr" for="edVideo" data-i18n="ed.fileLabel">File video</label><input type="file" id="edVideo" accept="video/*,.mkv,.mov" hidden />
           <div class="cr-listh"><h2 data-i18n="ed.listH">Các bản đã dựng</h2><span class="cr-count mono" id="crCount"></span></div>
@@ -274,7 +274,7 @@
       <p class="err" id="edErr" role="alert"></p>
       <button id="edGo" class="btn pri cr-go" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3.5l1.8 5.2 5.2 1.8-5.2 1.8L11 17.5l-1.8-5.2L4 10.5l5.2-1.8zM19 15v5M16.5 17.5h5"/></svg>
-        <span>Dựng video</span>
+        <span data-i18n="ed.go">Dựng vídeo</span>
       </button>
     </div>
   </div>
