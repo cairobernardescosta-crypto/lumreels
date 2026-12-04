@@ -11,33 +11,70 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const git = (args, timeout = 15000) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', timeout, windowsHide: true });
+export const TRUSTED_REPOSITORY = 'https://github.com/cairobernardescosta-crypto/lumreels.git';
+const gitAt = (cwd, args, timeout = 15000) => spawnSync('git', args, { cwd, encoding: 'utf8', timeout, windowsHide: true });
+const git = (args, timeout = 15000) => gitAt(ROOT, args, timeout);
 
-export function checkUpdate({ fetch = true } = {}) {
-  if (!fs.existsSync(path.join(ROOT, '.git'))) return { ok: false, reason: 'Không phải bản clone git (tải zip?), không tự kiểm được bản mới' };
-  if (git(['--version'], 5000).status !== 0) return { ok: false, reason: 'Máy chưa có git' };
-  const up = git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], 5000);
-  if (up.status !== 0) return { ok: false, reason: 'Nhánh hiện tại không theo dõi nhánh nào trên GitHub' };
-  if (fetch) {
-    const f = git(['fetch', '--quiet', '--no-tags'], 20000);
-    if (f.status !== 0) return { ok: false, reason: 'Không kết nối được GitHub (mất mạng?)' };
-  }
-  const behind = Number(git(['rev-list', '--count', 'HEAD..@{u}']).stdout.trim()) || 0;
-  const ahead = Number(git(['rev-list', '--count', '@{u}..HEAD']).stdout.trim()) || 0;
-  const dirty = git(['status', '--porcelain', '--untracked-files=no']).stdout.trim().length > 0;
-  const changes = behind ? git(['log', '--format=%s', '-n', '8', 'HEAD..@{u}']).stdout.trim().split(/\r?\n/).filter(Boolean) : [];
-  return { ok: true, behind, ahead, dirty, upstream: up.stdout.trim(), changes, checkedAt: new Date().toISOString() };
+export function normalizeGitRemote(value = '') {
+  return String(value).trim()
+    .replace(/^git@github\.com:/i, 'https://github.com/')
+    .replace(/^ssh:\/\/git@github\.com\//i, 'https://github.com/')
+    .replace(/^git\+https:\/\//i, 'https://')
+    .replace(/\.git\/?$/i, '')
+    .replace(/\/$/, '')
+    .toLowerCase();
+}
+export function isTrustedUpdateRemote(value, trustedRepo = TRUSTED_REPOSITORY) {
+  return !!value && normalizeGitRemote(value) === normalizeGitRemote(trustedRepo);
+}
+export function isAllowedUpdateBranch(branch, allowNonMain = process.env.LUMREELS_ALLOW_NON_MAIN_UPDATE === '1') {
+  return branch === 'main' || (allowNonMain && /^[A-Za-z0-9._/-]+$/.test(branch));
 }
 
-export function applyUpdate(log = console.log) {
-  const before = git(['rev-parse', 'HEAD']).stdout.trim();
-  const pull = git(['pull', '--ff-only', '--quiet'], 120000);
+export function checkUpdate({ fetch = true, root = ROOT, trustedRepo = TRUSTED_REPOSITORY, allowNonMain } = {}) {
+  if (!fs.existsSync(path.join(root, '.git'))) return { ok: false, reason: 'Não é uma instalação Git, não é possível verificar atualizações' };
+  const run = (args, timeout = 15000) => gitAt(root, args, timeout);
+  if (run(['--version'], 5000).status !== 0) return { ok: false, reason: 'Máquina sem Git' };
+  const remote = run(['remote', 'get-url', 'origin'], 5000);
+  if (remote.status !== 0 || !isTrustedUpdateRemote(remote.stdout.trim(), trustedRepo)) {
+    return { ok: false, reason: 'Origem do repositório não corresponde ao fork oficial configurado; atualização automática bloqueada' };
+  }
+  const current = run(['branch', '--show-current'], 5000);
+  const branch = current.stdout.trim();
+  if (current.status !== 0 || !branch || !isAllowedUpdateBranch(branch, allowNonMain)) {
+    return { ok: false, reason: 'Atualização automática permitida somente na branch main; branches de desenvolvimento exigem autorização explícita' };
+  }
+  const upstream = run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], 5000);
+  if (upstream.status !== 0 || upstream.stdout.trim() !== `origin/${branch}`) {
+    return { ok: false, reason: 'A branch atual não acompanha a branch correspondente do remoto origin' };
+  }
+  if (fetch) {
+    const f = run(['fetch', '--quiet', '--no-tags', 'origin'], 20000);
+    if (f.status !== 0) return { ok: false, reason: 'Não foi possível buscar atualizações do fork configurado' };
+  }
+  const target = `origin/${branch}`;
+  const behind = Number(run(['rev-list', '--count', `HEAD..${target}`]).stdout.trim()) || 0;
+  const ahead = Number(run(['rev-list', '--count', `${target}..HEAD`]).stdout.trim()) || 0;
+  const dirty = run(['status', '--porcelain', '--untracked-files=no']).stdout.trim().length > 0;
+  const changes = behind ? run(['log', '--format=%s', '-n', '8', `HEAD..${target}`]).stdout.trim().split(/\r?\n/).filter(Boolean) : [];
+  return { ok: true, branch, behind, ahead, dirty, upstream: upstream.stdout.trim(), changes, checkedAt: new Date().toISOString() };
+}
+
+export function applyUpdate(log = console.log, options = {}) {
+  const root = options.root || ROOT;
+  const state = checkUpdate({ ...options, root, fetch: false });
+  if (!state.ok) return { ok: false, error: state.reason };
+  if (state.dirty || state.ahead) return { ok: false, error: 'Há alterações locais ou commits próprios; atualização automática bloqueada' };
+  if (!state.behind) return { ok: true, files: 0 };
+  const run = (args, timeout = 15000) => gitAt(root, args, timeout);
+  const before = run(['rev-parse', 'HEAD']).stdout.trim();
+  const pull = run(['pull', '--ff-only', '--quiet', 'origin', state.branch], 120000);
   if (pull.status !== 0) return { ok: false, error: (pull.stderr || pull.stdout || '').trim().slice(-400) };
-  const changed = git(['diff', '--name-only', before, 'HEAD']).stdout.split(/\r?\n/);
+  const changed = run(['diff', '--name-only', before, 'HEAD']).stdout.split(/\r?\n/);
   if (changed.some((f) => f === 'package.json' || f === 'package-lock.json')) {
-    log('Thư viện thay đổi, đang chạy npm install…');
-    const npm = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32', timeout: 15 * 60 * 1000 });
-    if (npm.status !== 0) return { ok: false, error: 'npm install lỗi, chạy tay: npm install' };
+    log('Dependências alteradas, executando npm install…');
+    const npm = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32', timeout: 15 * 60 * 1000 });
+    if (npm.status !== 0) return { ok: false, error: 'npm install falhou. Execute npm install manualmente.' };
   }
   return { ok: true, files: changed.filter(Boolean).length };
 }

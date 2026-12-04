@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { detectLang, voiceLang, DEFAULT_VOICE_EN } from '../engine/audio/voice.mjs';
+import { detectLang, voiceLang, DEFAULT_VOICE_EN, DEFAULT_VOICE_PT } from '../engine/audio/voice.mjs';
 import { isCloneVoice } from '../engine/audio/voice-store.mjs';
 import crypto from 'node:crypto';
 import { readGuidanceLang, wrapUntrusted } from '../packs/registry.mjs';
@@ -44,7 +44,7 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 function audioRule(a, content = '') {
   if (!a || typeof a !== 'object') return '';
   const r = [];
-  // ngôn ngữ lời đọc: giọng cụ thể → theo giọng; "auto" → đoán từ nội dung (có dấu tiếng Việt → vi, không thì en)
+  // idioma da narração: voz explícita define o idioma; auto usa a detecção de conteúdo (pt, vi ou en)
   const lang = a.voice && a.voice !== 'auto' && a.voice !== 'none' ? voiceLang(a.voice) : detectLang(content);
   if (a.music === 'none') r.push('KHÔNG nhạc nền: `"music": null`');
   else if (a.music && a.music !== 'auto') r.push(`nhạc nền dùng đúng \`"style": "${a.music}"\``);
@@ -53,6 +53,7 @@ function audioRule(a, content = '') {
   else if (a.voice && a.voice !== 'auto') r.push(`CÓ lời đọc (kể cả mẫu không có narration), \`"speaker": "${a.voice}"\`: 1–3 câu ngắn bám nội dung trên màn hình, câu cuối nói tên thương hiệu/CTA nếu có`);
   if (isCloneVoice(a.voice)) r.push('lời đọc viết bằng TIẾNG VIỆT (giọng nhân bản của người dùng chỉ đọc tiếng Việt), kể cả khi nội dung là tiếng Anh');
   else if (a.voice !== 'none' && lang === 'en') r.push(`lời đọc (nếu có) viết bằng TIẾNG ANH, ~2,7 từ/giây${a.voice === 'auto' || !a.voice ? `, \`"speaker": "${DEFAULT_VOICE_EN}"\`` : ''}`);
+  else if (a.voice !== 'none' && lang === 'pt') r.push(`narração (se houver) em português brasileiro natural, com números, moeda e porcentagens no padrão do Brasil${a.voice === 'auto' || !a.voice ? `, \`"speaker": "${DEFAULT_VOICE_PT}"\`` : ''}`);
   return r.length ? `  - Người dùng đã chọn âm thanh: ${r.join('; ')}.
 ` : '';
 }
@@ -110,22 +111,22 @@ export function slimGuidance(guidance, D) {
   }));
 }
 
-/** Ngôn ngữ chữ trên màn = ngôn ngữ nội dung người dùng (có dấu tiếng Việt → vi, còn lại en). Độc lập với giọng đọc. */
+/** Ngôn ngữ chữ trên màn hình, độc lập với giọng đọc được chọn. */
 export function screenLang(job) {
   return detectLang(job?.content);
 }
 
-/** Lựa chọn bản guidance của người dùng: auto (theo ngôn ngữ nội dung) | vi | en. Job cũ không có trường → auto. */
-export const GUIDANCE_LANGS = ['auto', 'vi', 'en'];
+/** Ngôn ngữ guidance: auto | vi | en | pt. PT-BR dùng guidance tiếng Việt làm tham chiếu cho tới khi có bản dịch. */
+export const GUIDANCE_LANGS = ['auto', 'vi', 'en', 'pt'];
 export function normGuidanceLang(v) {
   const s = String(v ?? 'auto').trim().toLowerCase() || 'auto';
-  if (!GUIDANCE_LANGS.includes(s)) throw new Error(`guidanceLang không hợp lệ: ${v} (auto|vi|en)`);
+  if (!GUIDANCE_LANGS.includes(s)) throw new Error(`guidanceLang không hợp lệ: ${v} (auto|vi|en|pt)`);
   return s;
 }
 
 /**
  * Guidance cho job: {md, lang: ngôn ngữ bản guidance thực nạp, want: bản người dùng muốn, screen: ngôn ngữ chữ trên màn} | null.
- * Chữ trên màn LUÔN theo ngôn ngữ nội dung; job.guidanceLang chỉ đổi bản guidance AI đọc (en mà mẫu chưa dịch → bản Việt).
+ * Chữ trên màn LUÔN theo ngôn ngữ nội dung; PT-BR usa a guidance vietnamita como referência até existir uma versão traduzida.
  */
 export function pickGuidance(job) {
   const screen = screenLang(job);
@@ -137,13 +138,19 @@ export function pickGuidance(job) {
 
 /** Câu soát chữ ở bước Tự kiểm / vòng duyệt (api.mjs). */
 export function screenTextCheck(lang) {
-  return lang === 'en'
-    ? 'mọi chữ trên màn là TIẾNG ANH (không còn chữ tiếng Việt nào, kể cả nhãn cố định), không bị cắt'
-    : 'chữ tiếng Việt đủ dấu không bị cắt';
+  if (lang === 'en') return 'every on-screen word is natural ENGLISH, with no Vietnamese or Portuguese leftovers, and nothing is clipped';
+  if (lang === 'pt') return 'todo o texto na tela está em PORTUGUÊS DO BRASIL natural, sem trechos em vietnamita ou inglês, e sem cortes';
+  return 'chữ tiếng Việt đủ dấu không bị cắt';
 }
 
-/** Luật ngôn ngữ chữ trên màn khi nó khác bản guidance (hoặc nội dung tiếng Anh). guidanceLang 'vi' + screen 'en' = đường dự phòng. */
+/** Regras para manter o idioma do texto na tela independente do idioma da guidance. */
 export function screenLangRule(screen, guidanceLang) {
+  if (screen === 'pt') return `
+## Idioma do texto na tela: PORTUGUÊS DO BRASIL (esta regra prevalece sobre as demais)
+- O conteúdo do usuário está em português brasileiro. Todo texto visível deve ser escrito em português do Brasil natural, incluindo títulos, rótulos, botões, unidades, legendas e textos desenhados em canvas/SVG/3D.
+- Não deixe palavras em vietnamita ou inglês que tenham vindo dos exemplos da orientação. Use a orientação abaixo apenas como referência de estilo, ritmo e composição. Preserve nomes de marcas e valores fornecidos pelo usuário.
+- Os valores de brief.json também devem estar em português brasileiro; mantenha os nomes técnicos das chaves exigidas pela orientação.
+`;
   if (screen !== 'en') {
     return guidanceLang === 'en' ? `
 ## Ngôn ngữ chữ trên màn: TIẾNG VIỆT (luật này thắng mọi chỗ khác trong đề)
@@ -201,7 +208,7 @@ ${job.content}
 ${screenLangRule(lang, picked.lang)}
 ## Các bước (làm đúng thứ tự)
 1. Đọc kỹ GUIDANCE (dưới) và AUTHORING (dưới).
-2. Rút "ô nội dung" theo §3 của guidance từ nội dung người dùng. ${lang === 'en' ? 'Viết TIẾNG ANH (xem mục "Ngôn ngữ chữ trên màn").' : 'Viết tiếng Việt đủ dấu.'} Ô nào cần số thì TÍNH THẬT (ghi công thức + giả định). Ghi \`brief.json\`:
+2. Rút "ô nội dung" theo §3 của guidance từ nội dung người dùng. ${lang === 'en' ? 'Write in natural English (see the on-screen language rule).' : lang === 'pt' ? 'Escreva em português brasileiro natural (consulte a regra de idioma na tela).' : 'Viết tiếng Việt đủ dấu.'} Ô nào cần số thì TÍNH THẬT (ghi công thức + giả định). Ghi \`brief.json\`:
    \`{ "templateId": "${job.templateId}", "durationS": ${D}, "slots": { <tên ô>: <giá trị> }, "calc": { "formula": "...", "assumptions": "...", "checks": "..." }, "notes": "chỗ phải rút gọn/đoán" }\`
    Nội dung thiếu ô bắt buộc thì tự đặt hợp lý và ghi vào notes. Không bịa số liệu thực tế (giá, lãi suất thật) — dùng đúng số người dùng đưa, còn lại ghi "giả định".
 3. Viết \`scene/index.html\` theo AUTHORING (khung bắt buộc, mọi khung là hàm của t, chỉ dùng ./lib, không gọi mạng) và GUIDANCE §4–§8. ${scaleNote}

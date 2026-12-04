@@ -1,7 +1,7 @@
 ﻿# LumReels: bộ cài một chạm cho Windows 10/11.
 #   Bấm đúp LumReels-Setup.cmd, hoặc trong PowerShell:
 #     powershell -ExecutionPolicy Bypass -File install\windows\install.ps1 [-DryRun] [-NoLaunch]
-#     powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/install.ps1 | iex"
+#     powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cairobernardescosta-crypto/lumreels/main/install/windows/install.ps1 | iex"
 # Làm gì: kiểm rồi cài thiếu (qua winget) Node 22+, ffmpeg, Google Chrome, Git → clone/cập nhật mã vào
 #   %LOCALAPPDATA%\LumReels\app → npm install → shortcut "LumReels" ở Desktop + Start Menu → mở app.
 # Chạy lại an toàn: thứ đã có thì bỏ qua, mã đã clone thì chỉ cập nhật.
@@ -15,7 +15,7 @@ param(
   [switch]$NoLaunch,
   [switch]$NoShortcut,
   [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'LumReels\app'),
-  [string]$Repo = 'https://github.com/lumtekvn/lumreels.git',
+  [string]$Repo = 'https://github.com/cairobernardescosta-crypto/lumreels.git',
   [string]$Ref = ''
 )
 
@@ -73,6 +73,30 @@ function Invoke-Native([string]$tag, [string]$exe, [string[]]$argv) {
 }
 
 # Tag phát hành mới nhất (v*) trên GitHub, hoặc '' nếu chưa có tag nào / không đọc được.
+function Normalize-GitRemote([string]$value) {
+  $s = ([string]$value).Trim()
+  $s = $s -replace '^git@github\.com:', 'https://github.com/'
+  $s = $s -replace '^ssh://git@github\.com/', 'https://github.com/'
+  $s = $s -replace '^git\+https://', 'https://'
+  $s = $s -replace '\.git/?$', ''
+  return $s.TrimEnd('/').ToLowerInvariant()
+}
+
+function Test-InstallOrigin {
+  $r = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'remote', 'get-url', 'origin')
+  if ($r.code -ne 0 -or -not $r.out.Count) {
+    Say 'fail' 'Bản cài hiện tại không có remote origin hợp lệ' 'Không tự thay remote. Hãy sao lưu dữ liệu và chọn thư mục cài đặt riêng.'
+    return $false
+  }
+  $actual = ([string]$r.out[-1]).Trim()
+  if ((Normalize-GitRemote $actual) -ne (Normalize-GitRemote $Repo)) {
+    Say 'fail' "Remote origin hiện tại không khớp với -Repo đã chọn: $actual" 'Đã chặn cập nhật để tránh tải nhầm dự án. Hãy kiểm tra -Repo hoặc chọn thư mục khác.'
+    return $false
+  }
+  Say 'ok' "Remote origin đã được xác nhận: $actual"
+  return $true
+}
+
 function Get-LatestTag {
   $r = Invoke-Native 'git' 'git' @('ls-remote', '--tags', '--refs', '--sort=-v:refname', $Repo, 'v*')
   if ($r.code -ne 0) { return '' }
@@ -258,14 +282,18 @@ function Invoke-Main {
   $isGit = Test-Path -LiteralPath (Join-Path $InstallDir '.git')
   $isEmpty = -not (Test-Path -LiteralPath $InstallDir) -or -not (Get-ChildItem -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue | Select-Object -First 1)
   if ($isGit) {
+    if (-not (Test-InstallOrigin)) { return 1 }
     if ($DryRun) { Say 'plan' ("Đã có ở $InstallDir → sẽ cập nhật " + $(if ($want) { "về $want (git fetch + checkout)" } else { '(git pull --ff-only)' })) }
     else {
       if ($want) {
         $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'fetch', '--quiet', '--tags', 'origin')
         if ($c.code -eq 0) { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'checkout', '--quiet', $want) }
         # -Ref là tên nhánh: checkout xong thì kéo bản mới của nhánh đó
-        if ($c.code -eq 0 -and (Invoke-Native 'git' 'git' @('-C', $InstallDir, 'symbolic-ref', '-q', 'HEAD')).code -eq 0) { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'pull', '--ff-only', '--quiet') }
-      } else { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'pull', '--ff-only') }
+        if ($c.code -eq 0) {
+          $branch = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'symbolic-ref', '--quiet', '--short', 'HEAD')
+          if ($branch.code -eq 0 -and $branch.out.Count) { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'pull', '--ff-only', '--quiet', 'origin', ([string]$branch.out[-1]).Trim()) }
+        }
+      } else { $c = Invoke-Native 'git' 'git' @('-C', $InstallDir, 'pull', '--ff-only', 'origin', 'main') }
       if ($c.code -eq 0) { Say 'ok' ("Đã cập nhật mã ở $InstallDir" + $(if ($want) { " ($want)" } else { '' })) }
       else { Say 'warn' 'Không cập nhật được (máy có sửa tay hoặc mất mạng), dùng bản đang có' "Tự gộp: cd `"$InstallDir`"; git stash; git pull; git stash pop" }
     }

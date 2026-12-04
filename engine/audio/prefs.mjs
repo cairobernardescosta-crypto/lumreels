@@ -3,7 +3,7 @@
 // "auto" = để AI chọn theo §9 guidance và viết scene/audio.json. Lúc trộn, tuỳ chọn cố định ghi đè audio.json.
 import { spawnSync } from 'node:child_process';
 import { MUSIC_STYLES, MUSIC_LIST } from './music.mjs';
-import { DEFAULT_VOICE, DEFAULT_VOICE_EN, voiceLang, detectLang, isKokoroVoice, edgeVoiceFor } from './voice.mjs';
+import { DEFAULT_VOICE, DEFAULT_VOICE_EN, DEFAULT_VOICE_PT, voiceLang, detectLang, isKokoroVoice, edgeVoiceFor } from './voice.mjs';
 import { isCloneVoice, readClone, listClones } from './voice-store.mjs';
 
 const PY = process.env.LUMREELS_PYTHON || 'python';
@@ -31,11 +31,14 @@ export const EDGE_VOICES = [
   { id: 'edge:en-US-AndrewNeural', name: 'Andrew (US, nam, edge-tts)', gender: 'nam', region: 'US', style: 'cần mạng', engine: 'edge', lang: 'en' },
   { id: 'edge:en-GB-SoniaNeural', name: 'Sonia (UK, nữ, edge-tts)', gender: 'nữ', region: 'UK', style: 'cần mạng', engine: 'edge', lang: 'en' },
   { id: 'edge:en-GB-RyanNeural', name: 'Ryan (UK, nam, edge-tts)', gender: 'nam', region: 'UK', style: 'cần mạng', engine: 'edge', lang: 'en' },
+  { id: 'edge:pt-BR-FranciscaNeural', name: 'Francisca (Brasil, nữ, edge-tts)', gender: 'nữ', region: 'Brasil', style: 'cần mạng', engine: 'edge', lang: 'pt' },
+  { id: 'edge:pt-BR-AntonioNeural', name: 'Antônio (Brasil, nam, edge-tts)', gender: 'nam', region: 'Brasil', style: 'cần mạng', engine: 'edge', lang: 'pt' },
 ];
 export const VOICE_SAMPLE_TEXT = 'Xin chào, đây là giọng đọc thử của Lumfin.';
 export const VOICE_SAMPLE_TEXT_EN = 'Hi there, this is a voice sample from Lumfin. Save twelve percent more every month.';
+export const VOICE_SAMPLE_TEXT_PT = 'Olá, esta é uma demonstração de voz em português do Brasil. Economize dez por cento hoje.';
 /** Câu nghe thử theo ngôn ngữ của giọng. */
-export const sampleTextFor = (voice) => (voiceLang(voice) === 'en' ? VOICE_SAMPLE_TEXT_EN : VOICE_SAMPLE_TEXT);
+export const sampleTextFor = (voice) => (voiceLang(voice) === 'en' ? VOICE_SAMPLE_TEXT_EN : voiceLang(voice) === 'pt' ? VOICE_SAMPLE_TEXT_PT : VOICE_SAMPLE_TEXT);
 export { voiceLang, detectLang };
 
 const hasPyModule = (m) => spawnSync(PY, ['-c', `import importlib.util,sys;sys.exit(0 if importlib.util.find_spec('${m}') else 1)`], { windowsHide: true, timeout: 20000 }).status === 0;
@@ -46,8 +49,8 @@ export function ttsAvailable(refresh = false) {
   return tools;
 }
 
-/** Giọng mặc định cho 1 ngôn ngữ ('vi' | 'en'). */
-export const defaultVoiceFor = (lang) => (lang === 'en' ? DEFAULT_VOICE_EN : DEFAULT_VOICE);
+/** Giọng mặc định cho 1 ngôn ngữ ('vi' | 'en' | 'pt'). */
+export const defaultVoiceFor = (lang) => (lang === 'en' ? DEFAULT_VOICE_EN : lang === 'pt' ? DEFAULT_VOICE_PT : DEFAULT_VOICE);
 
 /** { engine, speaker, lang } cho 1 giá trị voice. VieNeu/Kokoro không có trên máy → rơi về edge-tts cùng ngôn ngữ, cùng giới. */
 export function voiceEngine(voice) {
@@ -131,16 +134,17 @@ export function audioOptions() {
   const hints = [
     t.vieneu ? null : `Cài giọng đọc: pip install vieneu${t.edge ? ' (đang dùng edge-tts, cần mạng)' : ' (hoặc pip install edge-tts)'}`,
     t.kokoro ? null : `Cài giọng Anh: pip install kokoro soundfile${t.edge ? ' (đang dùng edge-tts, cần mạng)' : ''}`,
+    t.edge ? null : 'Cài Edge TTS để dùng giọng tiếng Bồ Đào Nha Brazil: pip install edge-tts (cần mạng)',
   ].filter(Boolean);
   return {
     music: [{ id: 'auto', name: 'Tự chọn theo mẫu' }, { id: 'none', name: 'Không nhạc' }, ...MUSIC_LIST.map((m) => ({ id: m.name, name: m.name, desc: m.desc }))],
-    // giọng có `lang` ('vi' | 'en'): UI nhóm theo <optgroup>. "auto" = đoán ngôn ngữ từ nội dung (có dấu tiếng Việt → vi).
+    // giọng có `lang` ('vi' | 'en' | 'pt'): UI nhóm theo <optgroup>. "auto" = đoán ngôn ngữ từ nội dung.
     voices: [{ id: 'auto', name: 'Theo mẫu (chỉ đọc khi mẫu có lời)' }, { id: 'none', name: 'Không lời đọc' },
-      ...(t.vieneu ? cloneVoices() : []), ...(t.vieneu ? VIENEU_VOICES : []), ...edge('vi'), ...(t.kokoro ? KOKORO_VOICES : []), ...edge('en')],
-    langs: [{ id: 'vi', name: 'Tiếng Việt' }, { id: 'en', name: 'English' }],
+      ...(t.vieneu ? cloneVoices() : []), ...(t.vieneu ? VIENEU_VOICES : []), ...edge('vi'), ...(t.kokoro ? KOKORO_VOICES : []), ...edge('en'), ...edge('pt')],
+    langs: [{ id: 'vi', name: 'Tiếng Việt' }, { id: 'en', name: 'English' }, { id: 'pt', name: 'Português (Brasil)' }],
     vieneu: t.vieneu, kokoro: t.kokoro, edgeTts: t.edge,
     hint: hints.length ? hints.join(' · ') : null,
     hints,
-    sampleText: VOICE_SAMPLE_TEXT, sampleTextEn: VOICE_SAMPLE_TEXT_EN,
+    sampleText: VOICE_SAMPLE_TEXT, sampleTextEn: VOICE_SAMPLE_TEXT_EN, sampleTextPt: VOICE_SAMPLE_TEXT_PT,
   };
 }

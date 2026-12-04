@@ -8,7 +8,7 @@ chcp 65001 >nul
 set "PS1=%~dp0install.ps1"
 if not exist "%PS1%" (
   set "PS1=%TEMP%\lumreels-install.ps1"
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/install.ps1' -OutFile $env:TEMP\lumreels-install.ps1"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/cairobernardescosta-crypto/lumreels/main/install/windows/install.ps1' -OutFile $env:TEMP\lumreels-install.ps1"
   if errorlevel 1 (
     echo.
     echo [X] Khong tai duoc bo cai tu GitHub. Kiem tra mang roi bam dup lai.

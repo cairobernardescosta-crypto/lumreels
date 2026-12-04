@@ -1,11 +1,11 @@
 <p align="center">
-  <a href="https://reels.lumtek.net"><img src="docs/img/readme/banner-en.jpg" alt="LumReels: type your content, pick a style, AI codes the scene and renders a 9:16 video" width="100%"></a>
+  <a href="https://github.com/cairobernardescosta-crypto/lumreels"><img src="docs/img/readme/banner-en.jpg" alt="LumReels: type your content, pick a style, AI codes the scene and renders a 9:16 video" width="100%"></a>
 </p>
 
 <p align="center"><b>English</b> · <a href="README.vi.md">Tiếng Việt</a></p>
 
 <p align="center">
-  <a href="https://reels.lumtek.net"><img alt="Browse the styles" src="https://img.shields.io/badge/browse_styles-reels.lumtek.net-ff4f6d?style=for-the-badge"></a>
+  <a href="https://github.com/cairobernardescosta-crypto/lumreels"><img alt="Browse the styles" src="https://img.shields.io/badge/browse_styles-GitHub-ff4f6d?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-a46bff?style=for-the-badge"></a>
   <img alt="Node 22+" src="https://img.shields.io/badge/node-22%2B-3c873a?style=for-the-badge&logo=node.js&logoColor=white">
   <img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-111?style=for-the-badge">
@@ -13,7 +13,7 @@
 
 <p align="center">
   <b>LumReels</b> turns a piece of text into a 1080×1920 vertical video in one of 100+ visual styles, with new styles added every week.<br>
-  No stock footage and no drag-and-drop templates. The AI reads a written description of the style and <b>codes a brand-new HTML/SVG/WebGL scene</b> for your content. Then it renders an MP4 with music, sound effects and an English or Vietnamese voice-over.
+  No stock footage and no drag-and-drop templates. The AI reads a written description of the style and <b>codes a brand-new HTML/SVG/WebGL scene</b> for your content. Then it renders an MP4 with music, sound effects and an English, Vietnamese or Brazilian Portuguese voice-over.
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 |---|---|
 | 🎬 **100+ styles** | Faceless explainers, ads and mixed-media: cosmic shaders, low-poly 3D, paper cut-outs, 8-bit pixel art, risograph, terminal UIs… Each style is a text file (palette, fonts, layout, beat-by-beat timing), not a video. |
 | ✍️ **AI writes the scene** | Claude writes a fresh scene for every piece of content, then checks its own preview frames and fixes what it sees. A **Rewrite script** button fits your text into the style's slots. |
-| 🔊 **Sound included** | 6 music styles and ~30 sound effects, all synthesized and synced to the motion. English voices come from Kokoro and Vietnamese voices from VieNeu, both running locally with edge-tts as fallback. Mixed to −14 LUFS. Swap music or voice without re-rendering the picture. |
+| 🔊 **Sound included** | 6 music styles and ~30 sound effects, all synthesized and synced to the motion. English voices use Kokoro, Vietnamese voices use VieNeu, and Brazilian Portuguese voices use Edge TTS (online). Mixed to −14 LUFS. Swap music or voice without re-rendering the picture. |
 | 🧩 **Many styles at once** | Turn on **Pick multiple**, choose up to 12 styles, type your content once: one video per style (also `POST /api/jobs/batch`, `--template 009,045`, MCP `templateIds`). |
 | 🤖 **Built for AI agents** | MCP server, CLI and REST. Claude, Codex or any agent can create a video, submit a scene, preview, render, schedule, and drop the MP4 into a Google Drive folder. |
 | ⏱️ **3 seconds to 10 minutes** | Type `90` or `1:30`. Long videos are split into scenes, and every frame is a pure function of time, so renders are deterministic. |
@@ -39,31 +39,33 @@
 ## Style library
 
 <p align="center">
-  <a href="https://reels.lumtek.net"><img src="docs/img/readme/mau.jpg" alt="Grid of LumReels styles" width="100%"></a>
-  <br><sub>Every style has been test-rendered with LumReels itself. Click to watch them with sound on <a href="https://reels.lumtek.net">reels.lumtek.net</a>.</sub>
+  <a href="https://github.com/cairobernardescosta-crypto/lumreels"><img src="docs/img/readme/mau.jpg" alt="Grid of LumReels styles" width="100%"></a>
+  <br><sub>Every style has been test-rendered with LumReels itself. Browse the source and style library in <a href="https://github.com/cairobernardescosta-crypto/lumreels">the GitHub repository</a>.</sub>
 </p>
 
 ## Install
 
 ### Windows: one file, double-click
 
-1. Download [`LumReels-Setup.cmd`](https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.cmd) from the [latest release](https://github.com/lumtekvn/lumreels/releases/latest) and double-click it.
+1. Download [`LumReels-Setup.cmd`](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest/download/LumReels-Setup.cmd) from the [latest release](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest) and double-click it.
 2. The installer checks for and installs what is missing through `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (anything already there is skipped). It then fetches LumReels into `%LOCALAPPDATA%\LumReels\app`, runs `npm install`, adds a **LumReels** shortcut to the Desktop and Start Menu, and opens the app.
 3. On first launch the **System check** screen opens: paste an Anthropic key or sign in to Claude Code, then click **Make your first video**.
 
 Or paste one command into PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cairobernardescosta-crypto/lumreels/main/install/windows/install.ps1 | iex"
 ```
 
 - No admin rights needed when a package has a per-user build (`winget --scope user`); Node and Chrome may ask for admin once.
-- The installer takes the **latest release tag** (`v*`); with no tag yet it uses `main` and prints a warning. Pin another version with `-Ref v0.2.0` (tag, commit or branch).
-- Safe to re-run: an existing install only moves to that `-Ref` and runs `npm install`. Check only, install nothing: `LumReels-Setup.cmd -DryRun`.
+- The installer takes the **latest release tag** (`v*`); with no tag yet it uses `main` and prints a warning. Tag-based installs stay pinned, so re-run the installer to move to a newer release. The automatic updater runs only on the fork's `main` branch. Pin another version with `-Ref v0.2.0` (tag, commit or branch).
+- Safe to re-run: an existing install is updated only when its `origin` matches this fork; the installer then moves to that `-Ref` and runs `npm install`. A clone from another repository is left untouched and the installer stops. Check only, install nothing: `LumReels-Setup.cmd -DryRun`.
 - Log: `%LOCALAPPDATA%\LumReels\install.log`. No `winget` on the machine: install **App Installer** from the Microsoft Store and run it again.
 - Uninstall: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Rendered videos move to `~/.lumreels/backup-…`; keys and voices in `~/.lumreels` stay unless you add `-Purge`.
 
-**For maintainers:** the installer only sees a new version once a `v*` tag exists on GitHub. To release: bump `version` in `package.json`, commit to `main`, then
+**For maintainers:** the installer only sees a new version once a `v*` tag exists on GitHub.
+
+**Fork checks:** run `npm run test:guards` to verify the updater's trusted-remote and branch rules, the installer guard, PT-BR voice handling and prompt language rules. The installer check is static; validate PowerShell installation separately on Windows. To release: bump `version` in `package.json`, commit to `main`, then
 `git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Use `vX.Y.Z` (the installer sorts by version, so `v0.10.0` beats `v0.9.0`).
 
 ### Manual install (macOS, Linux, or by hand on Windows)
@@ -71,13 +73,13 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lum
 You need **Node 22+**, **ffmpeg** and **Google Chrome**.
 
 ```bash
-git clone https://github.com/lumtekvn/lumreels.git
+git clone https://github.com/cairobernardescosta-crypto/lumreels.git
 cd lumreels
 npm install      # copies three/gsap and 25 font families
 npm start        # opens http://127.0.0.1:4400
 ```
 
-`npm start` checks GitHub for a newer version first and offers to update (`git pull` + `npm install` when dependencies changed). The UI also shows a banner when an update is available. Skip with `LUMREELS_SKIP_UPDATE=1`, auto-accept with `LUMREELS_AUTO_UPDATE=1`.
+`npm start` checks `origin/main` only after confirming that `origin` points to this fork. Local changes, private commits and development branches block automatic updates. If dependencies changed, it runs `npm install`. Skip with `LUMREELS_SKIP_UPDATE=1`, auto-accept with `LUMREELS_AUTO_UPDATE=1`.
 
 Pick a style, type your content, choose length, music and voice, then hit **Create video**. The web UI is in Vietnamese for now; the API, CLI and MCP tools work with content in any language.
 
@@ -106,7 +108,7 @@ If the Anthropic key is wrong or revoked (401/403) and Claude Code is available,
 ```bash
 pip install kokoro soundfile   # English voices, runs locally
 pip install vieneu             # Vietnamese voices, runs locally
-pip install edge-tts           # online fallback for both
+pip install edge-tts           # online voices and fallback, including PT-BR
 ```
 
 ## Connect an AI agent
@@ -156,4 +158,4 @@ The detailed docs are in Vietnamese for now. Machine translation handles them we
 
 [MIT](LICENSE). Rendering by [HyperFrames](https://www.npmjs.com/package/hyperframes) (Apache-2.0); fonts under OFL; English TTS by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0). The repo ships no reference videos. Each style is only a written description, and all on-screen text comes from your content. Third-party licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-<p align="center"><sub>Made by Lumtek · Vietnam</sub></p>
+<p align="center"><sub>Community-maintained fork</sub></p>

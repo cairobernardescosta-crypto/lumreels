@@ -1,11 +1,11 @@
 <p align="center">
-  <a href="https://reels.lumtek.net"><img src="docs/img/readme/banner.jpg" alt="LumReels: gõ nội dung, chọn 1 mẫu phong cách, AI viết cảnh bằng code và xuất video dọc 9:16" width="100%"></a>
+  <a href="https://github.com/cairobernardescosta-crypto/lumreels"><img src="docs/img/readme/banner.jpg" alt="LumReels: gõ nội dung, chọn 1 mẫu phong cách, AI viết cảnh bằng code và xuất video dọc 9:16" width="100%"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · <b>Tiếng Việt</b></p>
 
 <p align="center">
-  <a href="https://reels.lumtek.net"><img alt="Xem các mẫu" src="https://img.shields.io/badge/xem_m%E1%BA%ABu-reels.lumtek.net-ff4f6d?style=for-the-badge"></a>
+  <a href="https://github.com/cairobernardescosta-crypto/lumreels"><img alt="Xem các mẫu" src="https://img.shields.io/badge/xem_m%E1%BA%ABu-GitHub-ff4f6d?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-a46bff?style=for-the-badge"></a>
   <img alt="Node 22+" src="https://img.shields.io/badge/node-22%2B-3c873a?style=for-the-badge&logo=node.js&logoColor=white">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-s%E1%BA%B5n_s%C3%A0ng-111?style=for-the-badge">
@@ -13,7 +13,7 @@
 
 <p align="center">
   <b>LumReels</b> biến một đoạn chữ thành video dọc 1080×1920 theo một trong hơn 100 mẫu phong cách (mỗi tuần thêm mẫu mới).<br>
-  Không cắt ghép footage, không kho template kéo thả: AI đọc bản mô tả phong cách rồi <b>viết một cảnh HTML/SVG/WebGL mới</b>, máy render ra MP4 có nhạc, tiếng động và giọng đọc tiếng Việt hoặc tiếng Anh.
+  Không cắt ghép footage, không kho template kéo thả: AI đọc bản mô tả phong cách rồi <b>viết một cảnh HTML/SVG/WebGL mới</b>, máy render ra MP4 có nhạc, tiếng động và giọng đọc tiếng Việt, tiếng Anh hoặc tiếng Bồ Đào Nha Brazil.
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 |---|---|
 | 🎬 **Hơn 100 mẫu phong cách** | Faceless, quảng cáo, đa phong cách: shader vũ trụ, 3D low-poly, giấy cắt, pixel 8-bit, risograph, terminal… Mỗi mẫu là một file mô tả bằng chữ (màu, font, bố cục, nhịp theo giây), không kèm video gốc. |
 | ✍️ **AI viết cảnh, không ghép template** | Claude viết cảnh mới cho từng nội dung, tự xem ảnh xem thử và sửa. Nút **Viết lại kịch bản** xếp chữ của bạn vào đúng ô của mẫu. |
-| 🔊 **Âm thanh trọn gói** | 6 kiểu nhạc nền, ~30 tiếng động gắn theo chuyển động, giọng đọc tiếng Việt (VieNeu) và tiếng Anh (Kokoro), đều chạy trên máy, dự phòng edge-tts; chuẩn −14 LUFS. Đổi nhạc/giọng không phải dựng lại hình. |
+| 🔊 **Âm thanh trọn gói** | 6 kiểu nhạc nền, ~30 tiếng động gắn theo chuyển động, giọng đọc tiếng Việt (VieNeu), tiếng Anh (Kokoro) và tiếng Bồ Đào Nha Brazil (Edge TTS, cần mạng); chuẩn −14 LUFS. Đổi nhạc/giọng không phải dựng lại hình. |
 | 🧩 **Nhiều mẫu một lần** | Bật **Chọn nhiều mẫu**, chọn tối đa 12 mẫu, gõ nội dung một lần: mỗi mẫu ra 1 video (cả `POST /api/jobs/batch`, `--template 009,045`, MCP `templateIds`). |
 | 🤖 **Cho AI agent gọi thẳng** | MCP server, CLI và REST. Claude, Codex hay agent bất kỳ: tạo video, gửi cảnh, xem thử, render, hẹn giờ, chép MP4 ra Google Drive. |
 | ⏱️ **3 giây tới 10 phút** | Gõ `90` hoặc `1:30`. Video dài tự chia cảnh, mỗi khung là hàm thuần theo thời gian nên render ổn định. |
@@ -39,31 +39,33 @@
 ## Thư viện mẫu
 
 <p align="center">
-  <a href="https://reels.lumtek.net"><img src="docs/img/readme/mau.jpg" alt="Lưới mẫu phong cách của LumReels" width="100%"></a>
-  <br><sub>Mẫu nào cũng đã dựng thử bằng chính LumReels. Bấm để xem video có tiếng trên <a href="https://reels.lumtek.net">reels.lumtek.net</a>.</sub>
+  <a href="https://github.com/cairobernardescosta-crypto/lumreels"><img src="docs/img/readme/mau.jpg" alt="Lưới mẫu phong cách của LumReels" width="100%"></a>
+  <br><sub>Mẫu nào cũng đã dựng thử bằng chính LumReels. Xem mã nguồn và thư viện mẫu tại <a href="https://github.com/cairobernardescosta-crypto/lumreels">kho mã GitHub của dự án</a>.</sub>
 </p>
 
 ## Cài đặt
 
 ### Windows: một file, bấm đúp
 
-1. Tải [`LumReels-Setup.cmd`](https://github.com/lumtekvn/lumreels/releases/latest/download/LumReels-Setup.cmd) ở [bản phát hành mới nhất](https://github.com/lumtekvn/lumreels/releases/latest), bấm đúp.
+1. Tải [`LumReels-Setup.cmd`](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest/download/LumReels-Setup.cmd) ở [bản phát hành mới nhất](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest), bấm đúp.
 2. Bộ cài tự kiểm và cài thứ còn thiếu qua `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (thứ đã có thì bỏ qua), tải LumReels vào `%LOCALAPPDATA%\LumReels\app`, chạy `npm install`, tạo shortcut **LumReels** ở Desktop và Start Menu rồi mở app.
 3. Lần đầu mở, màn **Kiểm tra máy** hiện ra: dán khoá Anthropic hoặc đăng nhập Claude Code, rồi bấm **Làm video đầu tiên**.
 
 Hoặc dán 1 lệnh vào PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lumtekvn/lumreels/main/install/windows/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cairobernardescosta-crypto/lumreels/main/install/windows/install.ps1 | iex"
 ```
 
 - Không cần quyền admin khi gói có bản cho riêng người dùng (`winget --scope user`); Node và Chrome có thể hỏi quyền admin một lần.
-- Bộ cài lấy **tag phát hành mới nhất** (`v*`); repo chưa có tag thì dùng `main` và in cảnh báo. Ghim bản khác: `-Ref v0.2.0` (tag, commit hoặc nhánh).
-- Chạy lại an toàn: bản đã cài thì chỉ cập nhật về đúng `-Ref` + `npm install`. Chỉ kiểm, không cài gì: `LumReels-Setup.cmd -DryRun`.
+- Bộ cài lấy **tag phát hành mới nhất** (`v*`); repo chưa có tag thì dùng `main` và in cảnh báo. Bản cài theo tag sẽ được ghim ở phiên bản đó, muốn lên bản mới thì chạy lại bộ cài. Tự cập nhật chỉ hoạt động khi cài từ nhánh `main` của fork. Ghim bản khác: `-Ref v0.2.0` (tag, commit hoặc nhánh).
+- Chạy lại an toàn: bộ cài chỉ cập nhật khi `origin` của bản hiện tại trùng với fork này. Nếu thư mục thuộc repo khác, bộ cài dừng và không tự đổi remote. Khi hợp lệ, nó cập nhật đúng `-Ref` rồi chạy `npm install`. Chỉ kiểm, không cài gì: `LumReels-Setup.cmd -DryRun`.
 - Log: `%LOCALAPPDATA%\LumReels\install.log`. Máy chưa có `winget`: cài **App Installer** từ Microsoft Store rồi chạy lại.
 - Gỡ: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Video đã dựng được chuyển sang `~/.lumreels/backup-…`; khoá và giọng trong `~/.lumreels` giữ nguyên, thêm `-Purge` để xoá cả.
 
-**Cho người phát hành (dev):** bộ cài chỉ thấy bản mới khi có tag `v*` trên GitHub. Phát hành: cập nhật `version` trong `package.json`, commit lên `main`, rồi
+**Cho người phát hành (dev):** bộ cài chỉ thấy bản mới khi có tag `v*` trên GitHub.
+
+**Kiểm tra fork:** chạy `npm run test:guards` để kiểm tra remote/branch của bộ cập nhật, bộ cài, giọng PT-BR và quy tắc ngôn ngữ prompt. Phần kiểm tra bộ cài hiện là kiểm tra mã tĩnh; cần thử cài PowerShell riêng trên Windows. Phát hành: cập nhật `version` trong `package.json`, commit lên `main`, rồi
 `git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Tag theo dạng `vX.Y.Z` (bộ cài sắp theo số phiên bản, `v0.10.0` mới hơn `v0.9.0`).
 
 ### Cài thủ công (macOS, Linux, hoặc tự làm trên Windows)
@@ -71,13 +73,13 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/lum
 Cần **Node 22+**, **ffmpeg** và **Google Chrome**.
 
 ```bash
-git clone https://github.com/lumtekvn/lumreels.git
+git clone https://github.com/cairobernardescosta-crypto/lumreels.git
 cd lumreels
 npm install      # tự chép three/gsap và 25 họ font tiếng Việt
 npm start        # mở http://127.0.0.1:4400
 ```
 
-`npm start` kiểm bản mới trên GitHub trước và hỏi có cập nhật không (`git pull`, tự `npm install` nếu thư viện đổi). Giao diện cũng hiện thông báo khi có bản mới. Bỏ qua: `LUMREELS_SKIP_UPDATE=1`; tự đồng ý: `LUMREELS_AUTO_UPDATE=1`.
+`npm start` chỉ kiểm tra cập nhật từ `origin/main` sau khi xác nhận remote là fork này. Máy có thay đổi cục bộ hoặc đang ở branch phát triển sẽ không tự cập nhật. Bỏ qua: `LUMREELS_SKIP_UPDATE=1`; tự đồng ý: `LUMREELS_AUTO_UPDATE=1`.
 
 Chọn mẫu → gõ nội dung → chọn thời lượng, nhạc, giọng → **Tạo video**.
 
@@ -101,7 +103,7 @@ Bấm **Xoá khoá trong app** thì quay về khoá ở mục 2 hoặc 3 (nếu 
 
 **Kiểm tra máy** (`GET /api/doctor`) liệt kê Node, ffmpeg, Chrome, ổ đĩa trống, AI dựng cảnh (bắt buộc) và khoá API, Claude Code, giọng đọc, Git, Ollama (tuỳ chọn), mỗi mục có cách sửa. Lần đầu mở app mà thiếu mục bắt buộc thì màn này tự hiện; đủ rồi mà chưa có video nào thì app hiện thẻ **Làm video đầu tiên** (mẫu 009, dọc 9:16, 10 giây, nội dung mẫu sẵn), bấm một nút là dựng.
 
-**Giọng đọc** là tuỳ chọn: `pip install vieneu` (tiếng Việt), `pip install kokoro soundfile` (tiếng Anh), đều chạy trên máy; `pip install edge-tts` để dự phòng qua mạng. Nhạc và tiếng động không cần cài gì thêm.
+**Giọng đọc** là tuỳ chọn: `pip install vieneu` (tiếng Việt, chạy trên máy), `pip install kokoro soundfile` (tiếng Anh, chạy trên máy), và `pip install edge-tts` (giọng trực tuyến, gồm cả tiếng Bồ Đào Nha Brazil). Nhạc và tiếng động không cần cài gì thêm.
 
 ## Nối với AI agent
 
@@ -150,4 +152,4 @@ Mỗi cảnh là một trang HTML khai báo `VideoScene.define({ duration, rende
 
 [MIT](LICENSE). Render bằng [HyperFrames](https://www.npmjs.com/package/hyperframes) (Apache-2.0); font OFL. Repo không kèm video tham chiếu: mẫu nào cũng chỉ là bản mô tả phong cách bằng chữ, mọi chữ trên video lấy từ nội dung của bạn. Giấy phép bên thứ ba (GSAP không phải MIT): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-<p align="center"><sub>Làm bởi Lumtek · Việt Nam</sub></p>
+<p align="center"><sub>Bản fork do cộng đồng duy trì</sub></p>

@@ -1,5 +1,5 @@
-// Giọng đọc. Tiếng Việt: VieNeu (chạy trên máy, mặc định) → edge-tts (dự phòng, cần mạng).
-// Tiếng Anh: Kokoro-82M (chạy trên máy) → edge-tts tiếng Anh (dự phòng).
+// Giọng đọc: tiếng Việt dùng VieNeu, tiếng Anh dùng Kokoro; PT-BR dùng Edge TTS (cần mạng).
+// VieNeu và Kokoro có thể chuyển sang Edge TTS làm dự phòng.
 // Mỗi câu ra 1 WAV 48 kHz mono đã cắt lặng đầu/cuối và đưa RMS về −16 dBFS; có cache theo nội dung.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,35 +12,52 @@ import { isCloneVoice, cloneRef } from './voice-store.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_VOICE = 'Hải Đăng';
 export const DEFAULT_VOICE_EN = 'af_heart';
+export const DEFAULT_VOICE_PT = 'edge:pt-BR-FranciscaNeural';
 const PY = process.env.LUMREELS_PYTHON || 'python';
 
 /** Giọng Kokoro: a/b = Mỹ/Anh, f/m = nữ/nam (af_heart, bm_george…). */
 export const isKokoroVoice = (v) => /^[ab][fm]_[a-z]+$/.test(String(v));
-/** Ngôn ngữ của 1 giọng: Kokoro và edge en-* → 'en', còn lại 'vi'. */
+/** Nhận diện ngôn ngữ của giọng đọc, bao gồm locale của Edge TTS. */
 export function voiceLang(v) {
   const s = String(v || '').replace(/^edge:/, '');
-  return isKokoroVoice(s) || /^en-[A-Z]{2}-/.test(s) ? 'en' : 'vi';
+  if (isKokoroVoice(s) || /^en-[A-Z]{2}-/i.test(s)) return 'en';
+  if (/^pt-[A-Z]{2}-/i.test(s)) return 'pt';
+  return 'vi';
 }
-// Chữ cái chỉ tiếng Việt có (không tính á/é/í… vì tiếng Tây Ban Nha/Pháp cũng có).
-const VI_CHARS = /[ăâđêôơưạảãấầẩẫậắằẳẵặẹẻẽếềểễệỉĩịọỏõốồổỗộớờởỡợụủũứừửữựỳỵỷỹ]/i;
-/** Đoán ngôn ngữ nội dung: có dấu tiếng Việt → 'vi', không thì 'en'. Trống → 'vi'. */
+const VI_UNIQUE = /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉĩịọỏốồổỗộớờởỡợụủũứừửữựỳỵỷỹ]/i;
+const PT_MARKS = /[çõãéíú]/i;
+const PT_WORDS = /\b(não|voc[eê]s?|tamb[eé]m|ent[aã]o|est[aã]o?|s[aã]o|a[cç][aã]o|informa[cç][aã]o|cora[cç][aã]o|promo[cç][aã]o|pre[cç]o|gr[aá]tis|conte[uú]do|sa[uú]de|neg[oó]cio|portugu[eê]s|amanh[aã]|ol[aá]|obrigad[oa]s?|v[ií]deo|sobre|empresa|oferta|desconto|produto|servi[cç]o|marca|vendas|clientes|dicas|saiba|aprenda|hoje|muito|bom|dia|favor|para|uma|seu|sua|vida|bela|feliz|dinheiro|trabalho|fam[ií]lia|hist[oó]ria|mundo|mercado|amor|pessoas|melhor|melhores|comece|conhe[cç]a|descubra|guia|passos|como|[eé]|est[aá]|[eé]st[aá]o?)\b/i;
+const VI_WORDS = /\b(xin|ch[aà]o|c[aá]m [oơ]n|v[aà]i|v[aà]o|m[oơ]i|ng[uư][oơ]i|b[aạ]n|ch[uú]ng|kh[oô]ng|c[uủ]a|v[aà]|v[oớ]i|[đd][uư][oơ]c|n[aà]y|r[aấ]t|t[oô]i|c[oô]ng ty|t[eê]n|n[oộ]i dung|s[aả]n ph[aẩ]m|kh[aá]ch h[aà]ng|d[iị]ch v[uụ]|gi[oớ]i thi[eệ]u|h[uư][oớ]ng d[aẫ]n|ng[uư][oơ]i|[đd]ang|m[oộ]t|nh[uư]ng|c[aá]c|tr[oơ]ng|[đd][eể]|n[eê]n|t[oố]t|gi[aá]|ti[eê]n|th[oơ]i gian|l[aà]|s[eẽ]|n[eê]u)\b/i;
+/** Detecção heurística para português brasileiro, vietnamita e inglês. Textos curtos podem exigir escolha manual. */
 export function detectLang(text) {
-  const s = String(text || '');
-  if (VI_CHARS.test(s)) return 'vi';
+  const s = String(text || '').trim();
+  if (!s) return 'vi';
+  if (VI_UNIQUE.test(s)) return 'vi';
+  if (PT_MARKS.test(s) || PT_WORDS.test(s)) return 'pt';
+  if (VI_WORDS.test(s)) return 'vi';
   return /[a-z]{2}/i.test(s) ? 'en' : 'vi';
 }
 
 // Cách đọc cho TTS; chữ trên màn hình giữ nguyên. "Lum phin" là cách duy nhất whisper nghe ra đúng "Lumfin" (đã thử 7 cách).
-const SAY = [
-  // founder chốt 28/11: LumReels = "Lum Riu", Lumtek = "Lum Tếch", linh vật LUM = "Lum"
-  [/\breels\.lumtek\.net\b/gi, 'riu chấm Lum Tếch chấm nét'],
+const BRAND_SAY = [
   [/\blumreels\b/gi, 'Lum Riu'],
-  [/\blumtek\b/gi, 'Lum Tếch'],
-  [/\blumfin\.net\b/gi, 'Lum phin chấm nét'],
-  [/\blumfin\b/gi, 'Lum phin'],
-  [/\blumi\b/gi, 'Lu mi'],
-  [/&/g, ' và '],
+  [/\blumtek\b/gi, 'Lum Téch'],
+  [/\blumfin\.net\b/gi, 'Lumfin ponto net'],
+  [/\blumfin\b/gi, 'Lumfin'],
+  [/\blumi\b/gi, 'Lumi'],
+];
+const SAY = [...BRAND_SAY, [/&/g, ' e '], [/(\d+(?:[.,]\d+)?)\s*%/g, '$1 por cento']];
+const SAY_VI = [
+  [/\blumreels\b/gi, 'Lum Riu'],
+  [/\blumtek\b/gi, 'Lum Tếch'], [/\blumfin\.net\b/gi, 'Lum phin chấm nét'],
+  [/\blumfin\b/gi, 'Lum phin'], [/\blumi\b/gi, 'Lu mi'], [/&/g, ' và '],
   [/(\d+(?:[.,]\d+)?)\s*%/g, '$1 phần trăm'],
+];
+const SAY_PT = [
+  ...BRAND_SAY, [/&/g, ' e '],
+  [/\bR\$\s?([\d.]+)(?:,(\d{1,2}))?/gi, (_, reais, cents) => `${reais.replace(/\./g, '')} reais${cents ? ` e ${cents} centavos` : ''}`],
+  [/\bUS\$\s?([\d,.]+)/gi, '$1 dólares'],
+  [/(\d+(?:[.,]\d+)?)\s*%/g, '$1 por cento'],
 ];
 
 // ---------- tiếng Anh: số, %, $, năm ----------
@@ -102,15 +119,17 @@ const SAY_EN = [
   [new RegExp(String.raw`\b(${NUM})\s?(bn|tn|[kKmMbB])\b`, 'g'), (_, n, m) => `${numToEnglish(n)} ${MULT[m]}`],
   [new RegExp(String.raw`(${NUM})`, 'g'), (_, n) => numToEnglish(n)],
 ];
-/** Chữ trên màn hình → chữ đưa vào TTS. lang 'en' đọc số/%, $, năm kiểu Anh; 'vi' giữ cách đọc tiếng Việt. */
+/** Chuẩn bị lời đọc cho TTS mà không thay đổi chữ hiển thị trên video. */
 export function toSpeech(text, lang = 'vi') {
   let s = String(text);
-  for (const [re, rep] of lang === 'en' ? SAY_EN : SAY) s = s.replace(re, rep);
+  const rules = lang === 'en' ? SAY_EN : lang === 'pt' ? SAY_PT : SAY_VI;
+  for (const [re, rep] of rules) s = s.replace(re, rep);
   return s.replace(/[*_#]/g, '').replace(/\s+/g, ' ').trim();
 }
 
 /** Giọng edge-tts tương ứng khi phải dự phòng. */
 const EDGE = { female: 'vi-VN-HoaiMyNeural', male: 'vi-VN-NamMinhNeural' };
+const EDGE_PT = { female: 'pt-BR-FranciscaNeural', male: 'pt-BR-AntonioNeural' };
 // Kokoro → edge-tts cùng giọng vùng + giới: a/b = Mỹ/Anh, f/m = nữ/nam.
 const EDGE_EN = { af: 'en-US-AvaMultilingualNeural', am: 'en-US-AndrewNeural', bf: 'en-GB-SoniaNeural', bm: 'en-GB-RyanNeural' };
 // Giọng nữ có sẵn của VieNeu v3 Turbo (còn lại là nam): Trúc Ly, Mai Anh, Thùy Dung, Ngọc Huyền, Ngọc Trân,
@@ -119,9 +138,11 @@ const FEMALE = /trúc ly|mai anh|thùy dung|ngọc|đoan|mỹ duyên|quỳnh anh
 /** Tên giọng edge-tts dùng khi dự phòng cho 1 giọng bất kỳ. */
 export function edgeVoiceFor(voice) {
   const v = String(voice || '');
-  if (/^[a-z]{2}-[A-Z]{2}-\w+Neural$/.test(v)) return v;
-  if (isKokoroVoice(v)) return EDGE_EN[v.slice(0, 2)];
-  return FEMALE.test(v) ? EDGE.female : EDGE.male;
+  const raw = v.replace(/^edge:/, '');
+  if (/^[a-z]{2}-[A-Z]{2}-\w+Neural$/.test(raw)) return raw;
+  if (isKokoroVoice(raw)) return EDGE_EN[raw.slice(0, 2)];
+  if (voiceLang(raw) === 'pt') return FEMALE.test(raw) ? EDGE_PT.female : EDGE_PT.male;
+  return FEMALE.test(raw) ? EDGE.female : EDGE.male;
 }
 
 async function toWav48(src, dst) {

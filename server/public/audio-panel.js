@@ -54,10 +54,10 @@
     const keep = keepLabel ? `<option value="">${esc(t('ap.keep'))}</option>` : '';
     const music = (opts?.music || [{ id: 'auto', name: 'Tự chọn theo mẫu' }]).map((m) =>
       `<option value="${esc(m.id)}" ${cur.music === m.id ? 'selected' : ''}>${esc(m.id === 'auto' || m.id === 'none' ? srv(m.name) : m.id + ' — ' + srv(m.desc || ''))}</option>`).join('');
-    // giọng nhóm theo ngôn ngữ (<optgroup> Tiếng Việt / English); auto/none đứng đầu, không nhóm.
-    // Giọng Anh đã có vùng + giới trong tên ("Heart (US, nữ)") nên chỉ thêm kiểu giọng.
+    // Giọng nhóm theo ngôn ngữ; auto/none đứng đầu, không nhóm.
+    // Tên giọng Anh và PT-BR đã có vùng + giới, nên chỉ thêm kiểu giọng.
     const vOpt = (v) => `<option value="${esc(v.id)}" ${cur.voice === v.id ? 'selected' : ''}>${esc(!v.engine ? srv(v.name)
-      : v.lang === 'en' ? `${srv(v.name)} · ${srv(v.style)}` : `${v.name} · ${srv(v.gender)}, ${srv(v.region)} · ${srv(v.style)}`)}</option>`;
+      : v.lang === 'en' || v.lang === 'pt' ? `${srv(v.name)} · ${srv(v.style)}` : `${v.name} · ${srv(v.gender)}, ${srv(v.region)} · ${srv(v.style)}`)}</option>`;
     const allV = opts?.voices || [{ id: 'auto', name: 'Theo mẫu (chỉ đọc khi mẫu có lời)' }];
     const langs = opts?.langs || [{ id: 'vi', name: 'Tiếng Việt' }, { id: 'en', name: 'English' }];
     // "Giọng của tôi" (giọng nhân bản, v.mine) đứng nhóm riêng, trước các nhóm ngôn ngữ

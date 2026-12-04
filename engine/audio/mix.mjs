@@ -86,7 +86,7 @@ export async function buildMix(sceneDir, { duration, workDir, log = console.log,
   const lines = (spec.voice?.lines || []).slice().sort((a, b) => a.t - b.t);
   let voice = [];
   if (lines.length) {
-    // thiếu speaker → giọng mặc định theo ngôn ngữ của lời (có dấu tiếng Việt → Hải Đăng, không thì af_heart);
+    // thiếu speaker → giọng mặc định theo ngôn ngữ nhận diện từ lời (vi, en hoặc pt-BR);
     // thiếu engine → suy từ tên giọng (af_heart → kokoro, edge:… → edge, còn lại vieneu; máy thiếu thì edge-tts)
     const speaker = spec.voice.speaker || defaultVoiceFor(detectLang(lines.map((l) => l.text).join(' ')));
     const ve = spec.voice.engine ? { engine: spec.voice.engine, speaker } : voiceEngine(speaker);

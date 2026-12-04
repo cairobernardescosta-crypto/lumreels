@@ -3,13 +3,13 @@
   "version": "0.3.0",
   "private": true,
   "license": "MIT",
-  "homepage": "https://reels.lumtek.net",
+  "homepage": "https://github.com/cairobernardescosta-crypto/lumreels",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lumtekvn/lumreels.git"
+    "url": "git+https://github.com/cairobernardescosta-crypto/lumreels.git"
   },
   "bugs": {
-    "url": "https://github.com/lumtekvn/lumreels/issues"
+    "url": "https://github.com/cairobernardescosta-crypto/lumreels/issues"
   },
   "type": "module",
   "description": "Nội dung chữ + mẫu video -> AI viết cảnh HTML -> MP4 dọc 1080x1920",
@@ -18,7 +18,8 @@
     "start": "node server/server.mjs",
     "postinstall": "node engine/setup.mjs",
     "make": "node cli.mjs make",
-    "jobs": "node cli.mjs list"
+    "jobs": "node cli.mjs list",
+    "test:guards": "node scripts/update-guard-check.mjs && node install/windows/installer-guard-check.mjs && node engine/audio/voice-language-check.mjs && node generator/prompt-language-check.mjs && node server/public/audio-pt-check.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -1641,6 +1641,7 @@
     'Tự chọn theo mẫu': 'Auto (by template)', 'Không nhạc': 'No music',
     'Theo mẫu (chỉ đọc khi mẫu có lời)': 'Template default (only if it has a script)', 'Không lời đọc': 'No voiceover',
     'Tiếng Việt': 'Vietnamese',
+    'Português (Brasil)': 'Portuguese (Brazil)', Brasil: 'Brazil',
     nam: 'male', 'nữ': 'female', 'Bắc': 'North', Trung: 'Central', Nam: 'South',
     'tự nhiên (mặc định)': 'natural (default)', 'kể chuyện, trầm': 'storytelling, deep', 'tự nhiên': 'natural', 'lầy': 'goofy',
     'tin tức': 'news', 'kể chuyện': 'storytelling', 'đọc truyện': 'audiobook', 'cần mạng': 'needs internet',
@@ -1667,6 +1668,8 @@
   const SRV_EN_PARTS = [
     ['Cài giọng đọc: ', 'Install voices: '], ['Cài giọng Anh: ', 'Install English voices: '],
     [' (đang dùng edge-tts, cần mạng)', ' (using edge-tts for now, needs internet)'], [' (hoặc pip install edge-tts)', ' (or pip install edge-tts)'],
+    ['Cài Edge TTS để dùng giọng tiếng Bồ Đào Nha Brazil: pip install edge-tts (cần mạng)', 'Install Edge TTS for Brazilian Portuguese voices: pip install edge-tts (internet required)'],
+    ['Brasil, ', 'Brazil, '],
     [/, nữ(?=[,)])/g, ', female'], [/, nam(?=[,)])/g, ', male'],
     [/^(\d+) chỉ số lệch$/, '$1 measures off'],
   ];

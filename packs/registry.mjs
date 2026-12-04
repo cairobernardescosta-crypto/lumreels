@@ -151,7 +151,8 @@ export function readGuidance(ref) {
 }
 /**
  * Guidance theo ngôn ngữ chữ trên màn: {md, lang} | null.
- * lang 'en' + mẫu gốc có templates/guidance-en/<id>.md → bản Anh; còn lại (kể cả gói/nháp) → đúng như readGuidance, lang 'vi'.
+ * lang 'en' + mẫu gốc có templates/guidance-en/<id>.md → bản Anh; PT-BR và các mẫu chưa dịch dùng bản Việt làm tham chiếu phong cách.
+ * Luật ngôn ngữ trong generator/prompt.mjs vẫn bắt buộc chữ trên video theo ngôn ngữ nội dung người dùng.
  */
 export function readGuidanceLang(ref, lang = 'vi') {
   const t = resolveTemplate(ref);
