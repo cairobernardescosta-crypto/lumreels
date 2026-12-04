@@ -419,7 +419,7 @@
       await loadJobs();
       document.getElementById('job-' + created[0].id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (e) {
-      $('#formErr').textContent = e.message + t('form.retry');
+      $('#formErr').textContent = I.srv(e.message) + t('form.retry');
     } finally {
       btn.classList.remove('busy'); updateWhen(); updateGo();
     }
