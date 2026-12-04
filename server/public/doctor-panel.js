@@ -383,7 +383,7 @@
       fvState = { ...fvState, sending: false, started: true };
       window.dispatchEvent(new Event('lumreels:jobs-reload'));
     } catch (e) {
-      fvState = { ...fvState, sending: false, err: e.message };
+      fvState = { ...fvState, sending: false, err: I.srv(e.message) };
     }
     renderCard();
     slot.querySelector('.fv-ok, .fv-err')?.focus?.();
