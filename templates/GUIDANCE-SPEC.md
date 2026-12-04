@@ -82,3 +82,26 @@ Mẫu tham khảo đã viết xong: `templates/guidance/009.md`.
 Nội dung người dùng tiếng Anh → `generator/prompt.mjs` nạp bản Anh nếu có (không có thì dùng bản Việt + luật "mọi chữ trên màn bằng tiếng Anh").
 Bản Anh giữ nguyên frontmatter (chỉ dịch `title`, `genre`), giữ nguyên tên ô §3, đủ 12 mục với tên: 1. One line · 2. Fits which content · 3. Content slots · 4. Visual style · 5. Layout · 6. Timeline · 7. Motion rules · 8. How to build in code · 9. Sound (suggested) · 10. When content runs longer than 8 seconds · 11. Don't · 12. Self-check.
 Kiểm: `node scripts/guidance-en.mjs check`. Dịch hàng loạt: `prep` → công cụ batch → `apply` (xem đầu file script).
+
+
+## Versão em português brasileiro (`templates/guidance-pt/<id>.md`)
+
+Quando o conteúdo do usuário estiver em português ou a opção de guidance PT-BR estiver selecionada, o gerador prioriza a versão brasileira do modelo nativo. A tradução deve preservar o frontmatter técnico, os identificadores dos campos da seção 3, os códigos de cor, os nomes de fontes, os caminhos, os tempos, as medidas e a sequência das 12 seções.
+
+Títulos obrigatórios das seções:
+1. Em uma frase
+2. Para quais conteúdos funciona
+3. Campos de conteúdo
+4. Estilo visual
+5. Composição
+6. Linha do tempo
+7. Regras de movimento
+8. Como construir com código
+9. Som (sugestão)
+10. Quando o conteúdo passar de 8 segundos
+11. O que evitar
+12. Conferência final
+
+A tradução deve usar português brasileiro natural, adaptar exemplos sem copiar marcas ou nomes das referências e manter instruções técnicas executáveis. Se ainda não existir arquivo PT-BR para um modelo nativo, o gerador usa a versão inglesa quando disponível e mantém a regra explícita de que todo texto renderizado deve estar em português brasileiro. Só usa a versão vietnamita como último fallback.
+
+A ausência de uma tradução PT-BR não deve ser apresentada como tradução concluída. A cobertura é medida pelo número de arquivos em `guidance-pt/` em relação aos modelos nativos do catálogo.
