@@ -38,7 +38,7 @@ for (const name of files) {
   const source = fs.readFileSync(path.join(sourceDir, name), 'utf8').replace(/\r\n/g, '\n');
   const fm = pt.match(/^---\n([\s\S]*?)\n---/);
   assert.ok(fm, 'Frontmatter ausente: ' + id);
-  assert.ok(new RegExp('^id:\\s*"' + id + '"$', 'm').test(fm[1]), 'ID do frontmatter incorreto: ' + id);
+  assert.ok(fm[1].split('\n').includes('id: "' + id + '"'), 'ID do frontmatter incorreto: ' + id);
   const headings = pt.split('\n').filter((line) => /^## /.test(line));
   const required = expected.map((title, index) => '## ' + (index + 1) + '. ' + title);
   assert.deepEqual(headings, required, 'Seções PT-BR incorretas: ' + id);
