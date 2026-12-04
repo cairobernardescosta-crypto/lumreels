@@ -2354,7 +2354,7 @@
     const changed = next !== lang;
     lang = next;
     try { localStorage.setItem(KEY, lang); } catch { /* bỏ qua */ }
-    document.documentElement.lang = lang;
+    document.documentElement.lang = lang === 'pt' ? 'pt-BR' : lang;
     apply();
     syncSwitch();
     if (changed) window.dispatchEvent(new CustomEvent('lumreels:lang', { detail: { lang } }));
@@ -2380,7 +2380,7 @@
   };
 
   document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-lang]'); if (b) set(b.dataset.lang); });
-  document.documentElement.lang = lang;
+  document.documentElement.lang = lang === 'pt' ? 'pt-BR' : lang;
   apply();
   syncSwitch();
 })();
