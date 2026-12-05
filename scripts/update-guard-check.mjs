@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 const updater = readFileSync(new URL('./update.mjs', import.meta.url), 'utf8');
 assert.match(updater, /\['ci', '--no-audit', '--no-fund'\]/);
 assert.match(updater, /npm ci falhou/);
+assert.doesNotMatch(updater, /npm install/);
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
