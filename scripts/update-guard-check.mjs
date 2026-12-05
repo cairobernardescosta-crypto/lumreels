@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // Testes locais do bloqueio de atualização. Não acessa a internet.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const updater = readFileSync(new URL('./update.mjs', import.meta.url), 'utf8');
+assert.match(updater, /\['ci', '--no-audit', '--no-fund'\]/);
+assert.match(updater, /npm ci falhou/);
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
