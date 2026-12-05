@@ -100,14 +100,14 @@ async function main() {
   if (r.behind > r.changes.length) console.log(`    • … và ${r.behind - r.changes.length} thay đổi khác`);
   if (r.dirty || r.ahead) {
     console.log(`\n  Máy có ${r.dirty ? 'file đã sửa tay' : ''}${r.dirty && r.ahead ? ' và ' : ''}${r.ahead ? 'commit riêng chưa có trên GitHub' : ''}, nên không tự cập nhật.`);
-    console.log('  Tự gộp bằng: git stash && git pull && git stash pop   (rồi npm install nếu cần)\n');
+    console.log('  Tự gộp bằng: git stash && git pull && git stash pop   (rồi npm ci nếu cần)\n');
     return;
   }
   const yes = argv.includes('--yes') || process.env.LUMREELS_AUTO_UPDATE === '1' || (process.stdin.isTTY ? await ask('\n  Cập nhật ngay trước khi chạy? [Y/n] ') : false);
-  if (!yes) { console.log('  Chạy bản hiện tại. Cập nhật sau bằng: git pull && npm install\n'); return; }
+  if (!yes) { console.log('  Chạy bản hiện tại. Cập nhật sau bằng: git pull && npm ci\n'); return; }
   const u = applyUpdate();
   if (u.ok) console.log(`  Đã cập nhật (${u.files} file). Đang khởi động bản mới…\n`);
-  else console.log(`  Cập nhật lỗi: ${u.error}\n  Chạy bản hiện tại. Cập nhật tay: git pull && npm install\n`);
+  else console.log(`  Cập nhật lỗi: ${u.error}\n  Chạy bản hiện tại. Cập nhật tay: git pull && npm ci\n`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
