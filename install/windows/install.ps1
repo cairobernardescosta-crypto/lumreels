@@ -1,7 +1,6 @@
 ﻿# LumReels: bộ cài một chạm cho Windows 10/11.
 #   Bấm đúp LumReels-Setup.cmd, hoặc trong PowerShell:
 #     powershell -ExecutionPolicy Bypass -File install\windows\install.ps1 [-DryRun] [-NoLaunch]
-#     powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cairobernardescosta-crypto/lumreels/main/install/windows/install.ps1 | iex"
 # Làm gì: kiểm rồi cài thiếu (qua winget) Node 22+, ffmpeg, Google Chrome, Git → clone/cập nhật mã vào
 #   %LOCALAPPDATA%\LumReels\app → npm ci → shortcut "LumReels" ở Desktop + Start Menu → mở app.
 # Chạy lại an toàn: thứ đã có thì bỏ qua, mã đã clone thì chỉ cập nhật.
