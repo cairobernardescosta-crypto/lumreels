@@ -255,8 +255,8 @@ const server = http.createServer(async (req, res) => {
     return send(res, 403, { error: 'origin không hợp lệ' });
   }
   try {
-    // Parse e decodifique a URL dentro do tratamento de erros: caminhos com escape inválido
-    // devem receber HTTP 400, sem rejeição não tratada no callback async do servidor.
+    // Phân tích URL bên trong try/catch: đường dẫn escape sai phải trả HTTP 400,
+    // không để lỗi decode tạo rejection không được xử lý trong callback async.
     const url = new URL(req.url, `http://${HOST}`);
     const p = decodeURIComponent(url.pathname);
     // ---- Nhật ký (server/logs.mjs): chỉ đọc, đã lọc bí mật ----
