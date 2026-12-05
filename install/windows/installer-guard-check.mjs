@@ -31,5 +31,8 @@ assert.match(source, /if \(\$want -and -not \(Test-InstallRef \$want\)\)/);
 assert.match(source, /remote', 'get-url', 'origin'/);
 assert.match(source, /if \(-not \(Test-InstallOrigin\)\) \{ return 1 \}/);
 assert.match(source, /'pull', '--ff-only', 'origin', 'main'/);
+assert.match(source, /Invoke-Native 'npm' 'npm\.cmd' @\('ci', '--no-audit', '--no-fund'\)/, 'installer must use the lockfile with npm ci');
+assert.doesNotMatch(source, /Invoke-Native 'npm' 'npm\.cmd' @\('install'/, 'installer must not use npm install');
+assert.doesNotMatch(source, /irm https:\/\/raw\.githubusercontent\.com\//, 'installer docs must not recommend piping a remote script into iex');
 assert.doesNotMatch(source, /github\.com\/lumtekvn\/lumreels/);
 console.log('PASS installer guard: fork padrão, hash SHA-256 do bootstrap, validação de origin/ref e pull explícito');
