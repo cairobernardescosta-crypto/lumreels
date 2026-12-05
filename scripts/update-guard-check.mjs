@@ -56,6 +56,17 @@ try {
   assert.equal(applied.files, 1);
   assert.equal(fs.readFileSync(path.join(work, 'update.txt'), 'utf8').trim(), 'fast-forward only');
 
+  // Arquivos não rastreados também devem bloquear a atualização automática.
+  fs.writeFileSync(path.join(work, 'local-not-tracked.txt'), 'preserve local file\n');
+  const untracked = checkUpdate({ root: work, trustedRepo: localRemote, fetch: false });
+  assert.equal(untracked.ok, true, untracked.reason);
+  assert.equal(untracked.dirty, true);
+  const blockedUntracked = applyUpdate(() => {}, { root: work, trustedRepo: localRemote });
+  assert.equal(blockedUntracked.ok, false);
+  assert.match(blockedUntracked.error, /alterações locais/);
+  assert.equal(fs.readFileSync(path.join(work, 'local-not-tracked.txt'), 'utf8').trim(), 'preserve local file');
+  fs.rmSync(path.join(work, 'local-not-tracked.txt'));
+
   git(work, ['remote', 'set-url', 'origin', 'https://github.com/lumtekvn/lumreels.git']);
   const wrongRemote = checkUpdate({ root: work, trustedRepo: localRemote, fetch: false });
   assert.equal(wrongRemote.ok, false);
@@ -67,7 +78,7 @@ try {
   const devBranch = checkUpdate({ root: work, trustedRepo: bare, fetch: false });
   assert.equal(devBranch.ok, false);
   assert.match(devBranch.reason, /somente na branch main/);
-  console.log('PASS update guard: valida remote e branch, atualiza somente por fast-forward do origin confiável');
+  console.log('PASS update guard: valida remote e branch, bloqueia arquivos locais rastreados/não rastreados e atualiza somente por fast-forward');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
