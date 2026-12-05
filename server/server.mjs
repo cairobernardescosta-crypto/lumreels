@@ -108,7 +108,7 @@ function serveFile(req, res, baseDir, rel) {
     realBase = fs.realpathSync.native(baseDir);
     realFile = fs.realpathSync.native(file);
   } catch { return send(res, 404, { error: 'không thấy file' }); }
-  if (!st.isFile()) return send(res, 404, { error: 'não é um arquivo válido' });
+  if (!st.isFile()) return send(res, 404, { error: 'không phải tệp hợp lệ' });
   // A checagem lexical acima não impede um link simbólico dentro da pasta apontando para fora.
   const realRel = path.relative(realBase, realFile);
   if (!realRel || realRel === '..' || realRel.startsWith('..' + path.sep) || path.isAbsolute(realRel)) {
