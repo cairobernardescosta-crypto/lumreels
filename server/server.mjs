@@ -102,10 +102,19 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
 function serveFile(req, res, baseDir, rel) {
   const file = path.resolve(baseDir, '.' + path.sep + rel);
   if (!file.startsWith(path.resolve(baseDir) + path.sep)) return send(res, 403, { error: 'forbidden' });
-  let st;
-  try { st = fs.statSync(file); } catch { return send(res, 404, { error: 'không thấy file' }); }
-  if (!st.isFile()) return send(res, 404, { error: 'không thấy file' });
-  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  let st, realBase, realFile;
+  try {
+    st = fs.statSync(file);
+    realBase = fs.realpathSync.native(baseDir);
+    realFile = fs.realpathSync.native(file);
+  } catch { return send(res, 404, { error: 'không thấy file' }); }
+  if (!st.isFile()) return send(res, 404, { error: 'não é um arquivo válido' });
+  // A checagem lexical acima não impede um link simbólico dentro da pasta apontando para fora.
+  const realRel = path.relative(realBase, realFile);
+  if (!realRel || realRel === '..' || realRel.startsWith('..' + path.sep) || path.isAbsolute(realRel)) {
+    return send(res, 403, { error: 'forbidden' });
+  }
+  const type = MIME[path.extname(realFile).toLowerCase()] || 'application/octet-stream';
   const range = req.headers.range && /bytes=(\d*)-(\d*)/.exec(req.headers.range);
   const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' };
   // khung xem trước đồ hoạ của Studio (studio/gfx-frame.html) được nhúng vào chính trang app (iframe sandbox): frame-ancestors 'self'
@@ -115,11 +124,11 @@ function serveFile(req, res, baseDir, rel) {
     const end = range[2] ? Math.min(Number(range[2]), st.size - 1) : st.size - 1;
     if (start >= st.size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
     res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': end - start + 1 });
-    return fs.createReadStream(file, { start, end }).pipe(res);
+    return fs.createReadStream(realFile, { start, end }).pipe(res);
   }
   res.writeHead(200, { ...headers, 'Content-Length': st.size });
   if (req.method === 'HEAD') return res.end();
-  fs.createReadStream(file).pipe(res);
+  fs.createReadStream(realFile).pipe(res);
 }
 
 function readBody(req, limit = 64 * 1024) {
