@@ -16,7 +16,7 @@ assert.match(screenTextCheck('pt'), /PORTUGUÊS DO BRASIL/);
 assert.match(screenLangRule('pt', 'vi'), /PORTUGUÊS DO BRASIL/);
 assert.match(screenLangRule('pt', 'vi'), /Não deixe palavras em vietnamita ou inglês/);
 assert.match(screenLangRule('en', 'vi'), /TIẾNG ANH/);
-const ptGuidance = pickGuidance({ templateId: '001', content: 'Olá, tudo bem?', guidanceLang: 'pt' });
+const ptGuidance = pickGuidance({ templateId: '009', content: 'Olá, tudo bem?', guidanceLang: 'pt' });
 assert.equal(ptGuidance.want, 'pt');
 assert.equal(ptGuidance.lang, 'pt');
 assert.equal(ptGuidance.screen, 'pt');
