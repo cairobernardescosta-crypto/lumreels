@@ -330,7 +330,7 @@ function Invoke-Main {
   # ---- 4. Thư viện ----
   Say 'head' '4. Thư viện (npm ci)'
   if ($DryRun) {
-    if (Test-Path -LiteralPath (Join-Path $InstallDir 'node_modules\hyperframes')) { Say 'plan' 'Đã có node_modules → sẽ chạy lại npm ci (nhanh, chỉ bù phần thiếu)' }
+    if (Test-Path -LiteralPath (Join-Path $InstallDir 'node_modules\hyperframes')) { Say 'plan' 'Đã có node_modules → npm ci sẽ cài lại chính xác các phiên bản trong package-lock.json' }
     else { Say 'plan' 'Sẽ chạy: npm ci (tải khoảng 300 MB, 2–5 phút)' }
   } else {
     Push-Location $InstallDir
