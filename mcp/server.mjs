@@ -17,6 +17,7 @@ import {
 import { rewriteScript } from '../generator/rewrite.mjs';
 import { reAudio, listVersions, saveAudioSpec } from '../generator/audio-job.mjs';
 import { MUSIC_STYLES } from '../engine/audio/music.mjs';
+import { validateAudioSpec } from '../engine/audio/mix.mjs';
 import { audioOptions } from '../engine/audio/prefs.mjs';
 import { listClones, cloneView, cloneDir } from '../engine/audio/voice-store.mjs';
 import { createEdit, editView, editStyles, editReady, readEditJob, ID_RE as EDIT_ID_RE } from '../edit/jobs.mjs';
@@ -182,10 +183,13 @@ server.registerTool('submit_scene', {
     audio: z.union([z.string(), z.record(z.string(), z.any())]).optional().describe('Nội dung scene/audio.json (AUTHORING §9)') },
 }, async ({ jobId, html, brief, audio }) => {
   try {
-    if (audio !== undefined) await saveAudioSpec(jobId, audio);
+    // Validate audio before touching the scene; persist it only after HTML passes lint.
+    const audioSpec = audio === undefined ? undefined : (typeof audio === 'string' ? JSON.parse(audio) : audio);
+    if (audioSpec !== undefined) validateAudioSpec(audioSpec);
     const r = submitScene(jobId, html, brief);
-    return r.ok ? { content: [json({ ok: true, warnings: r.warnings, meta: r.meta, next: 'Gọi preview_job để xem lưới 16 khung.' })] }
-      : { isError: true, content: [json({ ok: false, errors: r.errors, warnings: r.warnings })] };
+    if (!r.ok) return { isError: true, content: [json({ ok: false, errors: r.errors, warnings: r.warnings })] };
+    if (audioSpec !== undefined) await saveAudioSpec(jobId, audioSpec);
+    return { content: [json({ ok: true, warnings: r.warnings, meta: r.meta, next: 'Gọi preview_job để xem lưới 16 khung.' })] };
   } catch (e) { return fail(e.message); }
 });
 
