@@ -3,7 +3,7 @@
 #     powershell -ExecutionPolicy Bypass -File install\windows\install.ps1 [-DryRun] [-NoLaunch]
 #     powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cairobernardescosta-crypto/lumreels/main/install/windows/install.ps1 | iex"
 # Làm gì: kiểm rồi cài thiếu (qua winget) Node 22+, ffmpeg, Google Chrome, Git → clone/cập nhật mã vào
-#   %LOCALAPPDATA%\LumReels\app → npm install → shortcut "LumReels" ở Desktop + Start Menu → mở app.
+#   %LOCALAPPDATA%\LumReels\app → npm ci → shortcut "LumReels" ở Desktop + Start Menu → mở app.
 # Chạy lại an toàn: thứ đã có thì bỏ qua, mã đã clone thì chỉ cập nhật.
 # -Ref: tag/commit/nhánh cần cài. Mặc định: tag phát hành mới nhất (v*) trên GitHub; repo chưa có tag nào thì
 #   dùng nhánh mặc định (main) và in cảnh báo. Ghim tag thì app không tự báo bản mới (cài lại để lên tag mới).
@@ -324,17 +324,17 @@ function Invoke-Main {
   }
 
   # ---- 4. Thư viện ----
-  Say 'head' '4. Thư viện (npm install)'
+  Say 'head' '4. Thư viện (npm ci)'
   if ($DryRun) {
-    if (Test-Path -LiteralPath (Join-Path $InstallDir 'node_modules\hyperframes')) { Say 'plan' 'Đã có node_modules → sẽ chạy lại npm install (nhanh, chỉ bù phần thiếu)' }
-    else { Say 'plan' 'Sẽ chạy: npm install (tải khoảng 300 MB, 2–5 phút)' }
+    if (Test-Path -LiteralPath (Join-Path $InstallDir 'node_modules\hyperframes')) { Say 'plan' 'Đã có node_modules → sẽ chạy lại npm ci (nhanh, chỉ bù phần thiếu)' }
+    else { Say 'plan' 'Sẽ chạy: npm ci (tải khoảng 300 MB, 2–5 phút)' }
   } else {
     Push-Location $InstallDir
     try {
-      Say 'info' 'Đang chạy npm install (lần đầu mất 2–5 phút)…'
+      Say 'info' 'Đang chạy npm ci (lần đầu mất 2–5 phút)…'
       $code = (Invoke-Native 'npm' 'npm.cmd' @('install', '--no-audit', '--no-fund')).code
       if ($code -eq 0) { Say 'ok' 'Đã cài thư viện + font tiếng Việt' }
-      else { Say 'fail' "npm install lỗi (mã $code)" "Xem install.log. Thử lại: cd `"$InstallDir`"; npm install" ; return 1 }
+      else { Say 'fail' "npm ci lỗi (mã $code)" "Xem install.log. Thử lại: cd `"$InstallDir`"; npm ci" ; return 1 }
     } finally { Pop-Location }
   }
 
