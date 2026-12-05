@@ -1,11 +1,23 @@
 #!/usr/bin/env node
 // Verificação estática das proteções do instalador PowerShell. Não executa instalação Windows.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 const file = fileURLToPath(new URL('./install.ps1', import.meta.url));
 const source = fs.readFileSync(file, 'utf8');
+const bootstrapFile = fileURLToPath(new URL('./LumReels-Setup.cmd', import.meta.url));
+const bootstrap = fs.readFileSync(bootstrapFile, 'utf8');
+const installerHash = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const pinnedHash = bootstrap.match(/LUMREELS_INSTALL_SHA256=([a-f0-9]{64})/i)?.[1];
+assert.ok(pinnedHash, 'bootstrap must pin a SHA-256 digest');
+assert.equal(installerHash, pinnedHash, 'bootstrap SHA-256 must match install.ps1 bytes');
+assert.match(bootstrap, /raw\.githubusercontent\.com\/cairobernardescosta-crypto\/lumreels\/b8b6c435a8bc9790b23a83c701e84a61b9d9a732\/install\/windows\/install\.ps1/);
+assert.match(bootstrap, /Get-FileHash[\s\S]*-Algorithm SHA256/);
+assert.match(bootstrap, /\$actual -ne \$env:LUMREELS_INSTALL_SHA256/);
+assert.doesNotMatch(bootstrap, /raw\.githubusercontent\.com\/[^\s'"]+\/main\//);
+assert.ok(bootstrap.indexOf('Get-FileHash') < bootstrap.indexOf('-File "%PS1%"'), 'hash check must happen before script execution');
 assert.match(source, /\$Repo = 'https:\/\/github\.com\/cairobernardescosta-crypto\/lumreels\.git'/);
 assert.match(source, /function Normalize-GitRemote/);
 assert.match(source, /function Test-InstallOrigin/);
@@ -18,4 +30,4 @@ assert.match(source, /remote', 'get-url', 'origin'/);
 assert.match(source, /if \(-not \(Test-InstallOrigin\)\) \{ return 1 \}/);
 assert.match(source, /'pull', '--ff-only', 'origin', 'main'/);
 assert.doesNotMatch(source, /github\.com\/lumtekvn\/lumreels/);
-console.log('PASS installer guard: fork padrão, validação de origin/ref e pull explícito');
+console.log('PASS installer guard: fork padrão, hash SHA-256 do bootstrap, validação de origin/ref e pull explícito');
