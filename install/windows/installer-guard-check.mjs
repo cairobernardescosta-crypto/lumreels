@@ -16,7 +16,7 @@ assert.equal(installerHash, pinnedHash, 'bootstrap SHA-256 must match install.ps
 assert.match(bootstrap, /raw\.githubusercontent\.com\/cairobernardescosta-crypto\/lumreels\/b8b6c435a8bc9790b23a83c701e84a61b9d9a732\/install\/windows\/install\.ps1/);
 assert.match(bootstrap, /Get-FileHash[\s\S]*-Algorithm SHA256/);
 assert.match(bootstrap, /\$actual -ne \$env:LUMREELS_INSTALL_SHA256/);
-assert.match(bootstrap, /Remove-Item -LiteralPath \\$env:LUMREELS_INSTALL_PS1/);
+assert.match(bootstrap, /Remove-Item -LiteralPath \$env:LUMREELS_INSTALL_PS1/);
 assert.match(bootstrap, /LUMREELS_INSTALL_DOWNLOAD/);
 assert.doesNotMatch(bootstrap, /raw\.githubusercontent\.com\/[^\s'"]+\/main\//);
 assert.ok(bootstrap.indexOf('Get-FileHash') < bootstrap.indexOf('-File "%PS1%"'), 'hash check must happen before script execution');
