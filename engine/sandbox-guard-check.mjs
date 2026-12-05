@@ -10,7 +10,6 @@ const end = source.indexOf('\nexport function parseArgs(', start);
 assert.ok(start >= 0 && end > start, 'run() must exist');
 const handler = source.slice(start, end);
 assert.match(handler, /const \{ timeoutMs, env, \.\.\.rest \} = opts/, 'separate explicit child environment');
-assert.match(handler, /stripSecrets\(process\.env\)/, 'strip inherited secret variables');
-assert.match(handler, /\.\.\.(env \|\| \{\})/, 'preserve environment values explicitly supplied by the caller');
+assert.match(handler, /stripSecrets\(\{ \.\.\.process\.env, \.\.\.\(env \|\| \{\}\) \}\)/, 'strip secrets from inherited and explicit environment values');
 assert.match(handler, /env: childEnv/, 'spawn with the filtered environment');
 console.log('PASS sandbox guard: utility processes do not inherit ambient secret variables');
