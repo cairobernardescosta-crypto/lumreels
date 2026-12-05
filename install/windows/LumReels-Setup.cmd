@@ -7,9 +7,9 @@ chcp 65001 >nul
 set "PS1=%~dp0install.ps1"
 set "LUMREELS_INSTALL_URL=https://raw.githubusercontent.com/cairobernardescosta-crypto/lumreels/b8b6c435a8bc9790b23a83c701e84a61b9d9a732/install/windows/install.ps1"
 set "LUMREELS_INSTALL_SHA256=18dfb4e7a3df36ce64e0591ec172b77420ce5d709263b424c1891ad4be1e9d33"
-if not exist "%PS1%" set "PS1=%TEMP%\lumreels-install.ps1"
+if exist "%PS1%" (set "LUMREELS_INSTALL_DOWNLOAD=0") else (set "PS1=%TEMP%\lumreels-install.ps1" & set "LUMREELS_INSTALL_DOWNLOAD=1")
 set "LUMREELS_INSTALL_PS1=%PS1%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { if (-not (Test-Path -LiteralPath $env:LUMREELS_INSTALL_PS1)) { Invoke-WebRequest -UseBasicParsing -Uri $env:LUMREELS_INSTALL_URL -OutFile $env:LUMREELS_INSTALL_PS1 }; $actual=(Get-FileHash -LiteralPath $env:LUMREELS_INSTALL_PS1 -Algorithm SHA256).Hash.ToLowerInvariant(); if ($actual -ne $env:LUMREELS_INSTALL_SHA256) { throw 'SHA-256 do instalador nao confere. O arquivo foi bloqueado.' } } catch { Write-Error $_; exit 1 }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { if ($env:LUMREELS_INSTALL_DOWNLOAD -eq '1') { Invoke-WebRequest -UseBasicParsing -Uri $env:LUMREELS_INSTALL_URL -OutFile $env:LUMREELS_INSTALL_PS1 }; $actual=(Get-FileHash -LiteralPath $env:LUMREELS_INSTALL_PS1 -Algorithm SHA256).Hash.ToLowerInvariant(); if ($actual -ne $env:LUMREELS_INSTALL_SHA256) { throw 'SHA-256 do instalador nao confere. O arquivo foi bloqueado.' } } catch { if ($env:LUMREELS_INSTALL_DOWNLOAD -eq '1') { Remove-Item -LiteralPath $env:LUMREELS_INSTALL_PS1 -Force -ErrorAction SilentlyContinue }; Write-Error $_; exit 1 }"
 if errorlevel 1 (
   echo.
   echo [X] Nao foi possivel validar o instalador. Nenhum script foi executado.
