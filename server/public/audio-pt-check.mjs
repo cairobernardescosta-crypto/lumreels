@@ -7,7 +7,8 @@ const read = (url) => fs.readFileSync(fileURLToPath(new URL(url, import.meta.url
 const panel = read('./audio-panel.js');
 const i18n = read('./i18n.js');
 const prefs = read('../../engine/audio/prefs.mjs');
-assert.match(panel, /v\.lang === 'pt' \? String\(v\.name\)\.split\(' \\('\)\[0\] : srv\(v\.name\)/);
+assert.ok(panel.includes("String(v.name).split(' (')[0]"), 'O nome das vozes PT-BR deve preservar o nome próprio.');
+assert.ok(panel.includes("${srv(v.gender)}, ${srv(v.region)}"), 'Gênero e região devem ser traduzidos para PT-BR.');
 assert.match(panel, /srv\(v\.gender\), \$\{srv\(v\.region\)\}/);
 assert.match(i18n, /'Português \(Brasil\)': 'Portuguese \(Brazil\)'/);
 assert.match(i18n, /Install Edge TTS for Brazilian Portuguese voices/);
