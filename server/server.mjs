@@ -247,8 +247,6 @@ let rewriteBusy = false;
 let rewriteLast = 0;
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${HOST}`);
-  const p = decodeURIComponent(url.pathname);
   // Chống DNS rebinding: chỉ nhận Host là 127.0.0.1/localhost đúng cổng.
   if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) return send(res, 421, { error: 'host không hợp lệ' });
   // Trang web lạ không gửi lệnh ghi vào được (tạo job, cài gói, xoá…): Origin phải là chính app (không có Origin = curl/agent cục bộ).
@@ -257,6 +255,10 @@ const server = http.createServer(async (req, res) => {
     return send(res, 403, { error: 'origin không hợp lệ' });
   }
   try {
+    // Parse e decodifique a URL dentro do tratamento de erros: caminhos com escape inválido
+    // devem receber HTTP 400, sem rejeição não tratada no callback async do servidor.
+    const url = new URL(req.url, `http://${HOST}`);
+    const p = decodeURIComponent(url.pathname);
     // ---- Nhật ký (server/logs.mjs): chỉ đọc, đã lọc bí mật ----
     if (handleLogRoute(req, res, p, url, { send, originOk: (r) => originOk(r, ALLOWED_HOSTS), jobsDir: JOBS, editsDir: EDITS, readJob, readEdit: readEditJob })) return;
     // ---- Gói mẫu .lumpack (packs/http.mjs) ----
