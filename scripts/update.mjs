@@ -55,7 +55,7 @@ export function checkUpdate({ fetch = true, root = ROOT, trustedRepo = TRUSTED_R
   const target = `origin/${branch}`;
   const behind = Number(run(['rev-list', '--count', `HEAD..${target}`]).stdout.trim()) || 0;
   const ahead = Number(run(['rev-list', '--count', `${target}..HEAD`]).stdout.trim()) || 0;
-  const dirty = run(['status', '--porcelain', '--untracked-files=no']).stdout.trim().length > 0;
+  const dirty = run(['status', '--porcelain', '--untracked-files=all']).stdout.trim().length > 0;
   const changes = behind ? run(['log', '--format=%s', '-n', '8', `HEAD..${target}`]).stdout.trim().split(/\r?\n/).filter(Boolean) : [];
   return { ok: true, branch, behind, ahead, dirty, upstream: upstream.stdout.trim(), changes, checkedAt: new Date().toISOString() };
 }
