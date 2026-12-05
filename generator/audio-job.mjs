@@ -167,10 +167,19 @@ export const audioBusy = (id) => busy.has(id);
 /** Agent nộp scene/audio.json (MCP submit_scene / REST). Kiểm luật trước khi ghi; sai → ném lỗi, giữ bản cũ. */
 export async function saveAudioSpec(id, spec) {
   const { validateAudioSpec } = await import('../engine/audio/mix.mjs');
+  const job = readJob(id);
+  if (!job) throw new Error('Não foi encontrado um job válido para salvar audio.json');
   const obj = typeof spec === 'string' ? JSON.parse(spec) : spec;
   validateAudioSpec(obj);
   const f = path.join(jobDir(id), 'scene', 'audio.json');
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, JSON.stringify(obj, null, 2));
+  const tmp = f + '.' + process.pid + '.' + Date.now() + '.tmp';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), { flag: 'wx' });
+    fs.renameSync(tmp, f);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* limpeza best effort */ }
+    throw e;
+  }
   return f;
 }
