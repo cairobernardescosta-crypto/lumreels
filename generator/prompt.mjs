@@ -41,7 +41,7 @@ const fmt = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).p
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 /** Tuỳ chọn âm thanh người dùng đã chọn (job.audio = {music, voice, sfx}) → luật thêm cho audio.json. */
-function audioRule(a, content = '') {
+export function audioRule(a, content = '') {
   if (!a || typeof a !== 'object') return '';
   const r = [];
   // idioma da narração: voz explícita define o idioma; auto usa a detecção de conteúdo (pt, vi ou en)
@@ -126,7 +126,7 @@ export function normGuidanceLang(v) {
 
 /**
  * Guidance cho job: {md, lang: ngôn ngữ bản guidance thực nạp, want: bản người dùng muốn, screen: ngôn ngữ chữ trên màn} | null.
- * Chữ trên màn LUÔN theo ngôn ngữ nội dung; PT-BR usa a guidance vietnamita como referência até existir uma versão traduzida.
+ * O texto na tela segue o idioma do conteúdo; PT-BR prioriza guidance traduzido, depois inglês e vietnamita como último fallback.
  */
 export function pickGuidance(job) {
   const screen = screenLang(job);
@@ -230,7 +230,7 @@ ${guidanceBlock}
 - **Đổi chủ thể**: người dùng có thể đổi nhân vật/đồ vật của mẫu (cây → heo đất, mèo → chó…). Giữ nguyên chất liệu, bảng màu nền, bố cục, nhịp và SỐ trạng thái của chủ thể như mẫu. Màu riêng của chủ thể được đổi cho hợp, nhưng độ tương phản giữa các trạng thái (vd khoẻ/héo, đầy/rỗng) phải rõ như mẫu.
 - **Đúng kỹ thuật**: frontmatter \`technique\` của guidance có \`three\` hoặc \`webgl-shader\` thì PHẢI dựng phần đó bằng Three.js / shader WebGL thật (./lib/vendor/three.module.js), không hạ xuống 2D phẳng. Chỉ được đổi nếu ghi rõ lý do trong brief.json (trường \`technique_note\`).
 - Font: chỉ dùng font trong AUTHORING §4, theo bảng ánh xạ ở đó.
-- **Âm thanh (bắt buộc)**: ghi kèm \`scene/audio.json\` theo AUTHORING §9 — thiếu file này video ra không tiếng. Chọn \`music.style\` hợp §9 "Âm thanh" của guidance; 6–15 sfx cho 8 giây (video dài hơn thì tăng theo tỉ lệ) đặt \`t\` đúng các mốc chuyển động mày vừa viết trong \`render(t)\`; \`voice\` chỉ khi frontmatter guidance có \`narration: true\`, mỗi câu ngắn, đọc xong trước mốc câu sau. Hệ thống tự trộn và ghép lúc render.
+- **Âm thanh (bắt buộc)**: ghi kèm \`scene/audio.json\` theo AUTHORING §9 — thiếu file này video ra không tiếng. Chọn \`music.style\` hợp §9 "Âm thanh" của guidance; 6–15 sfx para 8 segundos (aumente proporcionalmente em vídeos mais longos), nos mesmos marcos de movimento escritos em \`render(t)\`. A narração deve respeitar a opção de áudio: \`voice: null\` quando o usuário escolher "sem voz"; se escolher uma voz específica, gerar narração mesmo que o frontmatter tenha \`narration: false\`; em modo automático, gerar narração somente quando \`narration: true\`. Cada frase deve ser curta e terminar antes do próximo marco. O sistema mistura e sincroniza o áudio durante o render.
 ${audioRule(job.audio, job.content)}${ratioRule(job.aspect)}
 Chỉ được: đọc/ghi/sửa file TRONG thư mục job này (đường dẫn tương đối \`./…\`), chạy đúng lệnh preview ở bước 4 (đối số chỉ trỏ vào \`scene\` và file trong thư mục job). Không đọc file ngoài thư mục job, không cài gì, không gọi mạng.${longNote}
 
