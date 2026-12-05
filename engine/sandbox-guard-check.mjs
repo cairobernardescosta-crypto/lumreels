@@ -12,4 +12,11 @@ const handler = source.slice(start, end);
 assert.match(handler, /const \{ timeoutMs, env, \.\.\.rest \} = opts/, 'separate explicit child environment');
 assert.match(handler, /stripSecrets\(\{ \.\.\.process\.env, \.\.\.\(env \|\| \{\}\) \}\)/, 'strip secrets from inherited and explicit environment values');
 assert.match(handler, /env: childEnv/, 'spawn with the filtered environment');
-console.log('PASS sandbox guard: utility processes do not inherit ambient secret variables');
+
+const runHFStart = source.indexOf('export async function runHF(');
+const runHFEnd = source.indexOf('\nexport function run(', runHFStart);
+assert.ok(runHFStart >= 0 && runHFEnd > runHFStart, 'runHF() must exist');
+const runHF = source.slice(runHFStart, runHFEnd);
+assert.match(runHF, /stripSecrets\(\{ \.\.\.hfEnv\(\), \.\.\.\(env \|\| \{\}\) \}\)/, 'filter secrets after merging explicit HyperFrames environment values');
+assert.match(runHF, /env: childEnv/, 'spawn HyperFrames with the filtered environment');
+console.log('PASS sandbox guard: utility and HyperFrames processes filter inherited and explicit secret variables');
