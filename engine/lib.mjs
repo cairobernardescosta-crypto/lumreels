@@ -210,9 +210,8 @@ export async function runHF(args, { cwd, onLine, env, timeoutMs = hfTimeoutMs(sc
 export function run(cmd, args, opts = {}) {
   return new Promise((resolve) => {
     const { timeoutMs, env, ...rest } = opts;
-    // FFmpeg e outros utilitários não precisam herdar chaves do processo principal.
-    // Variáveis explicitamente fornecidas pelo chamador continuam disponíveis.
-    const childEnv = { ...stripSecrets(process.env), ...(env || {}) };
+    // FFmpeg e outros utilitários não precisam receber credenciais, mesmo em env explícito.
+    const childEnv = stripSecrets({ ...process.env, ...(env || {}) });
     const p = spawn(cmd, args, { windowsHide: true, ...rest, env: childEnv });
     let out = '';
     const timer = timeoutMs ? setTimeout(() => { out += `
