@@ -48,7 +48,7 @@
 ### Windows: một file, bấm đúp
 
 1. Tải [`LumReels-Setup.cmd`](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest/download/LumReels-Setup.cmd) ở [bản phát hành mới nhất](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest), bấm đúp.
-2. Bộ cài tự kiểm và cài thứ còn thiếu qua `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (thứ đã có thì bỏ qua), tải LumReels vào `%LOCALAPPDATA%\LumReels\app`, chạy `npm install`, tạo shortcut **LumReels** ở Desktop và Start Menu rồi mở app.
+2. Bộ cài tự kiểm và cài thứ còn thiếu qua `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (thứ đã có thì bỏ qua), tải LumReels vào `%LOCALAPPDATA%\LumReels\app`, chạy `npm ci`, tạo shortcut **LumReels** ở Desktop và Start Menu rồi mở app.
 3. Lần đầu mở, màn **Kiểm tra máy** hiện ra: dán khoá Anthropic hoặc đăng nhập Claude Code, rồi bấm **Làm video đầu tiên**.
 
 Hoặc dán 1 lệnh vào PowerShell:
@@ -59,7 +59,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cai
 
 - Không cần quyền admin khi gói có bản cho riêng người dùng (`winget --scope user`); Node và Chrome có thể hỏi quyền admin một lần.
 - Bộ cài lấy **tag phát hành mới nhất** (`v*`); repo chưa có tag thì dùng `main` và in cảnh báo. Bản cài theo tag sẽ được ghim ở phiên bản đó, muốn lên bản mới thì chạy lại bộ cài. Tự cập nhật chỉ hoạt động khi cài từ nhánh `main` của fork. Ghim bản khác: `-Ref v0.2.0` (tag, commit hoặc nhánh).
-- Chạy lại an toàn: bộ cài chỉ cập nhật khi `origin` của bản hiện tại trùng với fork này. Nếu thư mục thuộc repo khác, bộ cài dừng và không tự đổi remote. Khi hợp lệ, nó cập nhật đúng `-Ref` rồi chạy `npm install`. Chỉ kiểm, không cài gì: `LumReels-Setup.cmd -DryRun`.
+- Chạy lại an toàn: bộ cài chỉ cập nhật khi `origin` của bản hiện tại trùng với fork này. Nếu thư mục thuộc repo khác, bộ cài dừng và không tự đổi remote. Khi hợp lệ, nó cập nhật đúng `-Ref` rồi chạy `npm ci`. Chỉ kiểm, không cài gì: `LumReels-Setup.cmd -DryRun`.
 - Log: `%LOCALAPPDATA%\LumReels\install.log`. Máy chưa có `winget`: cài **App Installer** từ Microsoft Store rồi chạy lại.
 - Gỡ: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Video đã dựng được chuyển sang `~/.lumreels/backup-…`; khoá và giọng trong `~/.lumreels` giữ nguyên, thêm `-Purge` để xoá cả.
 
