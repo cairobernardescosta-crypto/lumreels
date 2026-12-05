@@ -48,7 +48,7 @@
 ### Windows: one file, double-click
 
 1. Download [`LumReels-Setup.cmd`](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest/download/LumReels-Setup.cmd) from the [latest release](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest) and double-click it.
-2. The installer checks for and installs what is missing through `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (anything already there is skipped). It then fetches LumReels into `%LOCALAPPDATA%\LumReels\app`, runs `npm install`, adds a **LumReels** shortcut to the Desktop and Start Menu, and opens the app.
+2. The installer checks for and installs what is missing through `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (anything already there is skipped). It then fetches LumReels into `%LOCALAPPDATA%\LumReels\app`, runs `npm ci`, adds a **LumReels** shortcut to the Desktop and Start Menu, and opens the app.
 3. On first launch the **System check** screen opens: paste an Anthropic key or sign in to Claude Code, then click **Make your first video**.
 
 Or paste one command into PowerShell:
@@ -59,7 +59,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cai
 
 - No admin rights needed when a package has a per-user build (`winget --scope user`); Node and Chrome may ask for admin once.
 - The installer takes the **latest release tag** (`v*`); with no tag yet it uses `main` and prints a warning. Tag-based installs stay pinned, so re-run the installer to move to a newer release. The automatic updater runs only on the fork's `main` branch. Pin another version with `-Ref v0.2.0` (tag, commit or branch).
-- Safe to re-run: an existing install is updated only when its `origin` matches this fork; the installer then moves to that `-Ref` and runs `npm install`. A clone from another repository is left untouched and the installer stops. Check only, install nothing: `LumReels-Setup.cmd -DryRun`.
+- Safe to re-run: an existing install is updated only when its `origin` matches this fork; the installer then moves to that `-Ref` and runs `npm ci`. A clone from another repository is left untouched and the installer stops. Check only, install nothing: `LumReels-Setup.cmd -DryRun`.
 - Log: `%LOCALAPPDATA%\LumReels\install.log`. No `winget` on the machine: install **App Installer** from the Microsoft Store and run it again.
 - Uninstall: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Rendered videos move to `~/.lumreels/backup-…`; keys and voices in `~/.lumreels` stay unless you add `-Purge`.
 
@@ -79,7 +79,7 @@ npm install      # copies three/gsap and 25 font families
 npm start        # opens http://127.0.0.1:4400
 ```
 
-`npm start` checks `origin/main` only after confirming that `origin` points to this fork. Local changes, private commits and development branches block automatic updates. If dependencies changed, it runs `npm install`. Skip with `LUMREELS_SKIP_UPDATE=1`, auto-accept with `LUMREELS_AUTO_UPDATE=1`.
+`npm start` checks `origin/main` only after confirming that `origin` points to this fork. Local changes, private commits and development branches block automatic updates. If dependencies changed, it runs `npm ci`. Skip with `LUMREELS_SKIP_UPDATE=1`, auto-accept with `LUMREELS_AUTO_UPDATE=1`.
 
 Pick a style, type your content, choose length, music and voice, then hit **Create video**. The web UI is in Vietnamese for now; the API, CLI and MCP tools work with content in any language.
 
