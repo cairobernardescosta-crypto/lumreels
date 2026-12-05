@@ -13,7 +13,7 @@ const installerHash = createHash('sha256').update(fs.readFileSync(file)).digest(
 const pinnedHash = bootstrap.match(/LUMREELS_INSTALL_SHA256=([a-f0-9]{64})/i)?.[1];
 assert.ok(pinnedHash, 'bootstrap must pin a SHA-256 digest');
 assert.equal(installerHash, pinnedHash, 'bootstrap SHA-256 must match install.ps1 bytes');
-assert.match(bootstrap, /raw\.githubusercontent\.com\/cairobernardescosta-crypto\/lumreels\/b8b6c435a8bc9790b23a83c701e84a61b9d9a732\/install\/windows\/install\.ps1/);
+assert.match(bootstrap, /raw\.githubusercontent\.com\/cairobernardescosta-crypto\/lumreels\/97a48cc1ab9a6ff320fd7e2044b4ae7953b9c655\/install\/windows\/install\.ps1/);
 assert.match(bootstrap, /Get-FileHash[\s\S]*-Algorithm SHA256/);
 assert.match(bootstrap, /\$actual -ne \$env:LUMREELS_INSTALL_SHA256/);
 assert.match(bootstrap, /Remove-Item -LiteralPath \$env:LUMREELS_INSTALL_PS1/);
