@@ -72,9 +72,9 @@ export function applyUpdate(log = console.log, options = {}) {
   if (pull.status !== 0) return { ok: false, error: (pull.stderr || pull.stdout || '').trim().slice(-400) };
   const changed = run(['diff', '--name-only', before, 'HEAD']).stdout.split(/\r?\n/);
   if (changed.some((f) => f === 'package.json' || f === 'package-lock.json')) {
-    log('Dependências alteradas, executando npm install…');
-    const npm = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32', timeout: 15 * 60 * 1000 });
-    if (npm.status !== 0) return { ok: false, error: 'npm install falhou. Execute npm install manualmente.' };
+    log('Dependências alteradas, executando npm ci…');
+    const npm = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32', timeout: 15 * 60 * 1000 });
+    if (npm.status !== 0) return { ok: false, error: 'npm ci falhou. Verifique package-lock.json e execute npm ci manualmente.' };
   }
   return { ok: true, files: changed.filter(Boolean).length };
 }
