@@ -30,7 +30,7 @@ const STYLE_REF = /^(?:[a-z][a-z0-9-]{1,31}|[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(
 
 const audioSchema = z.object({
   music: z.string().optional().describe(`auto | none | ${MUSIC_STYLES.join(' | ')}`),
-  voice: z.string().optional().describe('auto | none | tên giọng (xem set_audio / audio-options), vd "Hải Đăng", "Trúc Ly", "edge:vi-VN-HoaiMyNeural"; tiếng Anh: "af_heart", "am_michael", "bf_emma", "edge:en-US-AvaMultilingualNeural"; giọng nhân bản của người dùng: "vc-xxxxxxxx" (xem list_voices, chỉ đọc tiếng Việt). auto = đoán ngôn ngữ từ nội dung'),
+  voice: z.string().optional().describe('auto | none | voz disponível em audio-options. PT-BR: "edge:pt-BR-FranciscaNeural" (feminina) ou "edge:pt-BR-AntonioNeural" (masculina); inglês: "af_heart", "am_michael", "bf_emma" ou "edge:en-US-AvaMultilingualNeural"; vietnamita: consulte audio-options; voz clonada: "vc-xxxxxxxx" (list_voices). auto detecta o idioma do conteúdo.'),
   sfx: z.boolean().optional(),
 });
 
@@ -139,7 +139,7 @@ server.registerTool('create_video', {
       .describe('Thời lượng: 3 giây → 10 phút; số giây (90) hoặc "phút:giây" ("1:30"). Mặc định 8. > 60s: chia nhiều cảnh, render lâu (8s video ≈ 20–60s render) và tốn token hơn.'),
     ratio: z.enum(['9:16', '16:9', '4:3', '3:4']).optional().describe('Tỉ lệ khung: 9:16 = 1080×1920 (mặc định, Reels/Shorts/TikTok), 16:9 = 1920×1080 (YouTube), 4:3 = 1440×1080, 3:4 = 1080×1440 (feed). Mẫu viết cho khung dọc; khung khác AI tự xếp lại bố cục.'),
     runAt: z.string().optional(),
-    guidanceLang: z.enum(['auto', 'vi', 'en']).optional().describe('Bản hướng dẫn mẫu AI đọc: auto (mặc định) = theo ngôn ngữ nội dung; vi; en (mẫu chưa dịch thì dùng bản Việt). Chữ trên video luôn theo ngôn ngữ nội dung.'),
+    guidanceLang: z.enum(['auto', 'vi', 'en', 'pt']).optional().describe('Idioma das instruções do template: auto (padrão, conforme o conteúdo), vi, en ou pt (português brasileiro). Se a tradução escolhida não existir, o LumReels usa o fallback disponível. O texto do vídeo segue o idioma do conteúdo.'),
     audio: audioSchema.optional().describe('Âm thanh. Mặc định {music:"auto", voice:"auto", sfx:true}: AI chọn nhạc/tiếng động theo mẫu, chỉ đọc lời khi mẫu có narration.'),
   },
 }, async ({ templateId, templateIds, content, mode, model, durationS, ratio, runAt, audio, guidanceLang }) => {
