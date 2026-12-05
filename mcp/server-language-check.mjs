@@ -9,6 +9,14 @@ assert.equal((source.match(/guidanceLang:\s*z\.enum\(\['auto',\s*'vi',\s*'en',\s
 assert.match(source, /Idioma das instruções do template/);
 assert.match(source, /edge:pt-BR-FranciscaNeural/);
 assert.match(source, /edge:pt-BR-AntonioNeural/);
+const submitStart = source.indexOf("server.registerTool('submit_scene'");
+const submitEnd = source.indexOf("server.registerTool('preview_job'", submitStart);
+const submitHandler = source.slice(submitStart, submitEnd);
+assert.ok(submitHandler.indexOf('validateAudioSpec(audioSpec)') < submitHandler.indexOf('submitScene(jobId, html, brief)'), 'audio must validate before scene write');
+assert.ok(submitHandler.indexOf('submitScene(jobId, html, brief)') < submitHandler.indexOf('saveAudioSpec(jobId, audioSpec)'), 'audio must persist only after scene lint passes');
+const audioJob = fs.readFileSync(fileURLToPath(new URL('../generator/audio-job.mjs', import.meta.url)), 'utf8');
+assert.match(audioJob, /if\s*\(!job\)\s*throw new Error/);
+assert.match(audioJob, /fs\.renameSync\(tmp, f\)/);
 assert.match(source, /feminina/);
 assert.match(source, /masculina/);
 console.log('PASS MCP language: PT-BR guidance and Brazilian voice options');
