@@ -116,7 +116,7 @@ export function screenLang(job) {
   return detectLang(job?.content);
 }
 
-/** Ngôn ngữ guidance: auto | vi | en | pt. PT-BR dùng guidance tiếng Việt làm tham chiếu cho tới khi có bản dịch. */
+/** Idioma da guidance: auto | vi | en | pt. PT-BR prioriza tradução própria, depois inglês e vietnamita como último fallback. */
 export const GUIDANCE_LANGS = ['auto', 'vi', 'en', 'pt'];
 export function normGuidanceLang(v) {
   const s = String(v ?? 'auto').trim().toLowerCase() || 'auto';
