@@ -20,7 +20,7 @@ const ptGuidance = pickGuidance({ templateId: '001', content: 'Olá, tudo bem?',
 assert.equal(ptGuidance.want, 'pt');
 assert.equal(ptGuidance.lang, 'pt');
 assert.equal(ptGuidance.screen, 'pt');
-assert.match(ptGuidance.md, /## 1\\. Em uma frase/);
+assert.match(ptGuidance.md, /## 1\. Em uma frase/);
 const ptVoiceRule = audioRule({ voice: 'edge:pt-BR-AntonioNeural' }, 'Olá, tudo bem?');
 assert.match(ptVoiceRule, /CÓ lời đọc/);
 assert.match(ptVoiceRule, /português brasileiro natural/);
