@@ -45,17 +45,12 @@
 
 ## Cài đặt
 
-### Windows: một file, bấm đúp
+### Windows: tải ZIP rồi bấm đúp
 
-1. Tải [`LumReels-Setup.cmd`](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest/download/LumReels-Setup.cmd) ở [bản phát hành mới nhất](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest), bấm đúp.
-2. Bộ cài tự kiểm và cài thứ còn thiếu qua `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (thứ đã có thì bỏ qua), tải LumReels vào `%LOCALAPPDATA%\LumReels\app`, chạy `npm ci`, tạo shortcut **LumReels** ở Desktop và Start Menu rồi mở app.
-3. Lần đầu mở, màn **Kiểm tra máy** hiện ra: dán khoá Anthropic hoặc đăng nhập Claude Code, rồi bấm **Làm video đầu tiên**.
-
-Hoặc dán 1 lệnh vào PowerShell:
-
-```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cairobernardescosta-crypto/lumreels/main/install/windows/install.ps1 | iex"
-```
+1. Tải [ZIP của dự án](https://github.com/cairobernardescosta-crypto/lumreels/archive/refs/heads/feat/pt-br-implementation.zip), giải nén rồi bấm đúp `install/windows/LumReels-Setup.cmd`.
+2. Tệp khởi chạy kiểm tra SHA-256 đã ghim của bộ cài trước khi chạy. Nếu nội dung không khớp, quá trình sẽ dừng.
+3. Bộ cài tự kiểm và cài thứ còn thiếu qua `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (thứ đã có thì bỏ qua), tải LumReels vào `%LOCALAPPDATA%\LumReels\app`, chạy `npm ci`, tạo shortcut **LumReels** ở Desktop và Start Menu rồi mở app.
+4. Lần đầu mở, màn **Kiểm tra máy** hiện ra: dán khoá Anthropic hoặc đăng nhập Claude Code, rồi bấm **Làm video đầu tiên**.
 
 - Không cần quyền admin khi gói có bản cho riêng người dùng (`winget --scope user`); Node và Chrome có thể hỏi quyền admin một lần.
 - Bộ cài lấy **tag phát hành mới nhất** (`v*`); repo chưa có tag thì dùng `main` và in cảnh báo. Bản cài theo tag sẽ được ghim ở phiên bản đó, muốn lên bản mới thì chạy lại bộ cài. Tự cập nhật chỉ hoạt động khi cài từ nhánh `main` của fork. Ghim bản khác: `-Ref v0.2.0` (tag, commit hoặc nhánh).
@@ -63,7 +58,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cai
 - Log: `%LOCALAPPDATA%\LumReels\install.log`. Máy chưa có `winget`: cài **App Installer** từ Microsoft Store rồi chạy lại.
 - Gỡ: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Video đã dựng được chuyển sang `~/.lumreels/backup-…`; khoá và giọng trong `~/.lumreels` giữ nguyên, thêm `-Purge` để xoá cả.
 
-**Cho người phát hành (dev):** bộ cài chỉ thấy bản mới khi có tag `v*` trên GitHub.
+**Cho người phát hành (dev):** bộ cài chỉ thấy bản mới khi có tag `v*` trên GitHub. Khi sửa `install.ps1`, hãy cập nhật commit và SHA-256 đã ghim trong `LumReels-Setup.cmd`; `installer-guard-check.mjs` sẽ kiểm tra mã băm.
 
 **Kiểm tra fork:** chạy `npm run test:guards` để kiểm tra remote/branch của bộ cập nhật, bộ cài, giọng PT-BR và quy tắc ngôn ngữ prompt. Phần kiểm tra bộ cài hiện là kiểm tra mã tĩnh; cần thử cài PowerShell riêng trên Windows. Phát hành: cập nhật `version` trong `package.json`, commit lên `main`, rồi
 `git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Tag theo dạng `vX.Y.Z` (bộ cài sắp theo số phiên bản, `v0.10.0` mới hơn `v0.9.0`).
