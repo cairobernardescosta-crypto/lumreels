@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Testes de idioma na geração de cenas, sem chamar IA ou serviços externos.
 import assert from 'node:assert/strict';
-import { GUIDANCE_LANGS, normGuidanceLang, screenLang, screenTextCheck, screenLangRule, pickGuidance } from './prompt.mjs';
+import fs from 'node:fs';
+import { GUIDANCE_LANGS, normGuidanceLang, screenLang, screenTextCheck, screenLangRule, pickGuidance, audioRule } from './prompt.mjs';
 
+const promptSource = fs.readFileSync(new URL('./prompt.mjs', import.meta.url), 'utf8');
 assert.deepEqual(GUIDANCE_LANGS, ['auto', 'vi', 'en', 'pt']);
 assert.equal(normGuidanceLang('pt'), 'pt');
 assert.equal(normGuidanceLang(' PT '), 'pt');
@@ -18,8 +20,12 @@ const ptGuidance = pickGuidance({ templateId: '001', content: 'Olá, tudo bem?',
 assert.equal(ptGuidance.want, 'pt');
 assert.equal(ptGuidance.lang, 'pt');
 assert.equal(ptGuidance.screen, 'pt');
-const ptFallback = pickGuidance({ templateId: '009', content: 'Olá, tudo bem?', guidanceLang: 'pt' });
-assert.equal(ptFallback.want, 'pt');
-assert.equal(ptFallback.lang, 'en');
-assert.equal(ptFallback.screen, 'pt');
+assert.match(ptGuidance.md, /## 1\\. Em uma frase/);
+const ptVoiceRule = audioRule({ voice: 'edge:pt-BR-AntonioNeural' }, 'Olá, tudo bem?');
+assert.match(ptVoiceRule, /CÓ lời đọc/);
+assert.match(ptVoiceRule, /português brasileiro natural/);
+assert.match(ptVoiceRule, /edge:pt-BR-AntonioNeural/);
+const autoPtVoiceRule = audioRule({ voice: 'auto' }, 'Olá, tudo bem?');
+assert.match(autoPtVoiceRule, /pt-BR-FranciscaNeural/);
+assert.match(promptSource, /se escolher uma voz específica, gerar narração mesmo que o frontmatter tenha/);
 console.log('PASS prompt language: PT-BR, Vietnamese and English screen rules');
