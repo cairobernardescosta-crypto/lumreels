@@ -45,17 +45,12 @@
 
 ## Install
 
-### Windows: one file, double-click
+### Windows: download the ZIP, then double-click
 
-1. Download [`LumReels-Setup.cmd`](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest/download/LumReels-Setup.cmd) from the [latest release](https://github.com/cairobernardescosta-crypto/lumreels/releases/latest) and double-click it.
-2. The installer checks for and installs what is missing through `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (anything already there is skipped). It then fetches LumReels into `%LOCALAPPDATA%\LumReels\app`, runs `npm ci`, adds a **LumReels** shortcut to the Desktop and Start Menu, and opens the app.
-3. On first launch the **System check** screen opens: paste an Anthropic key or sign in to Claude Code, then click **Make your first video**.
-
-Or paste one command into PowerShell:
-
-```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cairobernardescosta-crypto/lumreels/main/install/windows/install.ps1 | iex"
-```
+1. Download the [project ZIP](https://github.com/cairobernardescosta-crypto/lumreels/archive/refs/heads/feat/pt-br-implementation.zip), extract it, and double-click `install/windows/LumReels-Setup.cmd`.
+2. The bootstrap verifies the installer with a pinned SHA-256 hash before running it. If the file does not match, execution stops.
+3. The installer checks for and installs what is missing through `winget`: **Node 22+**, **ffmpeg**, **Google Chrome**, **Git** (anything already there is skipped). It then fetches LumReels into `%LOCALAPPDATA%\LumReels\app`, runs `npm ci`, adds a **LumReels** shortcut to the Desktop and Start Menu, and opens the app.
+4. On first launch the **System check** screen opens: paste an Anthropic key or sign in to Claude Code, then click **Make your first video**.
 
 - No admin rights needed when a package has a per-user build (`winget --scope user`); Node and Chrome may ask for admin once.
 - The installer takes the **latest release tag** (`v*`); with no tag yet it uses `main` and prints a warning. Tag-based installs stay pinned, so re-run the installer to move to a newer release. The automatic updater runs only on the fork's `main` branch. Pin another version with `-Ref v0.2.0` (tag, commit or branch).
@@ -63,7 +58,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/cai
 - Log: `%LOCALAPPDATA%\LumReels\install.log`. No `winget` on the machine: install **App Installer** from the Microsoft Store and run it again.
 - Uninstall: `powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\LumReels\app\install\windows\uninstall.ps1"`. Rendered videos move to `~/.lumreels/backup-…`; keys and voices in `~/.lumreels` stay unless you add `-Purge`.
 
-**For maintainers:** the installer only sees a new version once a `v*` tag exists on GitHub.
+**For maintainers:** the installer only sees a new version once a `v*` tag exists on GitHub. When `install.ps1` changes, update the pinned commit and SHA-256 in `LumReels-Setup.cmd`; `installer-guard-check.mjs` verifies that the digest matches.
 
 **Fork checks:** run `npm run test:guards` to verify the updater's trusted-remote and branch rules, the installer guard, PT-BR voice handling and prompt language rules. The installer check is static; validate PowerShell installation separately on Windows. To release: bump `version` in `package.json`, commit to `main`, then
 `git tag -a v0.2.0 -m "LumReels 0.2.0" && git push origin v0.2.0`. Use `vX.Y.Z` (the installer sorts by version, so `v0.10.0` beats `v0.9.0`).
