@@ -9,6 +9,13 @@ const start = source.indexOf('function serveFile(');
 const end = source.indexOf('\nfunction readBody(', start);
 assert.ok(start >= 0 && end > start, 'serveFile must exist');
 const handler = source.slice(start, end);
+const requestStart = source.indexOf('const server = http.createServer(async (req, res) => {');
+const requestEnd = source.indexOf('\\n});', requestStart);
+assert.ok(requestStart >= 0 && requestEnd > requestStart, 'main request handler must exist');
+const requestHandler = source.slice(requestStart, requestEnd);
+assert.ok(requestHandler.indexOf('try {') < requestHandler.indexOf('new URL(req.url'), 'URL parsing must be inside the request try/catch');
+assert.ok(requestHandler.indexOf('new URL(req.url') < requestHandler.indexOf('decodeURIComponent(url.pathname)'), 'URL must be parsed before decoding the path');
+
 assert.match(handler, /fs\.realpathSync\.native\(baseDir\)/, 'resolve the canonical served root');
 assert.match(handler, /fs\.realpathSync\.native\(file\)/, 'resolve symlink targets');
 assert.match(handler, /path\.relative\(realBase, realFile\)/, 'compare canonical paths');
