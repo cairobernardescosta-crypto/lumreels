@@ -167,7 +167,7 @@ server.registerTool('rewrite_script', {
     templateId: z.string().regex(TPL_REF),
     content: z.string().min(10).max(4000),
     durationS: z.union([z.number().min(3).max(MAX_DURATION_S), z.string().max(8)]).optional(),
-    guidanceLang: z.enum(['auto', 'vi', 'en']).optional().describe('Bản hướng dẫn mẫu đọc: auto = theo ngôn ngữ nội dung (mặc định) | vi | en.'),
+    guidanceLang: z.enum(['auto', 'vi', 'en', 'pt']).optional().describe('Bản hướng dẫn mẫu đọc: auto = theo ngôn ngữ nội dung (mặc định) | vi | en | pt (Português do Brasil).'),
   },
 }, async ({ templateId, content, durationS, guidanceLang }) => {
   try {
