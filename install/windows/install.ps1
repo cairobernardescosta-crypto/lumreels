@@ -336,7 +336,7 @@ function Invoke-Main {
     Push-Location $InstallDir
     try {
       Say 'info' 'Đang chạy npm ci (lần đầu mất 2–5 phút)…'
-      $code = (Invoke-Native 'npm' 'npm.cmd' @('install', '--no-audit', '--no-fund')).code
+      $code = (Invoke-Native 'npm' 'npm.cmd' @('ci', '--no-audit', '--no-fund')).code
       if ($code -eq 0) { Say 'ok' 'Đã cài thư viện + font tiếng Việt' }
       else { Say 'fail' "npm ci lỗi (mã $code)" "Xem install.log. Thử lại: cd `"$InstallDir`"; npm ci" ; return 1 }
     } finally { Pop-Location }
