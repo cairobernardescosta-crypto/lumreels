@@ -14,6 +14,7 @@ import { config } from '../generator/config.mjs';
 import { reAudio, listVersions, audioBusy, saveAudioSpec } from '../generator/audio-job.mjs';
 import { audioOptions, normalizeAudioPrefs, voiceEngine, sampleTextFor } from '../engine/audio/prefs.mjs';
 import { MUSIC_STYLES, writeMusic } from '../engine/audio/music.mjs';
+import { validateAudioSpec } from '../engine/audio/mix.mjs';
 import { synthVoice } from '../engine/audio/voice.mjs';
 import { handleEditRoute, initEdits } from '../edit/http.mjs';
 import { handleVoiceRoute, initVoices } from './voices-http.mjs';
@@ -305,9 +306,15 @@ const server = http.createServer(async (req, res) => {
     let ms = /^\/api\/jobs\/([\w-]+)\/scene$/.exec(p);
     if (ms && req.method === 'POST') {
       const body = await readBody(req, 2_500_000);
-      if (body.audio !== undefined && body.audio !== null) await saveAudioSpec(ms[1], body.audio); // scene/audio.json (AUTHORING §9)
+      // Validate audio before changing the scene; persist it only after HTML lint succeeds.
+      const audioSpec = body.audio === undefined || body.audio === null
+        ? undefined
+        : (typeof body.audio === 'string' ? JSON.parse(body.audio) : body.audio);
+      if (audioSpec !== undefined) validateAudioSpec(audioSpec);
       const r = submitScene(ms[1], body.html, body.brief);
-      return send(res, r.ok ? 200 : 422, r);
+      if (!r.ok) return send(res, 422, r);
+      if (audioSpec !== undefined) await saveAudioSpec(ms[1], audioSpec); // scene/audio.json (AUTHORING §9)
+      return send(res, 200, r);
     }
     ms = /^\/api\/jobs\/([\w-]+)\/preview$/.exec(p);
     if (ms && req.method === 'POST') {
