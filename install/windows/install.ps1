@@ -286,6 +286,10 @@ function Invoke-Main {
   # ---- 3. Mã LumReels ----
   Say 'head' '3. Mã LumReels'
   $want = $Ref
+  if ($want -and -not (Test-InstallRef $want)) {
+    Say 'fail' "Valor de -Ref inválido: $want" 'Use um nome válido de branch/tag ou um hash completo de commit (40 ou 64 caracteres hexadecimais).'
+    return 1
+  }
   if (-not $want) {
     if (Find-Exe 'git') { $want = Get-LatestTag }
     if ($want) { Say 'ok' "Bản phát hành mới nhất: $want" }
