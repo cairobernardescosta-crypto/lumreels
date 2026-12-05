@@ -189,7 +189,9 @@ export async function runHF(args, { cwd, onLine, env, timeoutMs = hfTimeoutMs(sc
   const release = await acquireSlot({ onWait: () => onLine?.('chờ chỗ chạy HyperFrames (đang có nhiều render cùng lúc)…') });
   try {
     return await new Promise((resolve) => {
-      const p = spawn(process.execPath, [HF_BIN, ...args], { cwd, env: { ...hfEnv(), ...(env || {}) }, windowsHide: true });
+      // Filtra também o env explícito para impedir que uma chamada reintroduza credenciais.
+      const childEnv = stripSecrets({ ...hfEnv(), ...(env || {}) });
+      const p = spawn(process.execPath, [HF_BIN, ...args], { cwd, env: childEnv, windowsHide: true });
       let out = '';
       const timer = setTimeout(() => { out += `\n[lumreels] HyperFrames quá ${Math.round(timeoutMs / 1000)}s, dừng\n`; p.kill(); }, timeoutMs);
       const feed = (d) => {
