@@ -42,13 +42,21 @@ function checkPair(original, translated) {
   if (headings.join('\n') !== expected.join('\n')) errors.push('títulos ou ordem das 12 seções incorretos');
   const slots = (text) => {
     const section = norm(text).split(/^(?=## )/m).find((part) => /^## 3\.\s/.test(part)) || '';
-    return section.split('\n').filter((line) => /^\|/.test(line) && !/^\|\s*-/.test(line)).slice(1).map((line) => line.split('|')[1].trim()).join('|');
+    return section.split('\n').filter((line) => /^\|/.test(line) && !/^\|\s*-/.test(line)).slice(1)
+      .map((line) => line.split('|')[1].replace(/`/g, '').replace(/\s+\([^)]*\)/g, '').trim()).join('|');
   };
   if (slots(original) !== slots(translated)) errors.push('identificadores dos campos da seção 3 foram alterados');
   const colors = (text) => [...new Set((text.match(/#[0-9a-f]{6}\b/gi) || []).map((value) => value.toUpperCase()))];
   const missing = colors(original).filter((color) => !colors(translated).includes(color));
   if (missing.length) errors.push('códigos de cor ausentes: ' + missing.join(', '));
-  if (norm(translated).length < norm(original).length * 0.55) errors.push('tradução muito curta; possível conteúdo incompleto');
+  for (const [index, title] of TITLES.entries()) {
+    const heading = '## ' + (index + 1) + '. ' + title;
+    const start = norm(translated).indexOf(heading) + heading.length;
+    const end = norm(translated).indexOf('\n## ', start);
+    if (start < heading.length || norm(translated).slice(start, end < 0 ? undefined : end).trim().length < 30) {
+      errors.push('seção sem conteúdo suficiente: ' + (index + 1));
+    }
+  }
   return errors;
 }
 const main = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;

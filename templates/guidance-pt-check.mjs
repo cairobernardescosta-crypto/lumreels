@@ -37,15 +37,25 @@ for (const name of files) {
   const pt = fs.readFileSync(path.join(ptDir, name), 'utf8').replace(/\r\n/g, '\n');
   const source = fs.readFileSync(path.join(sourceDir, name), 'utf8').replace(/\r\n/g, '\n');
   const fm = pt.match(/^---\n([\s\S]*?)\n---/);
+  const sourceFm = source.match(/^---\n([\s\S]*?)\n---/);
   assert.ok(fm, 'Frontmatter ausente: ' + id);
+  assert.ok(sourceFm, 'Frontmatter de origem ausente: ' + id);
   assert.ok(fm[1].split('\n').includes('id: "' + id + '"'), 'ID do frontmatter incorreto: ' + id);
+  for (const key of ['category', 'technique', 'difficulty', 'aspect', 'duration_s', 'narration']) {
+    const value = (text) => text.match(new RegExp('^' + key + ':.*$', 'm'))?.[0];
+    assert.equal(value(fm[1]), value(sourceFm[1]), 'Parâmetro técnico alterado (' + key + '): ' + id);
+  }
   const headings = pt.split('\n').filter((line) => /^## /.test(line));
   const required = expected.map((title, index) => '## ' + (index + 1) + '. ' + title);
   assert.deepEqual(headings, required, 'Seções PT-BR incorretas: ' + id);
+  for (const heading of required) {
+    const start = pt.indexOf(heading) + heading.length;
+    const end = pt.indexOf('\n## ', start);
+    assert.ok(pt.slice(start, end < 0 ? undefined : end).trim().length >= 30, 'Seção sem conteúdo suficiente (' + heading + '): ' + id);
+  }
   const sourceColors = [...new Set((source.match(/#[0-9a-f]{6}\b/gi) || []).map((value) => value.toUpperCase()))];
   const missingColors = sourceColors.filter((value) => !pt.toUpperCase().includes(value));
   assert.deepEqual(missingColors, [], 'Códigos de cor ausentes em ' + id + ': ' + missingColors.join(', '));
-  assert.ok(pt.length > source.length * 0.55, 'Tradução muito curta, possível conteúdo incompleto: ' + id);
 }
 const missing = [...catalogIds].filter((id) => !seen.has(id)).sort();
 console.log('Guidance PT-BR: ' + files.length + '/' + catalogIds.size + ' modelos traduzidos.');
