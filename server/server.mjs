@@ -347,6 +347,11 @@ const server = http.createServer(async (req, res) => {
     // ---- âm thanh ----
     if (p === '/api/audio/options' && req.method === 'GET') return send(res, 200, audioOptions());
     if (p === '/api/audio/preview' && req.method === 'GET') {
+      // Preview GET can synthesize/cache user-selected audio; block cross-site browser requests.
+      const site = String(req.headers['sec-fetch-site'] || '');
+      if ((req.headers.origin !== undefined && !originOk(req, ALLOWED_HOSTS)) || (site && !['same-origin', 'none'].includes(site))) {
+        return send(res, 403, { error: 'origin không hợp lệ' });
+      }
       const f = await audioPreviewFile(url.searchParams);
       return serveFile(req, res, path.dirname(f), path.basename(f));
     }

@@ -21,4 +21,11 @@ assert.match(handler, /fs\.realpathSync\.native\(file\)/, 'resolve symlink targe
 assert.match(handler, /path\.relative\(realBase, realFile\)/, 'compare canonical paths');
 assert.match(handler, /realRel\.startsWith\('\.\.' \+ path\.sep\)/, 'reject targets outside the served root');
 assert.match(handler, /createReadStream\(realFile/, 'stream the checked canonical target, not the unresolved symlink');
-console.log('PASS server guard: symlink targets cannot escape served roots');
+const previewStart = source.indexOf("if (p === '/api/audio/preview' && req.method === 'GET')");
+const previewEnd = source.indexOf("\n    }", previewStart);
+assert.ok(previewStart >= 0 && previewEnd > previewStart, 'audio preview GET route must exist');
+const preview = source.slice(previewStart, previewEnd);
+assert.match(preview, /originOk\(req, ALLOWED_HOSTS\)/, 'protect side-effecting audio preview against hostile Origin');
+assert.match(preview, /sec-fetch-site/, 'protect audio preview against cross-site no-cors requests');
+assert.match(preview, /audioPreviewFile\(url\.searchParams\)/, 'keep audio preview route behavior');
+console.log('PASS server guard: served symlinks stay in root; audio preview rejects cross-site requests');

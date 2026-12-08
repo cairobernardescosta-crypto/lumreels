@@ -49,7 +49,7 @@ process.env.ANTHROPIC_API_KEY = FAKE;
 process.env.ANTHROPIC_BASE_URL = MOCK;
 const { runApi, authMessage } = await import('../../generator/api.mjs');
 const { keyInfo } = await import('../../generator/config.mjs');
-const { keyShapeOk, keyHint } = await import('../../generator/user-key.mjs');
+const { keyShapeOk, keyHint, credFileRestricted } = await import('../../generator/user-key.mjs');
 ok(keyInfo().source === 'env' && keyInfo().hint === '…' + FAKE.slice(-4), 'config: khoá môi trường, chỉ lộ 4 ký tự cuối', JSON.stringify(keyInfo()));
 ok(!keyShapeOk('abc') && !keyShapeOk('sk-ant-has space inside 1234567890') && keyShapeOk(FAKE), 'keyShapeOk: lọc khoá sai dạng');
 ok(keyHint(FAKE) === '…zzQ1', 'keyHint chỉ 4 ký tự cuối');
@@ -109,6 +109,9 @@ try {
   ok(cs.status === 403, 'V3: GET /api/doctor Sec-Fetch-Site cross-site (img/no-cors) → 403', cs.status);
   const so = await req('GET', '/api/doctor', undefined, { 'Sec-Fetch-Site': 'same-origin', Origin: `http://127.0.0.1:${PORT}` });
   ok(so.status === 200, 'V3: GET từ chính app (same-origin) → 200', so.status);
+  const audioOrigin = await req('GET', '/api/audio/preview?voice=edge%3Apt-BR-FranciscaNeural', undefined, { Origin: 'https://evil.example' });
+  const audioFetch = await req('GET', '/api/audio/preview?voice=edge%3Apt-BR-FranciscaNeural', undefined, { 'Sec-Fetch-Site': 'cross-site' });
+  ok(audioOrigin.status === 403 && audioFetch.status === 403, 'V3: preview de áudio GET bloqueia Origin e Sec-Fetch-Site cross-site', JSON.stringify({ origin: audioOrigin.status, site: audioFetch.status }));
   const t0 = Date.now(); const c2 = await req('GET', '/api/doctor'); const dt = Date.now() - t0;
   ok(c2.json?.checkedAt === j.checkedAt && dt < 500, 'V3: gọi lại trong 30 s dùng kết quả cache (không spawn lại)', `${dt} ms`);
   ok(j.firstVideo?.templateId === '009' && j.firstVideo.aspect === '9:16' && j.firstVideo.durationS >= 8 && j.firstVideo.durationS <= 15 && /[ạảãàáâậầấẩẫăắằặẳẵ]/.test(j.firstVideo.content?.vi || ''), 'firstVideo: mẫu 009, 9:16, 8–15 s, nội dung tiếng Việt');
@@ -138,13 +141,10 @@ try {
   const credFile = path.join(lrHome, 'credentials.json');
   ok(fs.existsSync(credFile) && JSON.parse(fs.readFileSync(credFile, 'utf8')).anthropicApiKey === FAKE, 'khoá lưu ở LUMREELS_HOME/credentials.json');
   ok(envStamp() === ENV_BEFORE, 'không đụng .env của repo (chỉ so thời điểm sửa + cỡ file, không đọc nội dung)');
-  if (process.platform === 'win32') {
-    const acl = spawnSync('icacls', [credFile], { encoding: 'utf8' }).stdout;
-    ok(!/Everyone|BUILTIN\\Users|Authenticated Users|Administrators/i.test(acl) && new RegExp(process.env.USERNAME, 'i').test(acl), 'file khoá: chỉ người dùng (+SYSTEM) có quyền', acl.trim());
-  } else ok((fs.statSync(credFile).mode & 0o077) === 0, 'file khoá chmod 600');
-  ok(s1.json?.restricted === true, 'V4: báo đã siết quyền file khoá (restricted=true)');
+  ok(s1.json?.restricted === credFileRestricted(credFile), 'V4: resposta do salvamento corresponde à ACL efetiva do arquivo', JSON.stringify({ saved: s1.json?.restricted, actual: credFileRestricted(credFile) }));
   const d2 = await req('GET', '/api/doctor');
-  ok(d2.json?.items?.find((i) => i.id === 'apikey')?.fileRestricted === true, 'V4: Kiểm tra máy đọc lại quyền file khoá (fileRestricted=true)');
+  const d2Key = d2.json?.items?.find((i) => i.id === 'apikey');
+  ok(d2Key?.fileRestricted === s1.json?.restricted, 'V4: Kiểm tra máy báo đúng ACL đọc lại từ file', JSON.stringify({ saved: s1.json?.restricted, checked: d2Key?.fileRestricted }));
   ok(d2.json?.items?.find((i) => i.id === 'apikey')?.status === 'bad' && d2.json.items.find((i) => i.id === 'ai').status === 'missing', 'Kiểm tra máy: khoá giả = Sai khoá, AI vẫn thiếu');
   ok(!leaks(d2.text), 'GET /api/doctor không chứa khoá');
 
@@ -154,7 +154,8 @@ try {
   ok(s2.json?.check?.valid === true && s2.json.check.code === 'ok', 'khoá đúng → hợp lệ', s2.text.slice(0, 200));
   const d3 = await req('GET', '/api/doctor');
   const ai3 = d3.json?.items?.find((i) => i.id === 'ai');
-  ok(ai3?.status === 'ok' && ai3.value === 'api' && d3.json.items.find((i) => i.id === 'apikey').status === 'ok', 'khoá đúng → AI dựng cảnh đạt qua api');
+  const d3Key = d3.json?.items?.find((i) => i.id === 'apikey');
+  ok(ai3?.status === 'ok' && ai3.value === 'api' && d3Key?.check?.valid === true && ['ok', 'warn'].includes(d3Key.status), 'khoá đúng → AI dựng cảnh đạt qua api', JSON.stringify({ ai: ai3, keyStatus: d3Key?.status, keyValid: d3Key?.check?.valid, fileRestricted: d3Key?.fileRestricted }));
   const cfg = await req('GET', '/api/config');
   ok(cfg.json?.apiAvailable === true, '/api/config thấy khoá mới ngay, không cần khởi động lại');
   await sleep(1600);

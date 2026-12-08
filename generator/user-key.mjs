@@ -30,12 +30,13 @@ function restrict(file) {
   const user = process.env.USERDOMAIN && process.env.USERNAME ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}` : process.env.USERNAME;
   if (!user) return false;
   const r = spawnSync('icacls', [file, '/inheritance:r', '/grant:r', `${user}:(R,W,D)`, '/grant:r', '*S-1-5-18:(F)'], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
-  return r.status === 0;
+  // icacls can return 0 in restricted Windows containers without actually changing
+  // inherited ACEs. Confirm the resulting ACL instead of trusting only the exit code.
+  return r.status === 0 && credFileRestricted(file) === true;
 }
 
 /** File khoá có đang chỉ người dùng đọc được không: true | false | null (không có file / không kiểm được). */
-export function credFileRestricted() {
-  const file = credFile();
+export function credFileRestricted(file = credFile()) {
   if (!fs.existsSync(file)) return null;
   if (process.platform !== 'win32') { try { return (fs.statSync(file).mode & 0o077) === 0; } catch { return null; } }
   const r = spawnSync('icacls', [file], { windowsHide: true, encoding: 'utf8', timeout: 10000 });

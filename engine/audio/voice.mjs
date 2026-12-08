@@ -26,14 +26,17 @@ export function voiceLang(v) {
 }
 const VI_UNIQUE = /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉĩịọỏốồổỗộớờởỡợụủũứừửữựỳỵỷỹ]/i;
 const PT_MARKS = /[çõãéíú]/i;
-const PT_WORDS = /\b(não|voc[eê]s?|tamb[eé]m|ent[aã]o|est[aã]o?|s[aã]o|a[cç][aã]o|informa[cç][aã]o|cora[cç][aã]o|promo[cç][aã]o|pre[cç]o|gr[aá]tis|conte[uú]do|sa[uú]de|neg[oó]cio|portugu[eê]s|amanh[aã]|ol[aá]|obrigad[oa]s?|v[ií]deo|sobre|empresa|oferta|desconto|produto|servi[cç]o|marca|vendas|clientes|dicas|saiba|aprenda|hoje|muito|bom|dia|favor|para|uma|seu|sua|vida|bela|feliz|dinheiro|trabalho|fam[ií]lia|hist[oó]ria|mundo|mercado|amor|pessoas|melhor|melhores|comece|conhe[cç]a|descubra|guia|passos|como|[eé]|est[aá]|[eé]st[aá]o?)\b/i;
+// Normalize accents before token matching: JS \b treats accented letters as non-word
+// characters, so phrases ending in "Olá" or "vídeo" were misclassified as English.
+const PT_WORDS = new Set('nao voces voce tambem entao esta estao sao acao informacao coracao promocao preco gratis conteudo saude negocio portugues amanha ola obrigado obrigada video sobre empresa oferta desconto produto servico marca vendas clientes dicas saiba aprenda hoje muito bom dia favor para uma seu sua vida bela feliz dinheiro trabalho familia historia mundo mercado amor pessoas melhor melhores comece conheca descubra guia passos como e'.split(' '));
 const VI_WORDS = /\b(xin|ch[aà]o|c[aá]m [oơ]n|v[aà]i|v[aà]o|m[oơ]i|ng[uư][oơ]i|b[aạ]n|ch[uú]ng|kh[oô]ng|c[uủ]a|v[aà]|v[oớ]i|[đd][uư][oơ]c|n[aà]y|r[aấ]t|t[oô]i|c[oô]ng ty|t[eê]n|n[oộ]i dung|s[aả]n ph[aẩ]m|kh[aá]ch h[aà]ng|d[iị]ch v[uụ]|gi[oớ]i thi[eệ]u|h[uư][oớ]ng d[aẫ]n|ng[uư][oơ]i|[đd]ang|m[oộ]t|nh[uư]ng|c[aá]c|tr[oơ]ng|[đd][eể]|n[eê]n|t[oố]t|gi[aá]|ti[eê]n|th[oơ]i gian|l[aà]|s[eẽ]|n[eê]u)\b/i;
 /** Detecção heurística para português brasileiro, vietnamita e inglês. Textos curtos podem exigir escolha manual. */
 export function detectLang(text) {
   const s = String(text || '').trim();
   if (!s) return 'vi';
   if (VI_UNIQUE.test(s)) return 'vi';
-  if (PT_MARKS.test(s) || PT_WORDS.test(s)) return 'pt';
+  const words = s.normalize('NFD').toLowerCase().replace(/\p{M}/gu, '').match(/\p{L}+/gu) || [];
+  if (PT_MARKS.test(s) || words.some((word) => PT_WORDS.has(word))) return 'pt';
   if (VI_WORDS.test(s)) return 'vi';
   return /[a-z]{2}/i.test(s) ? 'en' : 'vi';
 }
